@@ -11,6 +11,7 @@ from app.api.routes.discovery import router as discovery_router
 from app.core.config import validate_production_settings
 from app.backup.auto import run_pending_sync_once
 from app.core.mdns import start_mdns_advertisement, stop_mdns_advertisement
+from app.core.schema_version import verify_alembic_version
 from app.db.session import get_engine
 from sqlalchemy import select, text
 
@@ -54,9 +55,14 @@ async def lifespan(app: FastAPI):
         else None
     )
     sync_task = asyncio.create_task(_pending_backup_sync_loop()) if settings.google_drive_rclone_remote else None
+    # Phase 16: warn (never block or crash) when the DB schema version does not
+    # match the migration head shipped in code.
+    schema_task = asyncio.create_task(asyncio.to_thread(verify_alembic_version))
     try:
         yield
     finally:
+        if schema_task is not None and not schema_task.done():
+            schema_task.cancel()
         if sync_task is not None:
             sync_task.cancel()
         if mdns_task is not None:
