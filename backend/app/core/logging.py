@@ -43,7 +43,7 @@ _RESERVED = {
     "module", "exc_info", "exc_text", "stack_info", "lineno", "funcName",
     "created", "msecs", "relativeCreated", "thread", "threadName",
     "processName", "process", "taskName", "message", "asctime",
-    "request_id", "user_id",
+    "request_id", "user_id", "color_message",
 }
 
 REDACTED = "[REDACTED]"
