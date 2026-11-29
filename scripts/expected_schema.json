@@ -135,6 +135,16 @@
           "primary": false,
           "unique": false,
           "where": null
+        },
+        {
+          "columns": [
+            "used_by"
+          ],
+          "method": "btree",
+          "name": "ix_admin_recovery_codes_used_by",
+          "primary": false,
+          "unique": false,
+          "where": null
         }
       ]
     },
@@ -343,6 +353,36 @@
           "primary": true,
           "unique": true,
           "where": null
+        },
+        {
+          "columns": [
+            "branch_id"
+          ],
+          "method": "btree",
+          "name": "ix_approval_requests_branch_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "requester_user_id"
+          ],
+          "method": "btree",
+          "name": "ix_approval_requests_requester_user_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "reviewer_user_id"
+          ],
+          "method": "btree",
+          "name": "ix_approval_requests_reviewer_user_id",
+          "primary": false,
+          "unique": false,
+          "where": null
         }
       ]
     },
@@ -499,6 +539,16 @@
           ],
           "method": "btree",
           "name": "ix_audit_log_action_time",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "branch_id"
+          ],
+          "method": "btree",
+          "name": "ix_audit_log_branch_id",
           "primary": false,
           "unique": false,
           "where": null
@@ -671,6 +721,26 @@
           "name": "backup_points_pkey",
           "primary": true,
           "unique": true,
+          "where": null
+        },
+        {
+          "columns": [
+            "created_by"
+          ],
+          "method": "btree",
+          "name": "ix_backup_points_created_by",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "imported_by"
+          ],
+          "method": "btree",
+          "name": "ix_backup_points_imported_by",
+          "primary": false,
+          "unique": false,
           "where": null
         },
         {
@@ -1120,11 +1190,31 @@
         },
         {
           "columns": [
+            "branch_id"
+          ],
+          "method": "btree",
+          "name": "ix_credit_settlements_branch_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
             "customer_id",
             "settlement_datetime"
           ],
           "method": "btree",
           "name": "ix_credit_settlements_customer",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "sale_id"
+          ],
+          "method": "btree",
+          "name": "ix_credit_settlements_sale_id",
           "primary": false,
           "unique": false,
           "where": null
@@ -1381,6 +1471,26 @@
         },
         {
           "columns": [
+            "approved_by"
+          ],
+          "method": "btree",
+          "name": "ix_damage_loss_records_approved_by",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "item_id"
+          ],
+          "method": "btree",
+          "name": "ix_damage_loss_records_item_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
             "branch_id",
             "review_status",
             "created_at"
@@ -1527,6 +1637,26 @@
           "name": "day_ends_pkey",
           "primary": true,
           "unique": true,
+          "where": null
+        },
+        {
+          "columns": [
+            "completed_by"
+          ],
+          "method": "btree",
+          "name": "ix_day_ends_completed_by",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "day_session_id"
+          ],
+          "method": "btree",
+          "name": "ix_day_ends_day_session_id",
+          "primary": false,
+          "unique": false,
           "where": null
         }
       ]
@@ -1702,6 +1832,26 @@
           "primary": false,
           "unique": true,
           "where": "((status)::text = ANY (ARRAY[('OPEN'::character varying)::text, ('SHIFT_ENDED'::character varying)::text]))"
+        },
+        {
+          "columns": [
+            "shift_end_by"
+          ],
+          "method": "btree",
+          "name": "ix_day_sessions_shift_end_by",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "started_by"
+          ],
+          "method": "btree",
+          "name": "ix_day_sessions_started_by",
+          "primary": false,
+          "unique": false,
+          "where": null
         }
       ]
     },
@@ -1761,6 +1911,16 @@
           "name": "document_counters_pkey",
           "primary": true,
           "unique": true,
+          "where": null
+        },
+        {
+          "columns": [
+            "branch_id"
+          ],
+          "method": "btree",
+          "name": "ix_document_counters_branch_id",
+          "primary": false,
+          "unique": false,
           "where": null
         }
       ]
@@ -1843,6 +2003,16 @@
           "name": "document_events_pkey",
           "primary": true,
           "unique": true,
+          "where": null
+        },
+        {
+          "columns": [
+            "actor_user_id"
+          ],
+          "method": "btree",
+          "name": "ix_document_events_actor_user_id",
+          "primary": false,
+          "unique": false,
           "where": null
         }
       ]
@@ -1989,6 +2159,36 @@
           "name": "exchanges_pkey",
           "primary": true,
           "unique": true,
+          "where": null
+        },
+        {
+          "columns": [
+            "branch_id"
+          ],
+          "method": "btree",
+          "name": "ix_exchanges_branch_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "replacement_sale_id"
+          ],
+          "method": "btree",
+          "name": "ix_exchanges_replacement_sale_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "return_id"
+          ],
+          "method": "btree",
+          "name": "ix_exchanges_return_id",
+          "primary": false,
+          "unique": false,
           "where": null
         }
       ]
@@ -2239,12 +2439,42 @@
         },
         {
           "columns": [
+            "approved_by"
+          ],
+          "method": "btree",
+          "name": "ix_expenses_approved_by",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
             "branch_id",
             "expense_date",
             "status"
           ],
           "method": "btree",
           "name": "ix_expenses_branch_date_status",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "category_id"
+          ],
+          "method": "btree",
+          "name": "ix_expenses_category_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "entered_by"
+          ],
+          "method": "btree",
+          "name": "ix_expenses_entered_by",
           "primary": false,
           "unique": false,
           "where": null
@@ -2464,6 +2694,16 @@
           "primary": true,
           "unique": true,
           "where": null
+        },
+        {
+          "columns": [
+            "user_id"
+          ],
+          "method": "btree",
+          "name": "ix_idempotency_keys_user_id",
+          "primary": false,
+          "unique": false,
+          "where": null
         }
       ]
     },
@@ -2591,6 +2831,36 @@
           "name": "import_batches_pkey",
           "primary": true,
           "unique": true,
+          "where": null
+        },
+        {
+          "columns": [
+            "approved_by"
+          ],
+          "method": "btree",
+          "name": "ix_import_batches_approved_by",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "branch_id"
+          ],
+          "method": "btree",
+          "name": "ix_import_batches_branch_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "uploaded_by"
+          ],
+          "method": "btree",
+          "name": "ix_import_batches_uploaded_by",
+          "primary": false,
+          "unique": false,
           "where": null
         }
       ]
@@ -2826,6 +3096,16 @@
           "primary": true,
           "unique": true,
           "where": null
+        },
+        {
+          "columns": [
+            "batch_id"
+          ],
+          "method": "btree",
+          "name": "ix_import_staging_rows_batch_id",
+          "primary": false,
+          "unique": false,
+          "where": null
         }
       ]
     },
@@ -3035,6 +3315,16 @@
           "name": "invoice_templates_pkey",
           "primary": true,
           "unique": true,
+          "where": null
+        },
+        {
+          "columns": [
+            "created_by"
+          ],
+          "method": "btree",
+          "name": "ix_invoice_templates_created_by",
+          "primary": false,
+          "unique": false,
           "where": null
         },
         {
@@ -3415,6 +3705,26 @@
         },
         {
           "columns": [
+            "category_id"
+          ],
+          "method": "btree",
+          "name": "ix_items_category_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "item_type_id"
+          ],
+          "method": "btree",
+          "name": "ix_items_item_type_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
             "needs_admin_review"
           ],
           "method": "btree",
@@ -3501,6 +3811,16 @@
         }
       ],
       "indexes": [
+        {
+          "columns": [
+            "user_id"
+          ],
+          "method": "btree",
+          "name": "ix_login_events_user_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
         {
           "columns": [
             "id"
@@ -3821,6 +4141,36 @@
       "indexes": [
         {
           "columns": [
+            "branch_id"
+          ],
+          "method": "btree",
+          "name": "ix_other_cash_in_branch_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "day_session_id"
+          ],
+          "method": "btree",
+          "name": "ix_other_cash_in_day_session_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "entered_by"
+          ],
+          "method": "btree",
+          "name": "ix_other_cash_in_entered_by",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
             "id"
           ],
           "method": "btree",
@@ -3961,12 +4311,32 @@
       "indexes": [
         {
           "columns": [
+            "approved_by"
+          ],
+          "method": "btree",
+          "name": "ix_other_income_approved_by",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
             "branch_id",
             "income_date",
             "status"
           ],
           "method": "btree",
           "name": "ix_other_income_branch_date_status",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "entered_by"
+          ],
+          "method": "btree",
+          "name": "ix_other_income_entered_by",
           "primary": false,
           "unique": false,
           "where": null
@@ -4569,6 +4939,36 @@
       "indexes": [
         {
           "columns": [
+            "branch_id"
+          ],
+          "method": "btree",
+          "name": "ix_product_warranties_branch_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "sale_line_id"
+          ],
+          "method": "btree",
+          "name": "ix_product_warranties_sale_line_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "serialized_unit_id"
+          ],
+          "method": "btree",
+          "name": "ix_product_warranties_serialized_unit_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
             "expiry_date",
             "status"
           ],
@@ -4877,6 +5277,26 @@
         },
         {
           "columns": [
+            "item_id"
+          ],
+          "method": "btree",
+          "name": "ix_purchase_lots_item_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "purchase_line_id"
+          ],
+          "method": "btree",
+          "name": "ix_purchase_lots_purchase_line_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
             "id"
           ],
           "method": "btree",
@@ -5018,6 +5438,16 @@
         },
         {
           "columns": [
+            "supplier_id"
+          ],
+          "method": "btree",
+          "name": "ix_purchases_supplier_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
             "id"
           ],
           "method": "btree",
@@ -5102,6 +5532,16 @@
         }
       ],
       "indexes": [
+        {
+          "columns": [
+            "changed_by"
+          ],
+          "method": "btree",
+          "name": "ix_record_versions_changed_by",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
         {
           "columns": [
             "entity_type",
@@ -5216,6 +5656,26 @@
         }
       ],
       "indexes": [
+        {
+          "columns": [
+            "day_session_id"
+          ],
+          "method": "btree",
+          "name": "ix_reload_entries_day_session_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "entered_by"
+          ],
+          "method": "btree",
+          "name": "ix_reload_entries_entered_by",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
         {
           "columns": [
             "id"
@@ -5358,10 +5818,30 @@
       "indexes": [
         {
           "columns": [
+            "item_id"
+          ],
+          "method": "btree",
+          "name": "ix_repair_parts_item_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
             "repair_id"
           ],
           "method": "btree",
           "name": "ix_repair_parts_repair_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "stock_movement_id"
+          ],
+          "method": "btree",
+          "name": "ix_repair_parts_stock_movement_id",
           "primary": false,
           "unique": false,
           "where": null
@@ -5626,6 +6106,16 @@
       "indexes": [
         {
           "columns": [
+            "repair_id"
+          ],
+          "method": "btree",
+          "name": "ix_repair_warranties_repair_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
             "id"
           ],
           "method": "btree",
@@ -5864,6 +6354,16 @@
       "indexes": [
         {
           "columns": [
+            "authorized_by"
+          ],
+          "method": "btree",
+          "name": "ix_repairs_authorized_by",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
             "branch_id",
             "date_in"
           ],
@@ -5890,6 +6390,16 @@
           ],
           "method": "btree",
           "name": "ix_repairs_contact",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "customer_id"
+          ],
+          "method": "btree",
+          "name": "ix_repairs_customer_id",
           "primary": false,
           "unique": false,
           "where": null
@@ -6022,6 +6532,36 @@
       "indexes": [
         {
           "columns": [
+            "actor_user_id"
+          ],
+          "method": "btree",
+          "name": "ix_restore_events_actor_user_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "backup_point_id"
+          ],
+          "method": "btree",
+          "name": "ix_restore_events_backup_point_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "branch_id"
+          ],
+          "method": "btree",
+          "name": "ix_restore_events_branch_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
             "id"
           ],
           "method": "btree",
@@ -6142,6 +6682,26 @@
         }
       ],
       "indexes": [
+        {
+          "columns": [
+            "item_id"
+          ],
+          "method": "btree",
+          "name": "ix_return_lines_item_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "original_sale_line_id"
+          ],
+          "method": "btree",
+          "name": "ix_return_lines_original_sale_line_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
         {
           "columns": [
             "return_id"
@@ -6440,6 +7000,26 @@
       "indexes": [
         {
           "columns": [
+            "branch_id"
+          ],
+          "method": "btree",
+          "name": "ix_returns_branch_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "cashier_id"
+          ],
+          "method": "btree",
+          "name": "ix_returns_cashier_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
             "original_sale_id"
           ],
           "method": "btree",
@@ -6525,6 +7105,16 @@
         }
       ],
       "indexes": [
+        {
+          "columns": [
+            "permission_id"
+          ],
+          "method": "btree",
+          "name": "ix_role_permissions_permission_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
         {
           "columns": [
             "role_id",
@@ -6762,6 +7352,16 @@
         },
         {
           "columns": [
+            "serialized_unit_id"
+          ],
+          "method": "btree",
+          "name": "ix_sale_lines_serialized_unit_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
             "id"
           ],
           "method": "btree",
@@ -6963,6 +7563,26 @@
         },
         {
           "columns": [
+            "cashier_id"
+          ],
+          "method": "btree",
+          "name": "ix_sales_cashier_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "customer_id"
+          ],
+          "method": "btree",
+          "name": "ix_sales_customer_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
             "manual_invoice_ref"
           ],
           "method": "btree",
@@ -7118,6 +7738,16 @@
           ],
           "method": "btree",
           "name": "ix_serialized_units_item",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "purchase_lot_id"
+          ],
+          "method": "btree",
+          "name": "ix_serialized_units_purchase_lot_id",
           "primary": false,
           "unique": false,
           "where": null
@@ -7337,6 +7967,36 @@
       "indexes": [
         {
           "columns": [
+            "approved_by"
+          ],
+          "method": "btree",
+          "name": "ix_stock_adjustments_approved_by",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "branch_id"
+          ],
+          "method": "btree",
+          "name": "ix_stock_adjustments_branch_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "item_id"
+          ],
+          "method": "btree",
+          "name": "ix_stock_adjustments_item_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
             "id"
           ],
           "method": "btree",
@@ -7445,6 +8105,16 @@
           ],
           "method": "btree",
           "name": "ix_stock_movements_item_date",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "item_id"
+          ],
+          "method": "btree",
+          "name": "ix_stock_movements_item_id",
           "primary": false,
           "unique": false,
           "where": null
@@ -7751,6 +8421,16 @@
         }
       ],
       "indexes": [
+        {
+          "columns": [
+            "captured_by"
+          ],
+          "method": "btree",
+          "name": "ix_target_progress_snapshots_captured_by",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
         {
           "columns": [
             "branch_id",
@@ -8165,6 +8845,16 @@
         },
         {
           "columns": [
+            "role_id"
+          ],
+          "method": "btree",
+          "name": "ix_users_role_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
             "id"
           ],
           "method": "btree",
@@ -8453,10 +9143,50 @@
       "indexes": [
         {
           "columns": [
+            "branch_id"
+          ],
+          "method": "btree",
+          "name": "ix_warranty_claims_branch_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "created_by"
+          ],
+          "method": "btree",
+          "name": "ix_warranty_claims_created_by",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
             "admin_decision"
           ],
           "method": "btree",
           "name": "ix_warranty_claims_decision",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "item_id"
+          ],
+          "method": "btree",
+          "name": "ix_warranty_claims_item_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "product_warranty_id"
+          ],
+          "method": "btree",
+          "name": "ix_warranty_claims_product_warranty_id",
           "primary": false,
           "unique": false,
           "where": null
@@ -8559,6 +9289,16 @@
         }
       ],
       "indexes": [
+        {
+          "columns": [
+            "item_id"
+          ],
+          "method": "btree",
+          "name": "ix_warranty_defaults_item_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
         {
           "columns": [
             "id"
@@ -8671,6 +9411,36 @@
       "indexes": [
         {
           "columns": [
+            "actor_user_id"
+          ],
+          "method": "btree",
+          "name": "ix_warranty_document_events_actor_user_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "manual_document_id"
+          ],
+          "method": "btree",
+          "name": "ix_warranty_document_events_manual_document_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "warranty_id"
+          ],
+          "method": "btree",
+          "name": "ix_warranty_document_events_warranty_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
             "id"
           ],
           "method": "btree",
@@ -8777,6 +9547,26 @@
         }
       ],
       "indexes": [
+        {
+          "columns": [
+            "branch_id"
+          ],
+          "method": "btree",
+          "name": "ix_warranty_holdings_branch_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "item_id"
+          ],
+          "method": "btree",
+          "name": "ix_warranty_holdings_item_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
         {
           "columns": [
             "id"
