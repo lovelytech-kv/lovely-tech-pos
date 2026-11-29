@@ -3522,3 +3522,30 @@ button[aria-label*="close" i]:hover svg,
 .app-header-logout.btn-ghost {
   color: var(--text);
 }
+
+/* Chunk 16d — remaining sidebar/nav light-mode greys. Colour only; both
+   themes use existing tokens. */
+.v0-sidebar-label {
+  color: var(--text);
+}
+.v0-nav button {
+  color: var(--text);
+}
+:root[data-theme="dark"] .v0-nav button {
+  color: var(--muted);
+}
+.nav-icon {
+  color: var(--muted);
+}
+.logout-arrow {
+  color: var(--muted);
+}
+.header-offline {
+  color: var(--color-danger);
+}
+.header-checking {
+  color: var(--color-warning);
+}
+[data-theme="dark"] .header-offline {
+  color: var(--color-danger-hover);
+}
