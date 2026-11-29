@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     backup_upload_attempts: int = 3              # Google Drive upload tries per backup before falling back
     backup_alternate_target: str = ""            # separate folder (USB/external/network) used if Drive is unreachable
     backup_sync_retry_interval_seconds: int = 300  # background retry of PENDING_SYNC backups
-    app_version: str = "0.4.0"
+    app_version: str = "0.6.0"
     protocol_version: str = "1.0.0"
     api_version: str = "1"
     branch_code: str = "MAIN"
