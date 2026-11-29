@@ -226,7 +226,6 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
   function missingPurchaseFields(): string[] {
     const missing: string[] = [];
     if (!date) missing.push('purchase date');
-    if (isAdmin && !supplierId) missing.push('supplier');
     if (!lines.length) missing.push('at least one line');
     lines.forEach((line, index) => {
       const errors = validateLine(line, isAdmin);
@@ -616,7 +615,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                 <input value={reference} maxLength={100} onChange={(event) => setReference(event.target.value)} placeholder="Supplier invoice / GRN" />
               </label>
               {isAdmin && (
-                <label>Supplier *
+                <label>Supplier (optional)
                   <select
                     value={supplierId}
                     onChange={(event) => {
@@ -625,7 +624,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                       setSupplierId(value);
                     }}
                   >
-                    <option value="">Select supplier</option>
+                    <option value="">No supplier</option>
                     <option value="__new__">+ New supplier…</option>
                     {suppliers.map(supplier => <option key={supplier.supplier_id} value={supplier.supplier_id}>{supplier.name}</option>)}
                   </select>
@@ -802,7 +801,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                   {busy ? <><span className="spinner" /> Saving…</> : 'Save Purchase'}
                 </button>
                 {!canSavePurchase && !busy && (
-                  <small className="muted">Required: purchase date, supplier, and every line needs an item and quantity.</small>
+                  <small className="muted">Required: purchase date, and every line needs an item and quantity.</small>
                 )}
               </div>
             </aside>
@@ -859,7 +858,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                       onKeyDown={(event) => { if (event.key === 'Enter') void openDetail(row.purchase_id); }}
                     >
                       <td>{row.purchase_date}</td>
-                      <td>{row.supplier_name || 'No supplier'}</td>
+                      <td>{row.supplier_name || '—'}</td>
                       <td>{row.reference_no || '—'}</td>
                       <td className="num">{row.line_count} · {money(row.total_quantity)} qty</td>
                       {isAdmin && <td className="num">{row.total_cost == null ? '—' : `Rs. ${money(row.total_cost)}`}</td>}
@@ -895,7 +894,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
             </div>
             <div className="modal-body">
               <div className="purchase-detail-meta">
-                <span><small>Supplier</small><b>{detail.supplier_name || 'No supplier'}</b></span>
+                <span><small>Supplier</small><b>{detail.supplier_name || 'Not provided'}</b></span>
                 <span><small>Invoice ref</small><b>{detail.reference_no || '—'}</b></span>
                 <span><small>Recorded by</small><b>{detail.created_by || '—'}</b></span>
                 <span><small>Status</small>{statusBadge(detail)}</span>
