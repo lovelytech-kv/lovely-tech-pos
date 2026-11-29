@@ -303,4 +303,13 @@ G1 validation | G2 client+server sync | G3 modal safety | G4 loading state | G5 
 7. **Real business software** — shop will use this daily for real money. Quality > speed.
 8. **User's preferences locked:** theme toggle segmented 3-way, button hierarchy, glass cards + shadows, icon glow, customer optional, buy cost admin-only, locked footer.
 
+### Post-Regression Requests (2026-11-29)
+
+**Chunk 16 or 17 (small fixes):**
+- Purchase Supplier Optional — remove mandatory supplier check in new purchase form (currently frontend-required for admin)
+- Invoice Tendered Amount Toggle — receipt shows customer paid/tendered amount; add ON/OFF toggle in Invoice Editor template
+
+**Post-v1.0 (Phase 5 — larger redesign):**
+- Return + Repair workflows redesign (functional now, UX upgrade deferred)
+
 END OF PROJECT STATE
