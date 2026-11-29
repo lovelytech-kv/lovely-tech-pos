@@ -33,6 +33,7 @@ class InvoiceTemplateCreate(BaseModel):
     show_cashier: bool = False
     show_customer_notes: bool = False
     show_tendered: bool = False
+    show_balance: bool = False
     logo_monochrome: bool = False
 
     footer_text: str | None = Field(default=None, max_length=500)
@@ -64,6 +65,7 @@ class InvoiceTemplateUpdate(BaseModel):
     show_cashier: bool | None = None
     show_customer_notes: bool | None = None
     show_tendered: bool | None = None
+    show_balance: bool | None = None
     logo_monochrome: bool | None = None
 
     footer_text: str | None = Field(default=None, max_length=500)
@@ -97,6 +99,7 @@ class InvoiceTemplateOut(BaseModel):
     show_cashier: bool
     show_customer_notes: bool
     show_tendered: bool
+    show_balance: bool
     logo_monochrome: bool
 
     footer_text: str | None = None

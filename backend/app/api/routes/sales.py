@@ -18,6 +18,7 @@ from app.services.sales import (
     SaleRequest,
     SaleService,
     SaleValidationError,
+    calculate_payment_breakdown,
     calculate_tendered_amount,
 )
 from app.services.approvals import ApprovalService
@@ -336,6 +337,9 @@ def create_sale(payload: SaleIn, user: User = Depends(require_permission("SALE_C
         (amount for method, amount in payment_rows if method.upper() == "CASH"), Decimal("0")
     )
     tendered_amount = calculate_tendered_amount(amount_paid, cash_portion, change, payment_methods)
+    cash_amount, card_amount, online_amount, balance_amount = calculate_payment_breakdown(
+        payment_rows, result.grand_total, cash_amount=req.cash_received
+    )
     return SaleOut(
         sale_id=result.sale_id,
         invoice_no=result.invoice_no,
@@ -343,6 +347,10 @@ def create_sale(payload: SaleIn, user: User = Depends(require_permission("SALE_C
         amount_paid=amount_paid,
         tendered_amount=tendered_amount,
         change_amount=change,
+        cash_amount=cash_amount,
+        card_amount=card_amount,
+        online_amount=online_amount,
+        balance_amount=balance_amount,
         total_cost=result.total_cost if user.role.code.upper() == "ADMIN" else None,
         negative_stock=result.negative_stock,
         warranty_ids=list(result.warranty_ids),
@@ -422,7 +430,12 @@ def get_sale_detail(sale_id: str, user: User = Depends(require_permission("RETUR
         .limit(1)
     )
     cash_received: Decimal | None = None
-    if completed_audit and completed_audit.after_json:
+    has_tender_key = bool(
+        completed_audit
+        and completed_audit.after_json
+        and "cash_received" in completed_audit.after_json
+    )
+    if has_tender_key:
         raw_tender = completed_audit.after_json.get("cash_received")
         if raw_tender is not None:
             try:
@@ -433,10 +446,21 @@ def get_sale_detail(sale_id: str, user: User = Depends(require_permission("RETUR
     if cash_received is not None and cash_received >= cash_portion:
         change = (cash_received - cash_portion).quantize(Decimal("0.01"))
     tendered_amount = calculate_tendered_amount(amount_paid, cash_portion, change, payment_methods)
+    if has_tender_key:
+        cash_amount, card_amount, online_amount, balance_amount = calculate_payment_breakdown(
+            payment_rows, sale.grand_total, cash_amount=cash_received
+        )
+    else:
+        # Sales created before tender tracking only have the applied total.
+        cash_amount, card_amount, online_amount, balance_amount = calculate_payment_breakdown(
+            payment_rows, sale.grand_total, legacy_total=amount_paid
+        )
     return {
         "sale_id": str(sale.id), "invoice_no": sale.invoice_no, "sale_datetime": sale.sale_datetime,
         "grand_total": sale.grand_total, "amount_paid": amount_paid,
         "tendered_amount": tendered_amount, "version": sale.version,
+        "cash_amount": cash_amount, "card_amount": card_amount,
+        "online_amount": online_amount, "balance_amount": balance_amount,
         "customer_name": customer.name if customer else None,
         "customer_contact": customer.contact_no if customer else None,
         "customer_notes": customer.notes if customer else None,

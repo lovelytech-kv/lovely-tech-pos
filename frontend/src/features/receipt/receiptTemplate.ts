@@ -25,6 +25,7 @@ export type ReceiptTemplate = {
   show_cashier: boolean;
   show_customer_notes: boolean;
   show_tendered: boolean;
+  show_balance: boolean;
   logo_monochrome: boolean;
   footer_text: string | null;
   warranty_terms: string | null;
@@ -67,6 +68,7 @@ export const DEFAULT_TEMPLATES: Record<PaperSize, ReceiptTemplate> = {
     show_cashier: false,
     show_customer_notes: false,
     show_tendered: false,
+    show_balance: false,
     logo_monochrome: false,
     footer_text: 'Thank you for shopping at {shop_name}!',
     warranty_terms: null,
@@ -93,6 +95,7 @@ export const DEFAULT_TEMPLATES: Record<PaperSize, ReceiptTemplate> = {
     show_cashier: false,
     show_customer_notes: false,
     show_tendered: false,
+    show_balance: false,
     logo_monochrome: false,
     footer_text: 'Thank you for shopping at {shop_name}!',
     warranty_terms: null,
@@ -119,6 +122,7 @@ export const DEFAULT_TEMPLATES: Record<PaperSize, ReceiptTemplate> = {
     show_cashier: false,
     show_customer_notes: false,
     show_tendered: false,
+    show_balance: false,
     logo_monochrome: false,
     footer_text: 'Thank you for shopping at {shop_name}!',
     warranty_terms: null,
@@ -145,6 +149,7 @@ export const DEFAULT_TEMPLATES: Record<PaperSize, ReceiptTemplate> = {
     show_cashier: false,
     show_customer_notes: false,
     show_tendered: false,
+    show_balance: false,
     logo_monochrome: false,
     footer_text: 'Thank you for shopping at {shop_name}!',
     warranty_terms: null,
@@ -431,9 +436,8 @@ export async function buildReceiptHTML(
     ? `<div class="repair"><b>Repair:</b> ${escapeMultiline(repairValue)}</div>`
     : '';
 
-  // Labeled totals. Tendered is the amount the customer handed over (from the
-  // sale response or the sale-completed audit for reprints); Change comes from
-  // the immediate sale response and is only shown when positive.
+  // Labeled totals. Tendered controls the Cash/Card/Online Transfer breakdown;
+  // Balance is independent and always prints when enabled (change or amount due).
   const subtotalValues = lines.map((l: any) => lineSubtotal(l)).filter((value: number | null): value is number => value !== null);
   const computedSubtotal = subtotalValues.length === lines.length && lines.length > 0
     ? subtotalValues.reduce((sum: number, value: number) => sum + value, 0)
@@ -442,8 +446,10 @@ export async function buildReceiptHTML(
   const declaredTotal = toAmount(sale?.grand_total);
   const subtotal = computedSubtotal ?? (declaredTotal !== null ? declaredTotal + discountTotal : null);
   const totalAmount = declaredTotal ?? subtotal;
-  const changeAmount = toAmount(sale?.change_amount);
-  const tenderedAmount = toAmount(sale?.tendered_amount);
+  const cashAmount = toAmount(sale?.cash_amount);
+  const cardAmount = toAmount(sale?.card_amount);
+  const onlineAmount = toAmount(sale?.online_amount);
+  const balanceAmount = toAmount(sale?.balance_amount);
 
   const summaryRows: string[] = [];
   if (subtotal !== null) {
@@ -458,11 +464,20 @@ export async function buildReceiptHTML(
   const totalDisplay = totalAmount !== null
     ? `Rs. ${escapeHtml(formatAmount(totalAmount))}`
     : `Rs. ${escapeHtml(sale?.grand_total ?? '0')}`;
-  const changeRow = (changeAmount !== null && changeAmount > 0.005)
-    ? `<div class="row sum-line"><span>Change</span><span>Rs. ${escapeHtml(formatAmount(changeAmount))}</span></div>`
-    : '';
-  const tenderedRow = (t.show_tendered && tenderedAmount !== null)
-    ? `<div class="row sum-line"><span>Tendered</span><span>Rs. ${escapeHtml(formatAmount(tenderedAmount))}</span></div>`
+  const breakdownRows: string[] = [];
+  if (t.show_tendered) {
+    if (cashAmount !== null && cashAmount > 0.005) {
+      breakdownRows.push(`<div class="row sum-line"><span>Cash</span><span>Rs. ${escapeHtml(formatAmount(cashAmount))}</span></div>`);
+    }
+    if (cardAmount !== null && cardAmount > 0.005) {
+      breakdownRows.push(`<div class="row sum-line"><span>Card</span><span>Rs. ${escapeHtml(formatAmount(cardAmount))}</span></div>`);
+    }
+    if (onlineAmount !== null && onlineAmount > 0.005) {
+      breakdownRows.push(`<div class="row sum-line"><span>Online Transfer</span><span>Rs. ${escapeHtml(formatAmount(onlineAmount))}</span></div>`);
+    }
+  }
+  const balanceRow = (t.show_balance && balanceAmount !== null)
+    ? `<div class="row sum-line"><span>Balance</span><span>Rs. ${escapeHtml(formatAmount(balanceAmount))}</span></div>`
     : '';
 
   const warrantyRaw = t.show_warranty_info && t.warranty_terms ? fillTokens(t.warranty_terms, shopName, phone) : '';
@@ -523,9 +538,9 @@ export async function buildReceiptHTML(
     ${linesHtml}
     <div class="divider"></div>
     ${summaryRows.join('')}
-    <div class="row total"><span>TOTAL</span><span>${totalDisplay}</span></div>
-    ${tenderedRow}
-    ${changeRow}
+    <div class="row total"><span>TOTAL AMOUNT</span><span>${totalDisplay}</span></div>
+    ${breakdownRows.join('')}
+    ${balanceRow}
     ${repairHtml}
     ${warrantyHtml}
     ${footerHtml}
@@ -547,6 +562,10 @@ export const PREVIEW_SALE = {
   amount_paid: '4,250.00',
   tendered_amount: '5,000.00',
   change_amount: '750.00',
+  cash_amount: '500.00',
+  card_amount: '3,750.00',
+  online_amount: '0.00',
+  balance_amount: '0.00',
   lines: [
     { description: 'iPhone 13 Screen Replacement', item_code: 'SCR-013', quantity: '1', unit_price: '3,500.00', final_total: '3,500.00' },
     { description: 'Tempered Glass Protector', item_code: 'ACC-002', quantity: '2', unit_price: '375.00', final_total: '750.00' },

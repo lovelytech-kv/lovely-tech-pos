@@ -50,6 +50,53 @@ def calculate_tendered_amount(
     return tendered.quantize(CENT, rounding=ROUND_HALF_UP)
 
 
+def calculate_payment_breakdown(
+    payment_rows: tuple[tuple[str, Decimal], ...] | list[tuple[str, Decimal]],
+    grand_total: Decimal,
+    *,
+    cash_amount: Decimal | None = None,
+    legacy_total: Decimal | None = None,
+) -> tuple[Decimal, Decimal, Decimal, Decimal]:
+    """Return (cash, card, online, balance) for the receipt breakdown.
+
+    The cash figure is the amount handed over in cash (including any change),
+    not the applied cash payment row: a 500 note for a 350 bill prints Cash 500
+    and Balance 150. Card/online use the applied payment rows. Sales created
+    before tender tracking only have a total, so they fall back to
+    cash=amount_paid, card=online=0.
+    """
+    total = Decimal(grand_total or ZERO)
+    if legacy_total is not None:
+        cash = Decimal(legacy_total or ZERO)
+        return (
+            cash.quantize(CENT, rounding=ROUND_HALF_UP),
+            ZERO.quantize(CENT),
+            ZERO.quantize(CENT),
+            (cash - total).quantize(CENT, rounding=ROUND_HALF_UP),
+        )
+
+    cash_payment = Decimal(ZERO)
+    card = Decimal(ZERO)
+    online = Decimal(ZERO)
+    for method, amount in payment_rows:
+        value = Decimal(amount or ZERO)
+        code = str(method).upper()
+        if code == "CASH":
+            cash_payment += value
+        elif code == "CARD":
+            card += value
+        elif code in ("ONLINE", "ONLINE_TRANSFER"):
+            online += value
+    cash = Decimal(cash_amount) if cash_amount is not None else cash_payment
+    balance = cash + card + online - total
+    return (
+        cash.quantize(CENT, rounding=ROUND_HALF_UP),
+        card.quantize(CENT, rounding=ROUND_HALF_UP),
+        online.quantize(CENT, rounding=ROUND_HALF_UP),
+        balance.quantize(CENT, rounding=ROUND_HALF_UP),
+    )
+
+
 class SaleValidationError(ValueError):
     pass
 
