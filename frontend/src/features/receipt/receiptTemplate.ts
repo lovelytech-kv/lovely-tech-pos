@@ -24,6 +24,7 @@ export type ReceiptTemplate = {
   show_payment_method: boolean;
   show_cashier: boolean;
   show_customer_notes: boolean;
+  show_tendered: boolean;
   logo_monochrome: boolean;
   footer_text: string | null;
   warranty_terms: string | null;
@@ -65,6 +66,7 @@ export const DEFAULT_TEMPLATES: Record<PaperSize, ReceiptTemplate> = {
     show_payment_method: false,
     show_cashier: false,
     show_customer_notes: false,
+    show_tendered: false,
     logo_monochrome: false,
     footer_text: 'Thank you for shopping at {shop_name}!',
     warranty_terms: null,
@@ -90,6 +92,7 @@ export const DEFAULT_TEMPLATES: Record<PaperSize, ReceiptTemplate> = {
     show_payment_method: false,
     show_cashier: false,
     show_customer_notes: false,
+    show_tendered: false,
     logo_monochrome: false,
     footer_text: 'Thank you for shopping at {shop_name}!',
     warranty_terms: null,
@@ -115,6 +118,7 @@ export const DEFAULT_TEMPLATES: Record<PaperSize, ReceiptTemplate> = {
     show_payment_method: false,
     show_cashier: false,
     show_customer_notes: false,
+    show_tendered: false,
     logo_monochrome: false,
     footer_text: 'Thank you for shopping at {shop_name}!',
     warranty_terms: null,
@@ -140,6 +144,7 @@ export const DEFAULT_TEMPLATES: Record<PaperSize, ReceiptTemplate> = {
     show_payment_method: false,
     show_cashier: false,
     show_customer_notes: false,
+    show_tendered: false,
     logo_monochrome: false,
     footer_text: 'Thank you for shopping at {shop_name}!',
     warranty_terms: null,
@@ -437,6 +442,7 @@ export async function buildReceiptHTML(
   const subtotal = computedSubtotal ?? (declaredTotal !== null ? declaredTotal + discountTotal : null);
   const totalAmount = declaredTotal ?? subtotal;
   const changeAmount = toAmount(sale?.change_amount);
+  const paidAmount = toAmount(sale?.amount_paid);
 
   const summaryRows: string[] = [];
   if (subtotal !== null) {
@@ -453,6 +459,9 @@ export async function buildReceiptHTML(
     : `Rs. ${escapeHtml(sale?.grand_total ?? '0')}`;
   const changeRow = (changeAmount !== null && changeAmount > 0.005)
     ? `<div class="row sum-line"><span>Change</span><span>Rs. ${escapeHtml(formatAmount(changeAmount))}</span></div>`
+    : '';
+  const paidRow = (t.show_tendered && paidAmount !== null)
+    ? `<div class="row sum-line"><span>Paid</span><span>Rs. ${escapeHtml(formatAmount(paidAmount))}</span></div>`
     : '';
 
   const warrantyRaw = t.show_warranty_info && t.warranty_terms ? fillTokens(t.warranty_terms, shopName, phone) : '';
@@ -514,6 +523,7 @@ export async function buildReceiptHTML(
     <div class="divider"></div>
     ${summaryRows.join('')}
     <div class="row total"><span>TOTAL</span><span>${totalDisplay}</span></div>
+    ${paidRow}
     ${changeRow}
     ${repairHtml}
     ${warrantyHtml}
@@ -533,6 +543,8 @@ export const PREVIEW_SALE = {
   cashier_name: 'Kasun Silva',
   payment_method_summary: 'Cash',
   grand_total: '4,250.00',
+  amount_paid: '4,250.00',
+  change_amount: '750.00',
   lines: [
     { description: 'iPhone 13 Screen Replacement', item_code: 'SCR-013', quantity: '1', unit_price: '3,500.00', final_total: '3,500.00' },
     { description: 'Tempered Glass Protector', item_code: 'ACC-002', quantity: '2', unit_price: '375.00', final_total: '750.00' },

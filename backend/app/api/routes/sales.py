@@ -328,10 +328,14 @@ def create_sale(payload: SaleIn, user: User = Depends(require_permission("SALE_C
     payment_methods = db.scalars(
         select(Payment.payment_method).where(Payment.sale_id == result.sale_id)
     ).all()
+    amount_paid = db.scalar(
+        select(func.coalesce(func.sum(Payment.amount), 0)).where(Payment.sale_id == result.sale_id)
+    ) or Decimal("0")
     return SaleOut(
         sale_id=result.sale_id,
         invoice_no=result.invoice_no,
         grand_total=result.grand_total,
+        amount_paid=amount_paid,
         change_amount=change,
         total_cost=result.total_cost if user.role.code.upper() == "ADMIN" else None,
         negative_stock=result.negative_stock,
@@ -394,9 +398,12 @@ def get_sale_detail(sale_id: str, user: User = Depends(require_permission("RETUR
     payment_methods = db.scalars(
         select(Payment.payment_method).where(Payment.sale_id == sale.id)
     ).all()
+    amount_paid = db.scalar(
+        select(func.coalesce(func.sum(Payment.amount), 0)).where(Payment.sale_id == sale.id)
+    ) or Decimal("0")
     return {
         "sale_id": str(sale.id), "invoice_no": sale.invoice_no, "sale_datetime": sale.sale_datetime,
-        "grand_total": sale.grand_total, "version": sale.version,
+        "grand_total": sale.grand_total, "amount_paid": amount_paid, "version": sale.version,
         "customer_name": customer.name if customer else None,
         "customer_contact": customer.contact_no if customer else None,
         "customer_notes": customer.notes if customer else None,

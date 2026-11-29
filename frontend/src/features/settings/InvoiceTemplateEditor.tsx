@@ -57,6 +57,7 @@ function editablePayload(t: TemplateRecord) {
     show_payment_method: t.show_payment_method,
     show_cashier: t.show_cashier,
     show_customer_notes: t.show_customer_notes,
+    show_tendered: t.show_tendered,
     logo_monochrome: t.logo_monochrome,
     footer_text: t.footer_text,
     warranty_terms: t.warranty_terms,
@@ -565,6 +566,7 @@ export function InvoiceTemplateEditor({ isAdmin, mode = 'inline', onClose }: {
                   <Toggle label="Payment method" hint="Prints the payment mix (Cash, Card, Cash + Card)." checked={draft.show_payment_method} onChange={(value) => patch({ show_payment_method: value })} />
                   <Toggle label="Cashier" hint="Prints the cashier who completed the sale." checked={draft.show_cashier} onChange={(value) => patch({ show_cashier: value })} />
                   <Toggle label="Customer notes" hint="Prints notes saved on the customer record." checked={draft.show_customer_notes} onChange={(value) => patch({ show_customer_notes: value })} />
+                  <Toggle label="Show tendered amount" hint="Prints the paid amount below the total, before any change." checked={draft.show_tendered} onChange={(value) => patch({ show_tendered: value })} />
                 </div>
               </div>
 
