@@ -28,8 +28,8 @@ def _build_payload() -> dict[str, Any]:
     offset = now_local.utcoffset()
     ntp = get_time_status()
     return {
-        "server_time_utc": now_utc.isoformat(timespec="seconds"),
-        "server_time_local": now_local.isoformat(timespec="seconds"),
+        "server_time_utc": now_utc.isoformat(timespec="milliseconds"),
+        "server_time_local": now_local.isoformat(timespec="milliseconds"),
         "utc_offset_seconds": int(offset.total_seconds()) if offset is not None else 0,
         "ntp": {
             "last_sync_utc": ntp.get("last_sync_utc"),

@@ -6,6 +6,7 @@ import { useModal } from '../../ui/modals';
 import { toast } from '../../ui/toast';
 import { restorePopupToasts, trackPopup } from '../../ui/popupToast';
 import { todayLocal } from '../../utils/date';
+import { nowServer } from '../../lib/time';
 import { useShopProfile } from '../settings/ShopContext';
 import { buildReceiptHTML, loadDefaultTemplate, type PaperSize } from '../receipt/receiptTemplate';
 
@@ -255,7 +256,7 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
 
   function quickRange(kind: 'today' | 'yesterday' | 'week' | 'month') {
     setQuickRangeKey(kind);
-    const now = new Date();
+    const now = nowServer();
     if (kind === 'today') {
       setFilters((f) => ({ ...f, date_from: today(), date_to: today() }));
     } else if (kind === 'yesterday') {
