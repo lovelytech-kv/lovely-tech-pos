@@ -29,6 +29,7 @@ import {
 import { logger } from './lib/logger';
 import { startTimeSync } from './lib/time';
 import { ClockDriftBanner } from './components/ClockDriftBanner';
+import { ServerStatusBanner } from './components/ServerStatusBanner';
 import { ThemeProvider } from './theme/ThemeProvider';
 import { ShopProvider } from './features/settings/ShopContext';
 import { ToastContainer } from './ui/ToastContainer';
@@ -410,6 +411,7 @@ createRoot(document.getElementById('root')!).render(
         <ShopProvider>
           <ModalProvider>
             <App />
+            <ServerStatusBanner />
             <ClockDriftBanner />
             <ToastContainer />
           </ModalProvider>

@@ -14,8 +14,8 @@ from app.backup.auto import run_pending_sync_once
 from app.core.mdns import start_mdns_advertisement, stop_mdns_advertisement
 from app.core.schema_version import verify_alembic_version
 from app.core.time_sync import start_time_sync, stop_time_sync
-from app.db.session import get_engine
-from sqlalchemy import select, text
+from app.core.db_health import ping_database
+from sqlalchemy import select
 
 validate_production_settings()
 configure_logging()
@@ -115,8 +115,22 @@ app.include_router(discovery_router)
 # The web/desktop client probes `${API base}/health` (i.e. /api/v1/health); /health stays for scripts.
 @app.get("/api/v1/health", tags=["system"], include_in_schema=False)
 @app.get("/health", tags=["system"])
-def health() -> dict:
-    result: dict = {"status": "ok", "service": settings.app_name, "version": app.version}
+def health():
+    """Liveness + DB reachability.
+
+    200 {"status":"ok"} only when SELECT 1 succeeds; 503 {"status":"degraded",
+    "db":"down"} otherwise. The payload never includes the DSN or exception text.
+    """
+    db_ok, _db_error = ping_database()
+    if not db_ok:
+        return JSONResponse(status_code=503, content={"status": "degraded", "db": "down"})
+
+    result: dict = {
+        "status": "ok",
+        "service": settings.app_name,
+        "version": app.version,
+        "db": "ok",
+    }
     try:
         from app.models.shop_identity import ShopIdentity
         from app.db.session import get_session_factory
@@ -133,11 +147,10 @@ def health() -> dict:
     return result
 
 @app.get("/health/readiness", tags=["system"])
-def readiness() -> dict[str, str]:
-    try:
-        with get_engine().connect() as conn:
-            conn.execute(text("SELECT 1"))
-    except Exception as exc:
-        from fastapi import HTTPException
-        raise HTTPException(status_code=503, detail=f"Database unavailable: {exc}")
+def readiness():
+    db_ok, _db_error = ping_database()
+    if not db_ok:
+        return JSONResponse(
+            status_code=503, content={"status": "degraded", "database": "down"}
+        )
     return {"status": "ready", "database": "ok", "version": app.version}

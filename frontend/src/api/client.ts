@@ -23,7 +23,55 @@ function clearStoredToken(): void {
   localStorage.removeItem('ltpos_token');
 }
 
-// Chunk 13b — CLIENT mode: business APIs must go to remote server
+// Phase 16 - global server reachability. Business API routing stays fail-closed:
+// this state only drives the banner, it never changes which backend is written to.
+export type ServerStatus = 'unknown' | 'online' | 'offline';
+let _serverStatus: ServerStatus = 'unknown';
+const _serverStatusListeners = new Set<(status: ServerStatus) => void>();
+
+export function getServerStatus(): ServerStatus {
+  return _serverStatus;
+}
+
+export function subscribeServerStatus(listener: (status: ServerStatus) => void): () => void {
+  _serverStatusListeners.add(listener);
+  listener(_serverStatus);
+  return () => {
+    _serverStatusListeners.delete(listener);
+  };
+}
+
+function setServerStatus(status: ServerStatus): void {
+  if (_serverStatus === status) return;
+  _serverStatus = status;
+  for (const listener of _serverStatusListeners) {
+    try {
+      listener(status);
+    } catch {
+      // a broken subscriber must not break API calls
+    }
+  }
+}
+
+// probeServerHealth() dedupes concurrent callers (header poll + banner + retry).
+let _healthProbe: Promise<boolean> | null = null;
+
+export async function probeServerHealth(timeoutMs = 5000): Promise<boolean> {
+  if (_healthProbe) return _healthProbe;
+  _healthProbe = (async () => {
+    try {
+      await checkServerHealth(timeoutMs);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      _healthProbe = null;
+    }
+  })();
+  return _healthProbe;
+}
+
+// Chunk 13b - CLIENT mode: business APIs must go to remote server
 let _machineInfoCache: { role: string; serverUrl: string | null } | null = null;
 // M15 — cache the in-flight lookup so concurrent callers share one request.
 let _machineInfoPromise: Promise<{ role: string; serverUrl: string | null }> | null = null;
@@ -268,12 +316,14 @@ function mapRequestError(error: unknown, baseUrl: string, timedOut: boolean, pat
     // Distinguish our timeout from a caller-initiated abort.
     if (timedOut) {
       logger.warn('api request timed out', { path, baseUrl });
+      setServerStatus('offline');
       throw new Error('Request timed out. Please check the LAN connection and try again.');
     }
     throw error;
   }
   if (error instanceof TypeError || (typeof error === 'object' && error !== null && (error as { name?: string }).name === 'TypeError')) {
     logger.warn('api request could not reach server', { path, baseUrl });
+    setServerStatus('offline');
     throw new Error(cannotReachMessage(baseUrl));
   }
   throw error;
@@ -303,6 +353,7 @@ export async function api<T = any>(path: string, options: ApiOptions = {}): Prom
   const abortScope = createAbortScope(timeoutMs, fetchOptions.signal);
   try {
     const res = await fetch(`${baseUrl}${path}`, {...fetchOptions, headers, signal: abortScope.signal});
+    setServerStatus('online');
     const text = await res.text();
     let body: any = {};
     if (text) {
@@ -317,7 +368,10 @@ export async function api<T = any>(path: string, options: ApiOptions = {}): Prom
       window.dispatchEvent(new CustomEvent('ltpos:session-expired'));
     }
     if (!res.ok) {
-      if (isProxyGatewayFailure(res.status, text)) throw new Error(cannotReachMessage(baseUrl));
+      if (isProxyGatewayFailure(res.status, text)) {
+        setServerStatus('offline');
+        throw new Error(cannotReachMessage(baseUrl));
+      }
       logger.warn('api request failed', { path, status: res.status });
       throw new Error(errorText(body?.detail, `HTTP ${res.status}`));
     }
@@ -338,6 +392,7 @@ export async function apiBlob(path: string, options: ApiOptions = {}): Promise<B
   const abortScope = createAbortScope(timeoutMs, fetchOptions.signal);
   try {
     const res = await fetch(`${baseUrl}${path}`, {...fetchOptions, headers, signal: abortScope.signal});
+    setServerStatus('online');
     if (res.status === 401 && !skipAuthLogout) {
       clearStoredToken();
       localStorage.removeItem('ltpos_user');
@@ -349,7 +404,10 @@ export async function apiBlob(path: string, options: ApiOptions = {}): Promise<B
       if (text) {
         try { body = JSON.parse(text); } catch { /* plain-text error body */ }
       }
-      if (isProxyGatewayFailure(res.status, text)) throw new Error(cannotReachMessage(baseUrl));
+      if (isProxyGatewayFailure(res.status, text)) {
+        setServerStatus('offline');
+        throw new Error(cannotReachMessage(baseUrl));
+      }
       logger.warn('api blob request failed', { path, status: res.status });
       throw new Error(errorText(body?.detail, text ? text.slice(0, 300) : `HTTP ${res.status}`));
     }
@@ -361,14 +419,43 @@ export async function apiBlob(path: string, options: ApiOptions = {}): Promise<B
   }
 }
 
-export async function checkServerHealth(): Promise<{ status: string; service?: string; version?: string }> {
-  const baseUrl = await resolveBaseUrl();
+export async function checkServerHealth(timeoutMs = 5000): Promise<{ status: string; service?: string; version?: string }> {
+  let baseUrl: string;
+  try {
+    baseUrl = await resolveBaseUrl();
+  } catch (err) {
+    setServerStatus('offline');
+    throw err;
+  }
   assertServerConfigured(baseUrl);
-  const res = await fetch(`${baseUrl}/health`, { method: 'GET', cache: 'no-store' });
-  if (!res.ok) throw new Error(`Health check failed (HTTP ${res.status})`);
-  const body = await res.json();
-  if (body?.status !== 'ok') throw new Error('POS server health check returned an unexpected status.');
-  return body;
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${baseUrl}/health`, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      setServerStatus('offline');
+      throw new Error(`Health check failed (HTTP ${res.status})`);
+    }
+    const body = await res.json();
+    if (body?.status !== 'ok') {
+      setServerStatus('offline');
+      throw new Error('POS server health check returned an unexpected status.');
+    }
+    setServerStatus('online');
+    return body;
+  } catch (err) {
+    setServerStatus('offline');
+    if (controller.signal.aborted) {
+      throw new Error('POS server health check timed out.');
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 export async function login(username: string, password: string): Promise<LoginResponse> {
