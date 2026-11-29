@@ -3,6 +3,7 @@ import { api, checkServerHealth } from '../../api/client';
 import { Icon, type IconName } from '../../components/Icon';
 import { money } from '../../services/money';
 import { todayLocal } from '../../utils/date';
+import { nowServer } from '../../lib/time';
 import { useShopProfile } from '../settings/ShopContext';
 
 type HomeDashboardUser = { display_name: string; role: string; branch_id?: string };
@@ -51,7 +52,7 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
   const shopName = getShopName();
   const shopLogo = getLogoDataUrl();
 
-  const [now, setNow] = useState<Date>(new Date());
+  const [now, setNow] = useState<Date>(nowServer());
   const [salesSummary, setSalesSummary] = useState<any>(null);
   const [dayStatus, setDayStatus] = useState<any>(null);
   const [targets, setTargets] = useState<any[]>([]);
@@ -62,7 +63,7 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
 
   // Live clock — updates every second, cleaned up on unmount.
   useEffect(() => {
-    const id = window.setInterval(() => setNow(new Date()), 1000);
+    const id = window.setInterval(() => setNow(nowServer()), 1000);
     return () => window.clearInterval(id);
   }, []);
 

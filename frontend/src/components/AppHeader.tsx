@@ -1,6 +1,7 @@
 import { ReactNode, useEffect, useState } from 'react';
 import { Icon } from './Icon';
 import { todayLocal } from '../utils/date';
+import { nowServer } from '../lib/time';
 
 type HeaderUser = { display_name: string; role: string };
 
@@ -29,11 +30,11 @@ function pad2(value: number): string {
 }
 
 export function AppHeader({ title, user, onLogout, children }: AppHeaderProps) {
-  const [now, setNow] = useState<Date>(() => new Date());
+  const [now, setNow] = useState<Date>(() => nowServer());
 
-  // Header clock — updates every minute, cleaned up on unmount.
+  // Header clock - server-adjusted, updates every minute, cleaned up on unmount.
   useEffect(() => {
-    const id = window.setInterval(() => setNow(new Date()), 60000);
+    const id = window.setInterval(() => setNow(nowServer()), 60000);
     return () => window.clearInterval(id);
   }, []);
 

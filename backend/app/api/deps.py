@@ -6,6 +6,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 from app.core.config import settings
+from app.core.logging import set_user_id
 from app.db.session import get_session_factory
 from app.models.auth import UserSession
 from app.models.master import User, Permission, RolePermission
@@ -44,6 +45,10 @@ def current_user(request: Request, credentials: HTTPAuthorizationCredentials = D
     user = db.get(User, session.user_id)
     if user is None or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User inactive")
+    # Correlation only; never the token or password. Request.state is shared
+    # with the ASGI middleware, which emits the access line after the response.
+    set_user_id(str(user.id))
+    request.state.user_id = str(user.id)
 
     cfg = get_session_settings(db)
     is_admin = user.role.code.upper() == "ADMIN"

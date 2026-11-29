@@ -3488,3 +3488,121 @@ button[aria-label*="close" i]:hover svg,
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+
+/* Phase 16: non-blocking clock-drift warning (fixed overlay, both themes). */
+.clock-drift-banner {
+  position: fixed;
+  left: 18px;
+  bottom: 18px;
+  z-index: 1200;
+  max-width: min(440px, calc(100vw - 36px));
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid #e7b44a;
+  background: #fff8e6;
+  color: #6b4a00;
+  font-size: 12px;
+  line-height: 1.45;
+  box-shadow: 0 12px 30px rgba(20, 20, 30, 0.16);
+}
+.clock-drift-icon {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #e7b44a;
+  color: #3b2a00;
+  font-weight: 800;
+  font-size: 11px;
+  margin-top: 1px;
+}
+.clock-drift-dismiss {
+  flex: 0 0 auto;
+  margin-left: auto;
+  border: 1px solid #d9a63c;
+  background: transparent;
+  color: #6b4a00;
+  border-radius: 8px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.clock-drift-dismiss:hover {
+  background: rgba(217, 166, 60, 0.16);
+}
+[data-theme="dark"] .clock-drift-banner {
+  border-color: #7a5a16;
+  background: #2a210c;
+  color: #f4d98b;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+}
+[data-theme="dark"] .clock-drift-icon {
+  background: #a97c1f;
+  color: #1b1405;
+}
+[data-theme="dark"] .clock-drift-dismiss {
+  border-color: #8a6518;
+  color: #f4d98b;
+}
+
+/* Phase 16: server-offline banner (fixed overlay, does not shift layout). */
+.server-offline-banner {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1300;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  max-width: calc(100vw - 24px);
+  padding: 9px 12px;
+  border-radius: 11px;
+  border: 1px solid #e7a09a;
+  background: #fff1f0;
+  color: #a62620;
+  font-size: 12px;
+  font-weight: 650;
+  box-shadow: 0 12px 30px rgba(20, 20, 30, 0.18);
+}
+.server-offline-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d9534f;
+  box-shadow: 0 0 0 3px rgba(217, 83, 79, 0.16);
+  animation: serverOfflinePulse 1.4s ease-in-out infinite;
+}
+@keyframes serverOfflinePulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+.server-offline-retry {
+  border: 1px solid #d9534f;
+  background: transparent;
+  color: inherit;
+  border-radius: 8px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 750;
+}
+.server-offline-retry:hover:not(:disabled) {
+  background: rgba(217, 83, 79, 0.12);
+}
+.server-offline-retry:disabled {
+  opacity: 0.6;
+}
+[data-theme="dark"] .server-offline-banner {
+  border-color: #6d2b28;
+  background: #2a1110;
+  color: #ff9a9a;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+}
+[data-theme="dark"] .server-offline-retry {
+  border-color: #a44640;
+}

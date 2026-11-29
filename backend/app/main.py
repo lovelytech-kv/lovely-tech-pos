@@ -9,12 +9,16 @@ from app.core.config import settings
 from app.api.router import api_router
 from app.api.routes.discovery import router as discovery_router
 from app.core.config import validate_production_settings
+from app.core.logging import RequestContextMiddleware, configure_logging
 from app.backup.auto import run_pending_sync_once
 from app.core.mdns import start_mdns_advertisement, stop_mdns_advertisement
-from app.db.session import get_engine
-from sqlalchemy import select, text
+from app.core.schema_version import verify_alembic_version
+from app.core.time_sync import start_time_sync, stop_time_sync
+from app.core.db_health import ping_database
+from sqlalchemy import select
 
 validate_production_settings()
+configure_logging()
 
 
 async def _pending_backup_sync_loop() -> None:
@@ -54,9 +58,18 @@ async def lifespan(app: FastAPI):
         else None
     )
     sync_task = asyncio.create_task(_pending_backup_sync_loop()) if settings.google_drive_rclone_remote else None
+    # Phase 16: warn (never block or crash) when the DB schema version does not
+    # match the migration head shipped in code.
+    schema_task = asyncio.create_task(asyncio.to_thread(verify_alembic_version))
+    # Measure clock drift in the background. Never blocks startup: the shop LAN
+    # may be offline, and the POS must still open.
+    ntp_task = start_time_sync()
     try:
         yield
     finally:
+        stop_time_sync(ntp_task)
+        if schema_task is not None and not schema_task.done():
+            schema_task.cancel()
         if sync_task is not None:
             sync_task.cancel()
         if mdns_task is not None:
@@ -84,6 +97,8 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
 )
+# Outermost: every request gets a correlation id, and every access line is JSON.
+app.add_middleware(RequestContextMiddleware)
 
 
 @app.exception_handler(DataError)
@@ -100,8 +115,22 @@ app.include_router(discovery_router)
 # The web/desktop client probes `${API base}/health` (i.e. /api/v1/health); /health stays for scripts.
 @app.get("/api/v1/health", tags=["system"], include_in_schema=False)
 @app.get("/health", tags=["system"])
-def health() -> dict:
-    result: dict = {"status": "ok", "service": settings.app_name, "version": app.version}
+def health():
+    """Liveness + DB reachability.
+
+    200 {"status":"ok"} only when SELECT 1 succeeds; 503 {"status":"degraded",
+    "db":"down"} otherwise. The payload never includes the DSN or exception text.
+    """
+    db_ok, _db_error = ping_database()
+    if not db_ok:
+        return JSONResponse(status_code=503, content={"status": "degraded", "db": "down"})
+
+    result: dict = {
+        "status": "ok",
+        "service": settings.app_name,
+        "version": app.version,
+        "db": "ok",
+    }
     try:
         from app.models.shop_identity import ShopIdentity
         from app.db.session import get_session_factory
@@ -118,11 +147,10 @@ def health() -> dict:
     return result
 
 @app.get("/health/readiness", tags=["system"])
-def readiness() -> dict[str, str]:
-    try:
-        with get_engine().connect() as conn:
-            conn.execute(text("SELECT 1"))
-    except Exception as exc:
-        from fastapi import HTTPException
-        raise HTTPException(status_code=503, detail=f"Database unavailable: {exc}")
+def readiness():
+    db_ok, _db_error = ping_database()
+    if not db_ok:
+        return JSONResponse(
+            status_code=503, content={"status": "degraded", "database": "down"}
+        )
     return {"status": "ready", "database": "ok", "version": app.version}

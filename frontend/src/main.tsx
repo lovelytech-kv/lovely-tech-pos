@@ -26,6 +26,10 @@ import {
   type MachineConfig,
   type SetupState,
 } from './services/machine-config';
+import { logger } from './lib/logger';
+import { startTimeSync } from './lib/time';
+import { ClockDriftBanner } from './components/ClockDriftBanner';
+import { ServerStatusBanner } from './components/ServerStatusBanner';
 import { ThemeProvider } from './theme/ThemeProvider';
 import { ShopProvider } from './features/settings/ShopContext';
 import { ToastContainer } from './ui/ToastContainer';
@@ -36,6 +40,9 @@ import './styles.css';
 class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
   static getDerivedStateFromError(error: Error) { return { error }; }
+  componentDidCatch(error: Error) {
+    logger.error('unhandled render error', { error });
+  }
   render() {
     if (!this.state.error) return this.props.children;
     const e = this.state.error;
@@ -100,6 +107,11 @@ function App() {
     const h = () => { logout(); setUser(null); };
     window.addEventListener('ltpos:session-expired', h);
     return () => window.removeEventListener('ltpos:session-expired', h);
+  }, []);
+
+  useEffect(() => {
+    // Server time is authoritative for business dates; fetch in the background.
+    startTimeSync();
   }, []);
 
   useEffect(() => {
@@ -399,6 +411,8 @@ createRoot(document.getElementById('root')!).render(
         <ShopProvider>
           <ModalProvider>
             <App />
+            <ServerStatusBanner />
+            <ClockDriftBanner />
             <ToastContainer />
           </ModalProvider>
         </ShopProvider>
