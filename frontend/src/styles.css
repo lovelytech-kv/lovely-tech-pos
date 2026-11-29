@@ -3488,3 +3488,37 @@ button[aria-label*="close" i]:hover svg,
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+
+/* Chunk 16c — sidebar brand/connection/user footer and header status were
+   using light-only hardcoded greys; on the dark glass background the shop
+   name, branch and user name disappeared. Use theme tokens so both themes
+   stay readable. */
+.v0-brand {
+  color: var(--text);
+  border-bottom-color: var(--line);
+}
+.v0-brand small {
+  color: var(--text);
+}
+.v0-connection {
+  color: var(--text);
+  border-color: var(--line);
+}
+.v0-connection small {
+  color: var(--text);
+}
+.v0-user-mini {
+  color: var(--text);
+}
+.v0-user-mini small {
+  color: var(--text);
+}
+.header-status {
+  color: var(--text);
+}
+.app-header-user-text small {
+  color: var(--text);
+}
+.app-header-logout.btn-ghost {
+  color: var(--text);
+}
