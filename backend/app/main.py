@@ -9,6 +9,7 @@ from app.core.config import settings
 from app.api.router import api_router
 from app.api.routes.discovery import router as discovery_router
 from app.core.config import validate_production_settings
+from app.core.logging import RequestContextMiddleware, configure_logging
 from app.backup.auto import run_pending_sync_once
 from app.core.mdns import start_mdns_advertisement, stop_mdns_advertisement
 from app.core.schema_version import verify_alembic_version
@@ -16,6 +17,7 @@ from app.db.session import get_engine
 from sqlalchemy import select, text
 
 validate_production_settings()
+configure_logging()
 
 
 async def _pending_backup_sync_loop() -> None:
@@ -90,6 +92,8 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
 )
+# Outermost: every request gets a correlation id, and every access line is JSON.
+app.add_middleware(RequestContextMiddleware)
 
 
 @app.exception_handler(DataError)

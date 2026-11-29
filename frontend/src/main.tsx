@@ -26,6 +26,7 @@ import {
   type MachineConfig,
   type SetupState,
 } from './services/machine-config';
+import { logger } from './lib/logger';
 import { ThemeProvider } from './theme/ThemeProvider';
 import { ShopProvider } from './features/settings/ShopContext';
 import { ToastContainer } from './ui/ToastContainer';
@@ -36,6 +37,9 @@ import './styles.css';
 class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
   static getDerivedStateFromError(error: Error) { return { error }; }
+  componentDidCatch(error: Error) {
+    logger.error('unhandled render error', { error });
+  }
   render() {
     if (!this.state.error) return this.props.children;
     const e = this.state.error;

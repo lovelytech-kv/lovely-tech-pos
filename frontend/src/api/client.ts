@@ -1,4 +1,5 @@
 import { getApiBaseUrl, verifyManualServer, getManualOverride, setManualOverride, clearManualOverride } from '../services/discovery';
+import { logger } from '../lib/logger';
 
 let _resolvedBaseUrl: string | null = null;
 let _initPromise: Promise<string> | null = null;
@@ -262,13 +263,17 @@ function isProxyGatewayFailure(status: number, text: string): boolean {
   return status >= 500 && text.trim() === '';
 }
 
-function mapRequestError(error: unknown, baseUrl: string, timedOut: boolean): never {
+function mapRequestError(error: unknown, baseUrl: string, timedOut: boolean, path: string): never {
   if (error instanceof DOMException && error.name === 'AbortError') {
     // Distinguish our timeout from a caller-initiated abort.
-    if (timedOut) throw new Error('Request timed out. Please check the LAN connection and try again.');
+    if (timedOut) {
+      logger.warn('api request timed out', { path, baseUrl });
+      throw new Error('Request timed out. Please check the LAN connection and try again.');
+    }
     throw error;
   }
   if (error instanceof TypeError || (typeof error === 'object' && error !== null && (error as { name?: string }).name === 'TypeError')) {
+    logger.warn('api request could not reach server', { path, baseUrl });
     throw new Error(cannotReachMessage(baseUrl));
   }
   throw error;
@@ -313,11 +318,12 @@ export async function api<T = any>(path: string, options: ApiOptions = {}): Prom
     }
     if (!res.ok) {
       if (isProxyGatewayFailure(res.status, text)) throw new Error(cannotReachMessage(baseUrl));
+      logger.warn('api request failed', { path, status: res.status });
       throw new Error(errorText(body?.detail, `HTTP ${res.status}`));
     }
     return body as T;
   } catch (error) {
-    mapRequestError(error, baseUrl, abortScope.timedOut());
+    mapRequestError(error, baseUrl, abortScope.timedOut(), path);
   } finally {
     abortScope.cleanup();
   }
@@ -344,11 +350,12 @@ export async function apiBlob(path: string, options: ApiOptions = {}): Promise<B
         try { body = JSON.parse(text); } catch { /* plain-text error body */ }
       }
       if (isProxyGatewayFailure(res.status, text)) throw new Error(cannotReachMessage(baseUrl));
+      logger.warn('api blob request failed', { path, status: res.status });
       throw new Error(errorText(body?.detail, text ? text.slice(0, 300) : `HTTP ${res.status}`));
     }
     return await res.blob();
   } catch (error) {
-    mapRequestError(error, baseUrl, abortScope.timedOut());
+    mapRequestError(error, baseUrl, abortScope.timedOut(), path);
   } finally {
     abortScope.cleanup();
   }
