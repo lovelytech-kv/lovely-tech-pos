@@ -65,6 +65,7 @@ class SaleOut(BaseModel):
     invoice_no: str
     grand_total: Decimal
     amount_paid: Decimal = Decimal("0")
+    tendered_amount: Decimal = Decimal("0")
     change_amount: Decimal = Decimal("0")
     total_cost: Decimal | None = None
     negative_stock: bool

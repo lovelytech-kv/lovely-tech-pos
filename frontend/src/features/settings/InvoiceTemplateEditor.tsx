@@ -566,7 +566,7 @@ export function InvoiceTemplateEditor({ isAdmin, mode = 'inline', onClose }: {
                   <Toggle label="Payment method" hint="Prints the payment mix (Cash, Card, Cash + Card)." checked={draft.show_payment_method} onChange={(value) => patch({ show_payment_method: value })} />
                   <Toggle label="Cashier" hint="Prints the cashier who completed the sale." checked={draft.show_cashier} onChange={(value) => patch({ show_cashier: value })} />
                   <Toggle label="Customer notes" hint="Prints notes saved on the customer record." checked={draft.show_customer_notes} onChange={(value) => patch({ show_customer_notes: value })} />
-                  <Toggle label="Show tendered amount" hint="Prints the paid amount below the total, before any change." checked={draft.show_tendered} onChange={(value) => patch({ show_tendered: value })} />
+                  <Toggle label="Show tendered amount" hint="Prints the amount the customer handed over, before any change." checked={draft.show_tendered} onChange={(value) => patch({ show_tendered: value })} />
                 </div>
               </div>
 

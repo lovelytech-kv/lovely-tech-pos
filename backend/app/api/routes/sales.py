@@ -10,7 +10,7 @@ from app.api.deps import db_session, require_permission
 from app.core.time import today_local
 from app.models.master import Item, User
 from app.models.sales import Customer, Payment, Sale, SaleLine
-from app.models.security import ApprovalRequest
+from app.models.security import ApprovalRequest, AuditLog
 from app.schemas.api import SaleIn, SaleLineOut, SaleOut
 from app.services.sales import (
     PaymentInput,
@@ -18,6 +18,7 @@ from app.services.sales import (
     SaleRequest,
     SaleService,
     SaleValidationError,
+    calculate_tendered_amount,
 )
 from app.services.approvals import ApprovalService
 from fastapi.encoders import jsonable_encoder
@@ -326,17 +327,21 @@ def create_sale(payload: SaleIn, user: User = Depends(require_permission("SALE_C
         )
         for line, item in line_rows
     ]
-    payment_methods = db.scalars(
-        select(Payment.payment_method).where(Payment.sale_id == result.sale_id)
+    payment_rows = db.execute(
+        select(Payment.payment_method, Payment.amount).where(Payment.sale_id == result.sale_id)
     ).all()
-    amount_paid = db.scalar(
-        select(func.coalesce(func.sum(Payment.amount), 0)).where(Payment.sale_id == result.sale_id)
-    ) or Decimal("0")
+    payment_methods = [method for method, _amount in payment_rows]
+    amount_paid = sum((amount for _method, amount in payment_rows), Decimal("0"))
+    cash_portion = sum(
+        (amount for method, amount in payment_rows if method.upper() == "CASH"), Decimal("0")
+    )
+    tendered_amount = calculate_tendered_amount(amount_paid, cash_portion, change, payment_methods)
     return SaleOut(
         sale_id=result.sale_id,
         invoice_no=result.invoice_no,
         grand_total=result.grand_total,
         amount_paid=amount_paid,
+        tendered_amount=tendered_amount,
         change_amount=change,
         total_cost=result.total_cost if user.role.code.upper() == "ADMIN" else None,
         negative_stock=result.negative_stock,
@@ -396,15 +401,42 @@ def get_sale_detail(sale_id: str, user: User = Depends(require_permission("RETUR
     lines = db.execute(select(SaleLine, Item).join(Item, Item.id == SaleLine.item_id).where(SaleLine.sale_id == sale.id).order_by(SaleLine.created_at, SaleLine.id)).all()
     customer = db.get(Customer, sale.customer_id) if sale.customer_id else None
     cashier = db.get(User, sale.cashier_id)
-    payment_methods = db.scalars(
-        select(Payment.payment_method).where(Payment.sale_id == sale.id)
+    payment_rows = db.execute(
+        select(Payment.payment_method, Payment.amount).where(Payment.sale_id == sale.id)
     ).all()
-    amount_paid = db.scalar(
-        select(func.coalesce(func.sum(Payment.amount), 0)).where(Payment.sale_id == sale.id)
-    ) or Decimal("0")
+    payment_methods = [method for method, _amount in payment_rows]
+    amount_paid = sum((amount for _method, amount in payment_rows), Decimal("0"))
+    cash_portion = sum(
+        (amount for method, amount in payment_rows if method.upper() == "CASH"), Decimal("0")
+    )
+    # cash_received is not persisted on sale/payment rows; new sales record it
+    # in the SALE_COMPLETED audit so reprints can show the true tender.
+    completed_audit = db.scalar(
+        select(AuditLog)
+        .where(
+            AuditLog.entity_type == "SALE",
+            AuditLog.entity_id == sale.id,
+            AuditLog.action_type == "SALE_COMPLETED",
+        )
+        .order_by(AuditLog.timestamp.desc())
+        .limit(1)
+    )
+    cash_received: Decimal | None = None
+    if completed_audit and completed_audit.after_json:
+        raw_tender = completed_audit.after_json.get("cash_received")
+        if raw_tender is not None:
+            try:
+                cash_received = Decimal(str(raw_tender))
+            except (TypeError, ValueError):
+                cash_received = None
+    change = Decimal("0")
+    if cash_received is not None and cash_received >= cash_portion:
+        change = (cash_received - cash_portion).quantize(Decimal("0.01"))
+    tendered_amount = calculate_tendered_amount(amount_paid, cash_portion, change, payment_methods)
     return {
         "sale_id": str(sale.id), "invoice_no": sale.invoice_no, "sale_datetime": sale.sale_datetime,
-        "grand_total": sale.grand_total, "amount_paid": amount_paid, "version": sale.version,
+        "grand_total": sale.grand_total, "amount_paid": amount_paid,
+        "tendered_amount": tendered_amount, "version": sale.version,
         "customer_name": customer.name if customer else None,
         "customer_contact": customer.contact_no if customer else None,
         "customer_notes": customer.notes if customer else None,

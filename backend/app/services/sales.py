@@ -24,6 +24,32 @@ QTY_PLACES = Decimal("0.001")
 ZERO = Decimal("0")
 
 
+def calculate_tendered_amount(
+    amount_paid: Decimal,
+    cash_portion: Decimal,
+    change: Decimal,
+    payment_methods: tuple[str, ...] | list[str],
+) -> Decimal:
+    """Amount the customer actually handed over.
+
+    Cash-only (or non-cash-only) sales: applied payments plus cash change.
+    Split cash + non-cash sales: only the cash portion was physically tendered
+    (plus any cash change). This is derived from existing payment rows and the
+    transient cash_received value; it does not change how payments are stored.
+    """
+    paid = Decimal(amount_paid or ZERO)
+    cash = Decimal(cash_portion or ZERO)
+    change_value = Decimal(change or ZERO)
+    if change_value < ZERO:
+        change_value = ZERO
+    has_non_cash = any(str(method).upper() != "CASH" for method in payment_methods)
+    if cash > ZERO and has_non_cash:
+        tendered = cash + change_value
+    else:
+        tendered = paid + change_value
+    return tendered.quantize(CENT, rounding=ROUND_HALF_UP)
+
+
 class SaleValidationError(ValueError):
     pass
 
@@ -437,6 +463,10 @@ class SaleService:
                 "grand_total": str(grand_total),
                 "total_cost": str(total_cost),
                 "negative_stock": negative_stock,
+                # Transient cash tender is not persisted on the sale/payment
+                # rows; keeping it in the sale-completed audit lets reprints
+                # show the amount actually handed over.
+                "cash_received": str(request.cash_received) if request.cash_received is not None else None,
             },
             source_transaction_id=sale.id,
         )
