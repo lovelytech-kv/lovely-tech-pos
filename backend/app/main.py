@@ -13,6 +13,7 @@ from app.core.logging import RequestContextMiddleware, configure_logging
 from app.backup.auto import run_pending_sync_once
 from app.core.mdns import start_mdns_advertisement, stop_mdns_advertisement
 from app.core.schema_version import verify_alembic_version
+from app.core.time_sync import start_time_sync, stop_time_sync
 from app.db.session import get_engine
 from sqlalchemy import select, text
 
@@ -60,9 +61,13 @@ async def lifespan(app: FastAPI):
     # Phase 16: warn (never block or crash) when the DB schema version does not
     # match the migration head shipped in code.
     schema_task = asyncio.create_task(asyncio.to_thread(verify_alembic_version))
+    # Measure clock drift in the background. Never blocks startup: the shop LAN
+    # may be offline, and the POS must still open.
+    ntp_task = start_time_sync()
     try:
         yield
     finally:
+        stop_time_sync(ntp_task)
         if schema_task is not None and not schema_task.done():
             schema_task.cancel()
         if sync_task is not None:

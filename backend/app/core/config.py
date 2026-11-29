@@ -38,6 +38,11 @@ class Settings(BaseSettings):
     backup_upload_attempts: int = 3              # Google Drive upload tries per backup before falling back
     backup_alternate_target: str = ""            # separate folder (USB/external/network) used if Drive is unreachable
     backup_sync_retry_interval_seconds: int = 300  # background retry of PENDING_SYNC backups
+    # Phase 16: measure clock drift only; never change the OS clock.
+    ltpos_ntp_enabled: bool = True
+    ltpos_ntp_servers: str = "pool.ntp.org,time.google.com"
+    ltpos_ntp_interval_minutes: int = 60
+    ltpos_clock_drift_warn_seconds: int = 300
     app_version: str = "0.4.0"
     protocol_version: str = "1.0.0"
     api_version: str = "1"
