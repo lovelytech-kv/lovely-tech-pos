@@ -58,6 +58,7 @@ function editablePayload(t: TemplateRecord) {
     show_cashier: t.show_cashier,
     show_customer_notes: t.show_customer_notes,
     show_tendered: t.show_tendered,
+    show_balance: t.show_balance,
     logo_monochrome: t.logo_monochrome,
     footer_text: t.footer_text,
     warranty_terms: t.warranty_terms,
@@ -566,7 +567,8 @@ export function InvoiceTemplateEditor({ isAdmin, mode = 'inline', onClose }: {
                   <Toggle label="Payment method" hint="Prints the payment mix (Cash, Card, Cash + Card)." checked={draft.show_payment_method} onChange={(value) => patch({ show_payment_method: value })} />
                   <Toggle label="Cashier" hint="Prints the cashier who completed the sale." checked={draft.show_cashier} onChange={(value) => patch({ show_cashier: value })} />
                   <Toggle label="Customer notes" hint="Prints notes saved on the customer record." checked={draft.show_customer_notes} onChange={(value) => patch({ show_customer_notes: value })} />
-                  <Toggle label="Show tendered amount" hint="Prints the amount the customer handed over, before any change." checked={draft.show_tendered} onChange={(value) => patch({ show_tendered: value })} />
+                  <Toggle label="Show payment breakdown" hint="Prints Cash / Card / Online Transfer amounts below the total." checked={draft.show_tendered} onChange={(value) => patch({ show_tendered: value })} />
+                  <Toggle label="Show balance" hint="Prints the balance (change or amount due) below the payment lines." checked={draft.show_balance} onChange={(value) => patch({ show_balance: value })} />
                 </div>
               </div>
 
