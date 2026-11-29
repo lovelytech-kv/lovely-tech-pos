@@ -27,6 +27,8 @@ import {
   type SetupState,
 } from './services/machine-config';
 import { logger } from './lib/logger';
+import { startTimeSync } from './lib/time';
+import { ClockDriftBanner } from './components/ClockDriftBanner';
 import { ThemeProvider } from './theme/ThemeProvider';
 import { ShopProvider } from './features/settings/ShopContext';
 import { ToastContainer } from './ui/ToastContainer';
@@ -104,6 +106,11 @@ function App() {
     const h = () => { logout(); setUser(null); };
     window.addEventListener('ltpos:session-expired', h);
     return () => window.removeEventListener('ltpos:session-expired', h);
+  }, []);
+
+  useEffect(() => {
+    // Server time is authoritative for business dates; fetch in the background.
+    startTimeSync();
   }, []);
 
   useEffect(() => {
@@ -403,6 +410,7 @@ createRoot(document.getElementById('root')!).render(
         <ShopProvider>
           <ModalProvider>
             <App />
+            <ClockDriftBanner />
             <ToastContainer />
           </ModalProvider>
         </ShopProvider>
