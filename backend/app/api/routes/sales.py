@@ -7,6 +7,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_session, require_permission
+from app.core.time import today_local
 from app.models.master import Item, User
 from app.models.sales import Customer, Payment, Sale, SaleLine
 from app.models.security import ApprovalRequest
@@ -60,11 +61,11 @@ def list_sales(
     limit = max(1, min(int(limit), 200))
     offset = max(0, int(offset))
 
-    # Default date range to today if neither is set
+    # Default date range to the shop's local today if neither is set.
     if date_from is None and date_to is None:
-        today_local = datetime.now(timezone.utc).date()
-        date_from = today_local
-        date_to = today_local
+        business_today = today_local()
+        date_from = business_today
+        date_to = business_today
 
     stmt = select(Sale).where(Sale.branch_id == user.branch_id)
 
