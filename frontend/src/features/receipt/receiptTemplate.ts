@@ -406,7 +406,11 @@ export async function buildReceiptHTML(
     ? `<div class="notes"><b>Notes:</b> ${escapeMultiline(customerNotes)}</div>`
     : '';
 
-  const paymentSummary = t.show_payment_method ? (sale?.payment_method_summary || '') : '';
+  // The old payment-method summary duplicates the new Cash/Card/Online
+  // breakdown; suppress it while show_tendered is on.
+  const paymentSummary = (t.show_payment_method && !t.show_tendered)
+    ? (sale?.payment_method_summary || '')
+    : '';
 
   const linesHtml = lines.map((l: any) => {
     const description = t.show_item_description ? (l?.description || '') : '';
