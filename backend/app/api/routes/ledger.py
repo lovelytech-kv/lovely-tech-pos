@@ -76,7 +76,7 @@ def ledger_summary(
     reload_in = _money(totals["RELOAD_IN"])
     cash_drawer = drawer_in + reload_in - drawer_out
 
-    by_day = []
+    daily: dict[date, Decimal] = defaultdict(lambda: Decimal("0"))
     for entry_date, amount, direction in db.execute(
         select(LedgerEntry.entry_date, func.sum(LedgerEntry.amount), LedgerEntry.direction)
         .where(
@@ -87,12 +87,7 @@ def ledger_summary(
         .group_by(LedgerEntry.entry_date, LedgerEntry.direction)
         .order_by(LedgerEntry.entry_date)
     ).all():
-        signed = _money(amount) if direction == "IN" else -_money(amount)
-        by_day.append({"date": entry_date, "net": signed})
-
-    daily: dict[date, Decimal] = defaultdict(lambda: Decimal("0"))
-    for row in by_day:
-        daily[row["date"]] += row["net"]
+        daily[entry_date] += _money(amount) if direction == "IN" else -_money(amount)
 
     return {
         "from": date_from,
