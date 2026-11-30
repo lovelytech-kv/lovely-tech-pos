@@ -5,6 +5,7 @@ from app.models.sales import *
 from app.models.warranty import *
 
 from app.models.finance import *
+from app.models.ledger import LedgerEntry
 from app.models.auth import *
 
 from app.models.backup import BackupPoint, RestoreEvent
