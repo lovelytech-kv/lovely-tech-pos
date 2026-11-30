@@ -13,6 +13,7 @@ from app.models.inventory import Purchase, PurchaseLine, SerializedUnit, StockMo
 from app.models.master import Item, ItemType
 from app.models.security import AuditLog, IdempotencyKey
 from app.services.numbering import NumberingService
+from app.services.ledger import build_purchase_movements, post_ledger_entries
 
 
 class PurchaseService:
@@ -141,6 +142,7 @@ class PurchaseService:
             source_transaction_id=purchase.id,
         ))
         self.session.flush()
+        post_ledger_entries(self.session, build_purchase_movements(purchase))
         if idempotency_key:
             idem = self.session.scalar(select(IdempotencyKey).where(IdempotencyKey.key == idempotency_key).with_for_update())
             if idem is not None:
@@ -220,3 +222,4 @@ class PurchaseService:
             source_transaction_id=purchase.id,
         ))
         self.session.flush()
+        post_ledger_entries(self.session, build_purchase_movements(purchase))

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.models.sales import Customer, Sale
 from app.models.sales import CreditSettlement
 from app.services.numbering import NumberingService
+from app.services.ledger import build_credit_settlement_movements, post_ledger_entries
 class SettlementError(ValueError): pass
 class SettlementService:
     METHODS={'CASH','CARD','ONLINE'}
@@ -31,4 +32,6 @@ class SettlementService:
         outstanding=Decimal(gross)-Decimal(paid)-Decimal(settled)
         if amount>outstanding: raise SettlementError('Settlement exceeds customer outstanding')
         row=CreditSettlement(branch_id=branch_id,customer_id=customer_id,sale_id=sale_id,payment_method=method,amount=amount,settlement_datetime=datetime.now(timezone.utc),previous_outstanding=outstanding,remaining_outstanding=outstanding-amount,reference=reference,proof_reference=proof_reference,proof_no=NumberingService.next_number(self.session,"REC",str(branch_id)),idempotency_key=idempotency_key)
-        self.session.add(row); self.session.flush(); return row
+        self.session.add(row); self.session.flush()
+        post_ledger_entries(self.session, build_credit_settlement_movements(row))
+        return row

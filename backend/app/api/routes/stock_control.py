@@ -122,6 +122,8 @@ def damage_finalize(damage_id:str,admin_password:str|None=None,user:User=Depends
         if rec.review_status!='PENDING': raise HTTPException(400,f'Only a pending record can be finalized (status {rec.review_status})')
         rec.review_status='APPROVED'; rec.approved_by=user.id; rec.version+=1
         db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='DAMAGE_FINALIZED',entity_type='DAMAGE_LOSS',entity_id=rec.id,timestamp=datetime.now(timezone.utc),reason='Admin finalized cashier-marked damage',before_json={'review_status':'PENDING'},after_json={'review_status':'APPROVED'}))
+        from app.services.ledger import build_damage_loss_movements, post_ledger_entries
+        post_ledger_entries(db, build_damage_loss_movements(rec))
         db.commit(); return {'damage_loss_id':str(rec.id),'review_status':rec.review_status}
     except ValueError as e:
         db.rollback(); raise HTTPException(400,str(e))

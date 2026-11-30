@@ -8,6 +8,11 @@ from app.models.inventory import StockAdjustment, DamageLossRecord, StockMovemen
 from app.models.master import Item
 from app.models.security import AuditLog
 from app.fifo.engine import FifoEngine
+from app.services.ledger import (
+    build_damage_loss_movements,
+    build_damage_restock_movements,
+    post_ledger_entries,
+)
 
 class StockControlError(ValueError): pass
 
@@ -64,7 +69,9 @@ class StockControlService:
         when=occurred_at or datetime.now(timezone.utc)
         result=self.fifo.consume(branch_id=branch_id,item_id=item_id,quantity=quantity,source_type='DAMAGE_LOSS',source_id=row.id,occurred_at=when,reason=reason)
         self.session.add(AuditLog(branch_id=branch_id,actor_user_id=user_id,action_type='DAMAGE_LOSS',entity_type='DAMAGE_LOSS',entity_id=row.id,timestamp=when,reason=reason,after_json={'quantity':str(quantity),'fifo_cost':str(result.total_cost),'loss_type':loss_type}))
-        self.session.flush(); return row,result
+        self.session.flush()
+        post_ledger_entries(self.session, build_damage_loss_movements(row))
+        return row,result
     def restock_damage(self, *, damage_id, branch_id, user_id, reason):
         """Requirements 07: if a damaged/lost item is resellable, Admin reverses the damage through an audited restock.
         History is kept: the damage record becomes RESTOCKED and a positive DAMAGE_RESTOCK movement is added at the cost
@@ -92,4 +99,10 @@ class StockControlService:
         self.session.add(FifoAllocation(stock_movement_id=mv.id,purchase_lot_id=None,allocated_quantity=qty,allocated_unit_cost=unit_cost.quantize(Decimal('0.0001')),allocation_status='ADJUSTMENT_POOL',created_at=now))
         rec.review_status='RESTOCKED'; rec.version+=1
         self.session.add(AuditLog(branch_id=branch_id,actor_user_id=user_id,action_type='DAMAGE_RESTOCK',entity_type='DAMAGE_LOSS',entity_id=rec.id,timestamp=now,reason=reason.strip(),before_json={'review_status':prior_status},after_json={'review_status':'RESTOCKED','quantity':str(qty),'unit_cost':str(unit_cost)}))
-        self.session.flush(); return rec
+        self.session.flush()
+        # A PENDING direct damage was never booked, so restocking it must not
+        # create a reversal. A damaged return books its loss at return time even
+        # while the record is still PENDING, so it always reverses on restock.
+        if prior_status == 'APPROVED' or rec.source_type == 'RETURN':
+            post_ledger_entries(self.session, build_damage_restock_movements(rec, occurred_at=now))
+        return rec
