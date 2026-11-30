@@ -3179,6 +3179,12 @@
         },
         {
           "default": "false",
+          "name": "show_balance",
+          "nullable": false,
+          "type": "boolean"
+        },
+        {
+          "default": "false",
           "name": "show_cashier",
           "nullable": false,
           "type": "boolean"
@@ -3246,6 +3252,12 @@
         {
           "default": "true",
           "name": "show_repair_details",
+          "nullable": false,
+          "type": "boolean"
+        },
+        {
+          "default": "false",
+          "name": "show_tendered",
           "nullable": false,
           "type": "boolean"
         },
