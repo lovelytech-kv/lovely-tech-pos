@@ -1,8 +1,8 @@
 # LOVELY TECH POS — MASTER PROJECT STATE
 
-**Last Updated:** 2026-11-28 (after 3D-4 merge — UI phase COMPLETE)
-**Version:** Backend 0.6.0 | Migration: `0049_receipt_options` (head)
-**Status:** UI phase COMPLETE (Sessions 1A → 3D-4). Main = `4173dd7`. Next: Final Regression then Chunk 16 (World Standards).
+**Last Updated:** 2026-11-30 (after Chunk 16 fully closed — World Standards + post-regression fixes)
+**Version:** Backend 0.6.0 | Migration: `0052_invoice_show_balance` (head)
+**Status:** Chunk 16 CLOSED (16 + 16b + 16c + 16d + merge-fix; Test Worker 31 PASS / 3 non-blocking test-spec artifacts / 0 BLOCKED; User smoke 8/8 PASS). Main = `2bb0a86`. Next: Chunk 17 (Double-entry ledger + restore drill).
 **System NOT live** — shop using manual method. No real customer data. Production DB `lovely_tech_pos` = test data (352 users, mostly TEST_* prefixed).
 
 ---
@@ -32,14 +32,14 @@
 
 ## 3. GIT STATE
 
-**main = `4173dd7`** — all UI work merged (Sessions 1A → 3D-4)
-**Branches:**
-- `main` (production)
-- `security-session-1` (historical, merged)
-- `purchases-redesign-3b5`, `deep-polish-3d4a`, `deep-polish-3d4b` (historical, merged)
-- Various older branches (some unmerged experimental)
+**main = `2bb0a86`** — Chunk 16 fully merged (16 + 16b + 16c + 16d + merge-fix + snapshot regeneration)
+**Branches (recent):**
+- `main` (production) — at `2bb0a86`
+- `chunk-16-standards` — merged (`36b781d`)
+- `chunk-16b-small-fixes` — merged (`d4931d8`, merge commit `c605c56`, snapshot regen `2bb0a86`)
+- Historical: `security-session-1`, `purchases-redesign-3b5`, `deep-polish-3d4a`, `deep-polish-3d4b` (all merged)
 
-**Next branch (post-regression):** `chunk-16-standards`
+**Next branch:** `chunk-17-ledger` (create from `2bb0a86`)
 
 ---
 
@@ -121,7 +121,24 @@ Glass-lite cards + layered shadows, accent glow on active nav icons, header cloc
 - Legacy destructive → `.btn-danger` (13 migrated), inline ghost cancels → `.btn-ghost` (2), `.btn-sm` adoption (33 uses)
 - World-standard pass (17 fixes: hardcoded cleanup, card radius tokens, no unwired handlers)
 - Small fixes: modal close glow, Sales History filter active/inactive, Warranty button height, Stock gap+hierarchy, Backup/Restore Restore=danger
+### Chunk 16 — World Standards + Post-Regression Fixes (2026-11-30)
+**Merged to main:** `c605c56` (merge) + `2bb0a86` (snapshot regen). Test Worker 31 PASS / 3 non-blocking / 0 BLOCKED. User smoke 8/8.
 
+**Chunk 16 core (~4 hrs):**
+- Schema drift guard: `scripts/generate_schema_snapshot.py` + `scripts/check_schema_drift.py` + `scripts/expected_schema.json` (read-only, catches 0032-style column drift)
+- Migration `0050_fk_indexes`: 79 FK indexes (idempotent, downgrade tested, no cascade changes)
+- JSON structured logging + `RequestContextMiddleware` (request_id, user_id, redaction)
+- NTP sync (stdlib SNTP, measure-only) + `/api/v1/system/time`
+- Frontend server-time correction (`nowServer()`, `todayLocal()` uses it, drift banner)
+- Graceful degradation: server-offline banner, `/health` DB ping (503 when down), fail-closed CLIENT routing
+
+**Chunk 16b (~1.5 hrs):** Purchase supplier optional; Migration `0051_receipt_tendered` + toggle; `today_local()` backend date fix; health version → 0.6.0
+
+**Chunk 16c (~1 hr):** Tendered amount fix (was bill total); dark-mode sidebar header/footer contrast fix
+
+**Chunk 16d (~1.5 hrs):** Receipt format `TOTAL AMOUNT` / `Cash` / `Card` / `Online Transfer` / `Balance`; Migration `0052_invoice_show_balance`; two independent editor toggles; sidebar/header token sweep; dedupe old `show_payment_method` summary
+
+**Merge-fix (~30 min):** Resolved 3 conflicts (`.env.example`, `config.py`, `styles.css` — union strategy); regenerated stale snapshot
 ---
 
 ## 5. LOCKED DECISIONS (30 items — DO NOT CHANGE)
@@ -161,6 +178,9 @@ Glass-lite cards + layered shadows, accent glow on active nav icons, header cloc
 30. **Rollup 4.68.9** — tree-shaking enabled (workaround removed after upgrade)
 31. **Dev npm vulnerabilities (5)** — deferred to Chunk 24 (installer prep), production clean
 32. **Frontend dist gitignored** — rebuild after frontend changes; Tauri installer (Chunk 24) rebuilds from latest source
+33. **Receipt format (locked)** — `TOTAL AMOUNT` / `Cash` / `Card` / `Online Transfer` / `Balance` (Sri Lankan standard). Cash = amount customer handed over (not bill total). Balance = paid − bill (shows even if 0). Two independent editor toggles (`show_tendered` = payment breakdown, `show_balance` = balance line). Old `show_payment_method` summary suppressed when `show_tendered` is ON.
+34. **JSON structured logging (locked)** — every backend log line is JSON with `request_id` + optional `user_id`; tokens/passwords/PII redacted. `X-Request-ID` header echoed on responses.
+35. **NTP time sync (locked)** — measure-only, never auto-adjust OS clock. `/api/v1/system/time` exposes offset. Frontend `todayLocal()` uses server time; drift banner when > 5 min.
 
 ---
 
@@ -214,25 +234,18 @@ G1 validation | G2 client+server sync | G3 modal safety | G4 loading state | G5 
 
 ---
 
-## 10. NEXT IMMEDIATE ACTION — Final Regression
+## 10. NEXT IMMEDIATE ACTION — Chunk 17 (Double-entry ledger + restore drill)
 
-**~2 hrs, before Chunk 16. Manager-guided, user runs.**
+**~4 hrs. Branch `chunk-17-ledger` (create from `2bb0a86`).**
 
-### Full regression checklist:
-1. **All 17 tabs load** — Dashboard, Sales, Sales History, Items, Customers, Repairs, Warranty, Stock, Purchases, Expenses, Cash/Day, Reports, Documents, Returns, Admin, Backup, Settings, Users
-2. **Critical flows end-to-end:**
-   - Sale: cart → customer pick → checkout → receipt auto-print → reprint (verify locked footer)
-   - Purchase: supplier → line entry → save → admin cost entry → FIFO lot created
-   - Return: search sale → return line → refund
-   - Repair: create → parts → complete → finalize
-   - Backup: create V2 → verify → restore (test15)
-   - User: create → role change → password reset
-3. **Audit re-check:** verify all 42 findings addressed or documented
-4. **Production data intact:** `lovely_tech_pos`: 352 users, MAIN branch, shop_uuid `aad14246-...`
-5. **Both themes:** light + dark all tabs
-6. **Regression test failures:** `vitest --run` should be 90/92 (2 pre-existing failures `startup-discovery.test.tsx` — ThemeProvider mock, NOT caused by our work)
+**Scope (spec to be locked by manager before worker prompt):**
+1. Ledger table — append-only immutable financial movement table (every sale/purchase/expense/return/payment/repair creates ledger rows)
+2. Separation: Profit (P&L) vs Cash In Hands (all approved flows) vs Cash Drawer (physical cash)
+3. Reconciliation script: verify ledger totals match operational tables
+4. Restore drill procedure: documented PowerShell + test script (validates backup is restorable)
+5. Accounting reports: Profit statement, Cash Flow (by method), Cash In Hands, Cash Drawer
 
-**After pass → Chunk 16.**
+**Prerequisite:** User confirms 4 clarifying questions (in chat) before prompt is written.
 
 ---
 
@@ -240,7 +253,7 @@ G1 validation | G2 client+server sync | G3 modal safety | G4 loading state | G5 
 
 | Chunk | Scope | Est. |
 |---|---|---|
-| **16** | World Standards: NTP sync + JSON logging + FK audit + graceful degradation + **schema drift check script** (from emergency fix finding) | ~4 hrs |
+| **16** | ~~World Standards: NTP + JSON logging + FK audit + graceful degradation + schema drift check script~~ **DONE 2026-11-30** (`0050`, `0051`, `0052`) | ✅ |
 | **17** | Double-entry ledger (Cash vs Profit) + restore drills | ~4 hrs |
 | **18** | Auto scheduled backup (cron) + **Google Drive sync + import** (rclone) | ~5-6 hrs |
 | **19** | Windows startup (autostart) + GitHub releases update checker | ~3 hrs |
@@ -270,12 +283,12 @@ G1 validation | G2 client+server sync | G3 modal safety | G4 loading state | G5 
 **If this chat hits limit:**
 1. Open new chat (DeepSeek/Claude/ChatGPT)
 2. Paste THIS entire file + `docs/audit-2026-11-17.md`
-3. Say: *"I'm continuing Lovely Tech POS. UI phase complete (Sessions 1A→3D-4, all merged to main `4173dd7`). Migration head `0049_receipt_options`. System NOT live. Next: Final Regression (~2 hrs) then Chunk 16 (World Standards). Worker tool = opencode + DeepSeek V3/V4.1. Test chat separate. Send me the Final Regression prompt first."*
+3. Say: *"I'm continuing Lovely Tech POS. Chunk 16 CLOSED (main `2bb0a86`, migration `0052_invoice_show_balance`). Test Worker 31 PASS, user smoke 8/8 PASS. System NOT live. Next: Chunk 17 (Double-entry ledger + restore drill) — manager spec confirmation pending. Worker tool = opencode + DeepSeek V3/V4.1. Test chat separate."*
 4. New manager will have full context.
 
-**For worker sessions:** Fresh opencode chat per session. Include full context (PROJECT_STATE + audit report + current branch/HEAD).
+**For worker sessions:** Fresh opencode chat per session. Include full context (PROJECT_STATE + current branch/HEAD).
 
-**For final regression:** Manager-guided (like smoke tests). User runs, manager verifies.
+**For test worker:** Separate DeepSeek chat (test-only, no code).
 
 ---
 
@@ -286,8 +299,9 @@ G1 validation | G2 client+server sync | G3 modal safety | G4 loading state | G5 
 - v0.3.0 — Bug sweep + redesign (Chunks 7a-7c)
 - v0.4.0 — Full feature set (Chunks 8-11)
 - v0.5.0 — Phase 2 DR complete (Chunks 12-15b)
-- **v0.6.0 — Security + UI overhaul complete (Sessions 1A → 3D-4)** ← **CURRENT**
-- v0.7.0 (target) — Post-regression, deployment standards (Chunk 16-17)
+- v0.6.0 — Security + UI overhaul complete (Sessions 1A → 3D-4)
+- **v0.6.1 — Chunk 16: World Standards + receipt format revision (2026-11-30)** ← **CURRENT**
+- v0.7.0 (target) — Post-regression, deployment standards (Chunk 17)
 - v1.0.0 (target) — Production ready (Chunk 24-26 done)
 
 ---
@@ -303,13 +317,12 @@ G1 validation | G2 client+server sync | G3 modal safety | G4 loading state | G5 
 7. **Real business software** — shop will use this daily for real money. Quality > speed.
 8. **User's preferences locked:** theme toggle segmented 3-way, button hierarchy, glass cards + shadows, icon glow, customer optional, buy cost admin-only, locked footer.
 
-### Post-Regression Requests (2026-11-29)
-
-**Chunk 16 or 17 (small fixes):**
-- Purchase Supplier Optional — remove mandatory supplier check in new purchase form (currently frontend-required for admin)
-- Invoice Tendered Amount Toggle — receipt shows customer paid/tendered amount; add ON/OFF toggle in Invoice Editor template
-
-**Post-v1.0 (Phase 5 — larger redesign):**
-- Return + Repair workflows redesign (functional now, UX upgrade deferred)
+### Chunk 16 facts (2026-11-30)
+- **Migration head = `0052_invoice_show_balance`** — 0050 FK indexes, 0051 show_tendered, 0052 show_balance
+- **Receipt format locked** — TOTAL AMOUNT / Cash / Card / Online Transfer / Balance
+- **Test Worker workflow** — separate DeepSeek chat, produces A–H section report with evidence (screenshots + curl). Quality = excellent (caught mid-merge state in test run, saved hours)
+- **Schema drift check** — `python scripts/check_schema_drift.py` must return `RESULT: CLEAN` before every merge
+- **NTP measure-only** — never auto-adjust OS clock
+- **Merge conflict pattern** — when main moved (Chunk 16) before branch merge (16b), `config.py` / `.env.example` / `styles.css` conflict. Resolution = union strategy. Always run `git diff --stat main..branch` before merge command.
 
 END OF PROJECT STATE
