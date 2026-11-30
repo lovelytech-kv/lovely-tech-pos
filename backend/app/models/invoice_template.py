@@ -42,6 +42,8 @@ class InvoiceTemplate(UUIDPrimaryKeyMixin, Base):
     show_payment_method: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     show_cashier: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     show_customer_notes: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    show_tendered: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    show_balance: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     # Thermal 80mm monochrome logo (1-bit conversion happens at print time)
     logo_monochrome: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

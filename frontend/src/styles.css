@@ -3606,3 +3606,64 @@ button[aria-label*="close" i]:hover svg,
 [data-theme="dark"] .server-offline-retry {
   border-color: #a44640;
 }
+
+/* Chunk 16c — sidebar brand/connection/user footer and header status were
+   using light-only hardcoded greys; on the dark glass background the shop
+   name, branch and user name disappeared. Use theme tokens so both themes
+   stay readable. */
+.v0-brand {
+  color: var(--text);
+  border-bottom-color: var(--line);
+}
+.v0-brand small {
+  color: var(--text);
+}
+.v0-connection {
+  color: var(--text);
+  border-color: var(--line);
+}
+.v0-connection small {
+  color: var(--text);
+}
+.v0-user-mini {
+  color: var(--text);
+}
+.v0-user-mini small {
+  color: var(--text);
+}
+.header-status {
+  color: var(--text);
+}
+.app-header-user-text small {
+  color: var(--text);
+}
+.app-header-logout.btn-ghost {
+  color: var(--text);
+}
+
+/* Chunk 16d — remaining sidebar/nav light-mode greys. Colour only; both
+   themes use existing tokens. */
+.v0-sidebar-label {
+  color: var(--text);
+}
+.v0-nav button {
+  color: var(--text);
+}
+:root[data-theme="dark"] .v0-nav button {
+  color: var(--muted);
+}
+.nav-icon {
+  color: var(--muted);
+}
+.logout-arrow {
+  color: var(--muted);
+}
+.header-offline {
+  color: var(--color-danger);
+}
+.header-checking {
+  color: var(--color-warning);
+}
+[data-theme="dark"] .header-offline {
+  color: var(--color-danger-hover);
+}

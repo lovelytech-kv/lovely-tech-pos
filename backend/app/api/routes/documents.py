@@ -9,6 +9,7 @@ from app.models.master import Item
 from app.models.warranty import ProductWarranty
 from app.models.security import DocumentEvent
 from app.schemas.api import DocumentSearchOut
+from app.core.time import today_local
 from datetime import date, datetime, time, timedelta, timezone
 
 router=APIRouter(prefix='/documents',tags=['documents'])
@@ -37,9 +38,9 @@ def list_documents(
     is_admin = user.role.code.upper() == 'ADMIN'
 
     if date_from is None and date_to is None:
-        today_local = datetime.now(timezone.utc).date()
-        date_from = today_local
-        date_to = today_local
+        business_today = today_local()
+        date_from = business_today
+        date_to = business_today
 
     dt_from = datetime.combine(date_from, time.min, tzinfo=timezone.utc) if date_from else None
     dt_to_excl = datetime.combine(date_to + timedelta(days=1), time.min, tzinfo=timezone.utc) if date_to else None

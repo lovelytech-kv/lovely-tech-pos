@@ -64,7 +64,13 @@ class SaleOut(BaseModel):
     sale_id: UUID
     invoice_no: str
     grand_total: Decimal
+    amount_paid: Decimal = Decimal("0")
+    tendered_amount: Decimal = Decimal("0")
     change_amount: Decimal = Decimal("0")
+    cash_amount: Decimal = Decimal("0")
+    card_amount: Decimal = Decimal("0")
+    online_amount: Decimal = Decimal("0")
+    balance_amount: Decimal = Decimal("0")
     total_cost: Decimal | None = None
     negative_stock: bool
     warranty_ids: list[UUID]

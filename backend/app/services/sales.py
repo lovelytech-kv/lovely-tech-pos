@@ -24,6 +24,79 @@ QTY_PLACES = Decimal("0.001")
 ZERO = Decimal("0")
 
 
+def calculate_tendered_amount(
+    amount_paid: Decimal,
+    cash_portion: Decimal,
+    change: Decimal,
+    payment_methods: tuple[str, ...] | list[str],
+) -> Decimal:
+    """Amount the customer actually handed over.
+
+    Cash-only (or non-cash-only) sales: applied payments plus cash change.
+    Split cash + non-cash sales: only the cash portion was physically tendered
+    (plus any cash change). This is derived from existing payment rows and the
+    transient cash_received value; it does not change how payments are stored.
+    """
+    paid = Decimal(amount_paid or ZERO)
+    cash = Decimal(cash_portion or ZERO)
+    change_value = Decimal(change or ZERO)
+    if change_value < ZERO:
+        change_value = ZERO
+    has_non_cash = any(str(method).upper() != "CASH" for method in payment_methods)
+    if cash > ZERO and has_non_cash:
+        tendered = cash + change_value
+    else:
+        tendered = paid + change_value
+    return tendered.quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def calculate_payment_breakdown(
+    payment_rows: tuple[tuple[str, Decimal], ...] | list[tuple[str, Decimal]],
+    grand_total: Decimal,
+    *,
+    cash_amount: Decimal | None = None,
+    legacy_total: Decimal | None = None,
+) -> tuple[Decimal, Decimal, Decimal, Decimal]:
+    """Return (cash, card, online, balance) for the receipt breakdown.
+
+    The cash figure is the amount handed over in cash (including any change),
+    not the applied cash payment row: a 500 note for a 350 bill prints Cash 500
+    and Balance 150. Card/online use the applied payment rows. Sales created
+    before tender tracking only have a total, so they fall back to
+    cash=amount_paid, card=online=0.
+    """
+    total = Decimal(grand_total or ZERO)
+    if legacy_total is not None:
+        cash = Decimal(legacy_total or ZERO)
+        return (
+            cash.quantize(CENT, rounding=ROUND_HALF_UP),
+            ZERO.quantize(CENT),
+            ZERO.quantize(CENT),
+            (cash - total).quantize(CENT, rounding=ROUND_HALF_UP),
+        )
+
+    cash_payment = Decimal(ZERO)
+    card = Decimal(ZERO)
+    online = Decimal(ZERO)
+    for method, amount in payment_rows:
+        value = Decimal(amount or ZERO)
+        code = str(method).upper()
+        if code == "CASH":
+            cash_payment += value
+        elif code == "CARD":
+            card += value
+        elif code in ("ONLINE", "ONLINE_TRANSFER"):
+            online += value
+    cash = Decimal(cash_amount) if cash_amount is not None else cash_payment
+    balance = cash + card + online - total
+    return (
+        cash.quantize(CENT, rounding=ROUND_HALF_UP),
+        card.quantize(CENT, rounding=ROUND_HALF_UP),
+        online.quantize(CENT, rounding=ROUND_HALF_UP),
+        balance.quantize(CENT, rounding=ROUND_HALF_UP),
+    )
+
+
 class SaleValidationError(ValueError):
     pass
 
@@ -437,6 +510,10 @@ class SaleService:
                 "grand_total": str(grand_total),
                 "total_cost": str(total_cost),
                 "negative_stock": negative_stock,
+                # Transient cash tender is not persisted on the sale/payment
+                # rows; keeping it in the sale-completed audit lets reprints
+                # show the amount actually handed over.
+                "cash_received": str(request.cash_received) if request.cash_received is not None else None,
             },
             source_transaction_id=sale.id,
         )

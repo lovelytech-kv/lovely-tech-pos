@@ -31,7 +31,7 @@ _SNAPSHOT_FIELDS = (
     'show_customer_name', 'show_customer_phone', 'show_item_description',
     'show_item_code', 'show_unit_price', 'show_warranty_info',
     'show_repair_details', 'show_payment_method', 'show_cashier',
-    'show_customer_notes', 'logo_monochrome',
+    'show_customer_notes', 'show_tendered', 'show_balance', 'logo_monochrome',
     'footer_text', 'warranty_terms', 'show_footer_note',
 )
 
@@ -149,6 +149,8 @@ def create_invoice_template(
         show_payment_method=payload.show_payment_method,
         show_cashier=payload.show_cashier,
         show_customer_notes=payload.show_customer_notes,
+        show_tendered=payload.show_tendered,
+        show_balance=payload.show_balance,
         logo_monochrome=payload.logo_monochrome,
         footer_text=_clean_text(payload.footer_text),
         warranty_terms=_clean_text(payload.warranty_terms),
@@ -219,7 +221,7 @@ def update_invoice_template(
                   'show_item_description', 'show_item_code', 'show_unit_price',
                   'show_warranty_info', 'show_repair_details', 'show_footer_note',
                   'show_payment_method', 'show_cashier', 'show_customer_notes',
-                  'logo_monochrome'):
+                  'show_tendered', 'show_balance', 'logo_monochrome'):
         if field in data and data[field] is not None:
             setattr(template, field, data[field])
 
