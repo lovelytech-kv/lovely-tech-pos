@@ -21,7 +21,8 @@ import argparse
 import os
 import sys
 from pathlib import Path
-from urllib.parse import urlsplit
+
+from _db_safety import assert_safe_target, print_target
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BACKEND_DIR = REPO_ROOT / 'backend'
@@ -43,10 +44,6 @@ def load_database_url() -> str:
     return url
 
 
-def database_name(url: str) -> str:
-    return urlsplit(url).path.lstrip('/') or '(unknown)'
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description='Delete TEST_* non-admin users.')
     parser.add_argument('--apply', action='store_true', help='Actually delete rows (default is dry-run).')
@@ -56,15 +53,9 @@ def main() -> int:
     args = parser.parse_args()
 
     url = args.database_url or load_database_url()
-    db_name = database_name(url)
-
-    print(f'Database: {db_name}')
+    print_target('cleanup_test_users.py', url)
     print(f'Mode: {"APPLY (delete)" if args.apply else "DRY RUN (no changes)"}')
-
-    if 'test' not in db_name.lower() and not args.allow_non_test:
-        print('Refusing to run: database name does not contain "test".')
-        print('Pass --allow-non-test only after confirming this database holds no live data.')
-        return 2
+    assert_safe_target(url, allow_non_test=args.allow_non_test, script_name='cleanup_test_users.py')
 
     import psycopg
 

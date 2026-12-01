@@ -34,6 +34,8 @@ sys.path.insert(0, str(BACKEND_DIR))
 
 from sqlalchemy import select  # noqa: E402
 
+from _db_safety import print_target  # noqa: E402
+from app.core.config import settings  # noqa: E402
 from app.db.session import get_session_factory  # noqa: E402
 from app.models.finance import OtherCashIn, ReloadEntry  # noqa: E402
 from app.models.inventory import DamageLossRecord, Purchase  # noqa: E402
@@ -251,6 +253,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--commit-every", type=int, default=250, help="commit every N source rows")
     args = parser.parse_args(argv)
 
+    print_target("backfill_ledger.py", str(settings.database_url))
     factory = get_session_factory()
     db = factory()
     try:

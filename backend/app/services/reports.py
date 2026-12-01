@@ -83,6 +83,10 @@ class ReportService:
             total -= sum((self._d(a.allocated_quantity)*self._d(a.allocated_unit_cost) for a in self.session.scalars(select(FifoAllocation).where(FifoAllocation.stock_movement_id==m.id)).all() if a.allocated_unit_cost is not None),Decimal('0'))
         return self._d(total)
 
+    # @deprecated Chunk 17b (Q5=A): the Reports tab Profit/Cash views now read
+    # ledger_entries through ``services.ledger_reports``. This legacy calculation
+    # is kept only for other callers (Home dashboard, comparison, legacy sales
+    # export) and must not be used for the four ledger-backed report screens.
     def sales_summary(self, *, branch_id, start:date, end:date)->SalesSummary:
         if end<start: raise ValueError('End date cannot be before start date')
         q=select(func.coalesce(func.sum(Sale.grand_total),0),func.count(Sale.id),func.coalesce(func.sum(Sale.total_cost),0)).where(
