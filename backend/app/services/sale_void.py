@@ -18,6 +18,7 @@ from app.models.sales import CreditSettlement, Payment, Return, ReturnLine, Sale
 from app.models.security import AuditLog
 from app.models.warranty import ProductWarranty, WarrantyClaim
 from app.services.returns import ReturnService
+from app.services.ledger import build_sale_void_movements, post_ledger_entries
 
 
 class SaleVoidError(ValueError):
@@ -72,5 +73,13 @@ class SaleVoidService:
         self.session.add(AuditLog(branch_id=sale.branch_id, actor_user_id=actor_user_id, action_type="SALE_VOIDED", entity_type="SALE",
                                   entity_id=sale.id, timestamp=now, reason=reason.strip(), before_json=before,
                                   after_json={"status": "VOIDED", "invoice_no": sale.invoice_no}, source_transaction_id=sale.id))
+        payments = list(self.session.scalars(select(Payment).where(Payment.sale_id == sale.id)))
+        post_ledger_entries(
+            self.session,
+            build_sale_void_movements(
+                sale, lines, payments, reason.strip(),
+                created_by=actor_user_id, occurred_at=now,
+            ),
+        )
         self.session.flush()
         return sale

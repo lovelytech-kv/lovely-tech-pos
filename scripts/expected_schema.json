@@ -3759,6 +3759,227 @@
         }
       ]
     },
+    "ledger_entries": {
+      "columns": [
+        {
+          "default": null,
+          "name": "amount",
+          "nullable": false,
+          "type": "numeric(14,2)"
+        },
+        {
+          "default": "false",
+          "name": "backfilled",
+          "nullable": false,
+          "type": "boolean"
+        },
+        {
+          "default": null,
+          "name": "branch_id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": "now()",
+          "name": "created_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "created_by",
+          "nullable": true,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "direction",
+          "nullable": false,
+          "type": "character varying(4)"
+        },
+        {
+          "default": null,
+          "name": "entry_date",
+          "nullable": false,
+          "type": "date"
+        },
+        {
+          "default": "gen_random_uuid()",
+          "name": "id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": "false",
+          "name": "is_reversal",
+          "nullable": false,
+          "type": "boolean"
+        },
+        {
+          "default": null,
+          "name": "movement_kind",
+          "nullable": false,
+          "type": "character varying(32)"
+        },
+        {
+          "default": null,
+          "name": "notes",
+          "nullable": true,
+          "type": "text"
+        },
+        {
+          "default": null,
+          "name": "occurred_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "payment_method",
+          "nullable": true,
+          "type": "character varying(16)"
+        },
+        {
+          "default": null,
+          "name": "source_id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "source_ref",
+          "nullable": true,
+          "type": "character varying(64)"
+        },
+        {
+          "default": null,
+          "name": "source_type",
+          "nullable": false,
+          "type": "character varying(32)"
+        }
+      ],
+      "constraints": [
+        {
+          "columns": [
+            "amount"
+          ],
+          "definition": "CHECK ((amount > (0)::numeric))",
+          "name": "ck_ledger_entries_amount_positive",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "direction"
+          ],
+          "definition": "CHECK (((direction)::text = ANY ((ARRAY['IN'::character varying, 'OUT'::character varying])::text[])))",
+          "name": "ck_ledger_entries_direction",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "branch_id"
+          ],
+          "definition": "FOREIGN KEY (branch_id) REFERENCES branches(id)",
+          "name": "ledger_entries_branch_id_fkey",
+          "on_delete": "NO ACTION",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "branches",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "created_by"
+          ],
+          "definition": "FOREIGN KEY (created_by) REFERENCES users(id)",
+          "name": "ledger_entries_created_by_fkey",
+          "on_delete": "NO ACTION",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "users",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "definition": "PRIMARY KEY (id)",
+          "name": "ledger_entries_pkey",
+          "type": "primary_key"
+        }
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "branch_id"
+          ],
+          "method": "btree",
+          "name": "ix_ledger_entries_branch_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "entry_date"
+          ],
+          "method": "btree",
+          "name": "ix_ledger_entries_entry_date",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "movement_kind"
+          ],
+          "method": "btree",
+          "name": "ix_ledger_entries_movement_kind",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "source_type",
+            "source_id"
+          ],
+          "method": "btree",
+          "name": "ix_ledger_entries_source",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "method": "btree",
+          "name": "ledger_entries_pkey",
+          "primary": true,
+          "unique": true,
+          "where": null
+        },
+        {
+          "columns": [
+            "source_type",
+            "source_id",
+            "movement_kind",
+            "COALESCE(payment_method, 'NONE'::character varying)",
+            "is_reversal"
+          ],
+          "method": "btree",
+          "name": "uq_ledger_entries_source",
+          "primary": false,
+          "unique": true,
+          "where": null
+        }
+      ]
+    },
     "login_events": {
       "columns": [
         {

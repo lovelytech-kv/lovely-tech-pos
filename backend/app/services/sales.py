@@ -18,6 +18,7 @@ from app.models.security import AuditLog, DocumentEvent, IdempotencyKey
 from app.models.warranty import ProductWarranty
 from app.models.inventory import SerializedUnit
 from app.services.numbering import NumberingService
+from app.services.ledger import build_sale_movements, post_ledger_entries
 
 CENT = Decimal("0.01")
 QTY_PLACES = Decimal("0.001")
@@ -392,6 +393,8 @@ class SaleService:
         total_cost = ZERO
         negative_stock = False
         warranties: list[uuid.UUID] = []
+        sale_lines: list[SaleLine] = []
+        payment_rows: list[Payment] = []
 
         for input_line in request.lines:
             item = self._lock_item(input_line.item_id)
@@ -426,6 +429,7 @@ class SaleService:
             )
             self.session.add(line)
             self.session.flush()
+            sale_lines.append(line)
 
             allocation = self.fifo.consume(
                 branch_id=request.branch_id,
@@ -486,15 +490,15 @@ class SaleService:
         sale.status = "COMPLETED"
 
         for payment_input in request.payments:
-            self.session.add(
-                Payment(
-                    sale_id=sale.id,
-                    payment_method=payment_input.method.upper(),
-                    amount=self._money(payment_input.amount),
-                    payment_datetime=now,
-                    reference=payment_input.reference,
-                )
+            payment = Payment(
+                sale_id=sale.id,
+                payment_method=payment_input.method.upper(),
+                amount=self._money(payment_input.amount),
+                payment_datetime=now,
+                reference=payment_input.reference,
             )
+            self.session.add(payment)
+            payment_rows.append(payment)
 
         audit = AuditLog(
             branch_id=request.branch_id,
@@ -544,6 +548,11 @@ class SaleService:
                     "warranty_ids": [str(x) for x in warranties],
                 }
                 idem.completed_at = datetime.now(timezone.utc)
+
+        # Same transaction as the sale/payments/FIFO rows: if this insert fails
+        # the API rolls back the whole sale, never a half-posted ledger.
+        self.session.flush()
+        post_ledger_entries(self.session, build_sale_movements(sale, sale_lines, payment_rows))
 
         sale.version += 1
         self.session.flush()

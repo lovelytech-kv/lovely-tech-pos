@@ -16,6 +16,13 @@ from app.models.inventory import DamageLossRecord, FifoAllocation, PurchaseLot, 
 from app.models.sales import Repair, RepairPart, RepairPayment, RepairWarranty
 from app.models.security import AuditLog, DocumentEvent, IdempotencyKey
 from app.services.numbering import NumberingService
+from app.services.ledger import (
+    build_damage_loss_movements,
+    build_repair_cancel_movements,
+    build_repair_delivered_movements,
+    build_repair_payment_movements,
+    post_ledger_entries,
+)
 from app.services.warranty_calculator import calculate_expiry, WarrantyCalculationError
 
 CENT = Decimal("0.01")
@@ -275,7 +282,10 @@ class RepairService:
             loss.review_status="REJECTED"; part.status="USED"
         loss.version += 1
         self._audit(branch_id,admin_user_id,"REPAIR_PART_DAMAGE_REVIEWED",self.session.get(Repair,part.repair_id),datetime.now(timezone.utc),{"part_id":str(part.id),"approved":approve_loss,"reason":reason,"version":loss.version})
-        self.session.flush(); return {"part_id":str(part.id),"status":part.status,"review_status":loss.review_status,"version":loss.version}
+        self.session.flush()
+        if approve_loss:
+            post_ledger_entries(self.session, build_damage_loss_movements(loss))
+        return {"part_id":str(part.id),"status":part.status,"review_status":loss.review_status,"version":loss.version}
 
     def add_payment(self, repair_id: uuid.UUID, branch_id: uuid.UUID, actor_user_id: uuid.UUID, inp: RepairPaymentInput, idempotency_key: str | None = None) -> RepairPayment:
         method = inp.method.upper()
@@ -292,6 +302,7 @@ class RepairService:
         payment = RepairPayment(repair_id=repair.id, payment_method=method, amount=self.money(inp.amount), payment_datetime=datetime.now(timezone.utc), reference=inp.reference, proof_reference=inp.reference, proof_no=NumberingService.next_number(self.session, "REC", str(branch_id)), payment_type=inp.payment_type, idempotency_key=idempotency_key)
         self.session.add(payment); self.session.flush()
         self._audit(branch_id, actor_user_id, "REPAIR_PAYMENT_ADDED", repair, payment.payment_datetime, {"amount": str(payment.amount), "method": method})
+        post_ledger_entries(self.session, build_repair_payment_movements(payment))
         return payment
 
     def reverse_payment(self, repair_id: uuid.UUID, payment_id: uuid.UUID, branch_id: uuid.UUID, actor_user_id: uuid.UUID, *, reason: str) -> RepairPayment:
@@ -312,6 +323,7 @@ class RepairService:
         repair.version += 1
         self._audit(branch_id, actor_user_id, "REPAIR_PAYMENT_REVERSED", repair, now,
                     {"reason": reason.strip(), "reversal_of": str(original.id), "amount": str(original.amount), "method": original.payment_method})
+        post_ledger_entries(self.session, build_repair_payment_movements(rev))
         return rev
 
     def import_historical(self, *, branch_id: uuid.UUID, actor_user_id: uuid.UUID, done_on: date, device_brand: str | None, model: str | None,
@@ -337,15 +349,23 @@ class RepairService:
             reported_fault=description, final_amount=final_amount, notes=notes or "Imported from old spreadsheet records",
         )
         self.session.add(repair); self.session.flush()
+        imported_payment = None
+        imported_parts: list[RepairPart] = []
         if final_amount > ZERO:
-            self.session.add(RepairPayment(repair_id=repair.id, payment_method="CASH", amount=final_amount, payment_datetime=when,
-                                           reference=history_ref, proof_reference=history_ref, payment_type="RECEIPT",
-                                           proof_no=NumberingService.next_number(self.session, "REC", str(branch_id)), idempotency_key=f"{history_ref}:payment"))
+            imported_payment = RepairPayment(repair_id=repair.id, payment_method="CASH", amount=final_amount, payment_datetime=when,
+                                             reference=history_ref, proof_reference=history_ref, payment_type="RECEIPT",
+                                             proof_no=NumberingService.next_number(self.session, "REC", str(branch_id)), idempotency_key=f"{history_ref}:payment")
+            self.session.add(imported_payment)
         if parts_cost > ZERO:
-            self.session.add(RepairPart(repair_id=repair.id, item_id=cost_item_id, quantity=Decimal("1"), charge_amount=ZERO, fifo_cost=parts_cost,
-                                        status="USED", stock_movement_id=None, notes="Historical parts cost (no stock item)"))
+            imported_part = RepairPart(repair_id=repair.id, item_id=cost_item_id, quantity=Decimal("1"), charge_amount=ZERO, fifo_cost=parts_cost,
+                                       status="USED", stock_movement_id=None, notes="Historical parts cost (no stock item)")
+            self.session.add(imported_part)
+            imported_parts.append(imported_part)
         self._audit(branch_id, actor_user_id, "REPAIR_HISTORY_IMPORTED", repair, when, {"repair_no": repair.repair_no, "final_amount": str(final_amount), "parts_cost": str(parts_cost), "ref": history_ref})
         self.session.flush()
+        if imported_payment is not None:
+            post_ledger_entries(self.session, build_repair_payment_movements(imported_payment))
+        post_ledger_entries(self.session, build_repair_delivered_movements(repair, imported_parts))
         return repair, False
 
     def outstanding(self, repair_id: uuid.UUID, branch_id: uuid.UUID) -> Decimal:
@@ -403,6 +423,8 @@ class RepairService:
             "outstanding": str(outstanding), "admin_override": admin_override,
         })
         self.session.flush()
+        parts = list(self.session.scalars(select(RepairPart).where(RepairPart.repair_id == repair.id)))
+        post_ledger_entries(self.session, build_repair_delivered_movements(repair, parts))
         return repair
 
     def cancel(self, repair_id: uuid.UUID, branch_id: uuid.UUID, actor_user_id: uuid.UUID, *, version: int | None = None, reason: str) -> Repair:
@@ -412,6 +434,13 @@ class RepairService:
         if repair.status == "CANCELLED": raise RepairValidationError("Repair already cancelled")
         parts = list(self.session.scalars(select(RepairPart).where(RepairPart.repair_id == repair.id).with_for_update()))
         now = datetime.now(timezone.utc)
+        was_delivered = repair.status == "DELIVERED"
+        # Build before _restore_part_if_good mutates the part statuses, so the
+        # reversal uses exactly the parts that were expensed at delivery.
+        cancel_movements = build_repair_cancel_movements(
+            repair, [p for p in parts if (p.status or "").upper() == "USED"],
+            was_delivered=was_delivered, created_by=actor_user_id,
+        )
         for part in parts:
             if part.status == "USED":
                 # Cancellation restores good/unused parts. A damaged part remains lost
@@ -419,6 +448,7 @@ class RepairService:
                 self._restore_part_if_good(part, branch_id, repair.id, now, actor_user_id)
         repair.status = "CANCELLED"; repair.version += 1; repair.notes = (repair.notes + "\n" if repair.notes else "") + f"Cancelled: {reason}"
         self._audit(branch_id, actor_user_id, "REPAIR_CANCELLED", repair, now, {"reason": reason})
+        post_ledger_entries(self.session, cancel_movements)
         self.session.flush(); return repair
 
     def _restore_part_if_good(self, part: RepairPart, branch_id: uuid.UUID, repair_id: uuid.UUID, now: datetime, actor_user_id: uuid.UUID) -> None:

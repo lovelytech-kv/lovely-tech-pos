@@ -21,6 +21,11 @@ from app.schemas.user_management import (
 )
 from app.security.passwords import hash_password
 from app.security.reauth import require_admin_reauth
+from app.services.ledger import (
+    build_expense_movements,
+    build_other_income_movements,
+    post_ledger_entries,
+)
 router=APIRouter(prefix='/admin', tags=['admin'])
 
 def admin_user(user: User = Depends(require_permission('ADMIN_PANEL'))): return user
@@ -145,6 +150,7 @@ def expense(payload:ExpenseIn,user:User=Depends(require_permission('EXPENSE_ENTR
     status='APPROVED' if user.role.code.upper()=='ADMIN' else 'PENDING_APPROVAL'
     row=Expense(branch_id=user.branch_id,category_id=payload.category_id,expense_date=payload.expense_date,amount=payload.amount,payment_method=payload.payment_method,description=payload.description,status=status,entered_by=user.id,approved_by=user.id if status=='APPROVED' else None)
     db.add(row); db.flush()
+    post_ledger_entries(db, build_expense_movements(row))
     response=_expense_response(row)
     _reserve_expense_idempotency(db, key=payload.idempotency_key, user_id=user.id, request_hash=request_hash, response=response)
     db.commit()
@@ -159,6 +165,7 @@ def other_income(payload:OtherIncomeIn,user:User=Depends(require_permission('OTH
     status='APPROVED' if user.role.code.upper()=='ADMIN' else 'PENDING_APPROVAL'
     row=OtherIncome(branch_id=user.branch_id,income_date=payload.income_date,amount=payload.amount,payment_method=payload.payment_method,description=payload.description,status=status,entered_by=user.id,approved_by=user.id if status=='APPROVED' else None)
     db.add(row); db.flush()
+    post_ledger_entries(db, build_other_income_movements(row))
     response=_other_income_response(row)
     _reserve_expense_idempotency(db, key=payload.idempotency_key, user_id=user.id, request_hash=request_hash, response=response)
     db.commit()
@@ -192,6 +199,8 @@ def expense_decision(expense_id:str,approve:bool,reason:str|None=None,version:in
     row.approved_by=user.id if approve else None
     row.version += 1
     db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='EXPENSE_APPROVAL_REVIEWED',entity_type='EXPENSE',entity_id=row.id,timestamp=datetime.now(timezone.utc),reason=reason,after_json={'status':row.status,'version':row.version},source_transaction_id=row.id))
+    if approve:
+        post_ledger_entries(db, build_expense_movements(row))
     db.commit()
     return {'expense_id':str(row.id),'status':row.status,'version':row.version}
 
@@ -217,6 +226,8 @@ def other_income_decision(other_income_id:str,approve:bool,reason:str|None=None,
     row.approved_by=user.id if approve else None
     row.version += 1
     db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='OTHER_INCOME_APPROVAL_REVIEWED',entity_type='OTHER_INCOME',entity_id=row.id,timestamp=datetime.now(timezone.utc),reason=reason,after_json={'status':row.status,'version':row.version},source_transaction_id=row.id))
+    if approve:
+        post_ledger_entries(db, build_other_income_movements(row))
     db.commit()
     return {'other_income_id':str(row.id),'status':row.status,'version':row.version}
 

@@ -16,6 +16,7 @@ from app.models.inventory import DamageLossRecord, FifoAllocation, PurchaseLot, 
 from app.models.sales import Exchange, Return, ReturnLine, ReturnPayment, Sale, SaleLine
 from app.models.security import AuditLog, DocumentEvent, IdempotencyKey
 from app.services.numbering import NumberingService
+from app.services.ledger import build_return_movements, build_return_payment_movements, post_ledger_entries
 
 CENT = Decimal("0.01")
 QTY_ZERO = Decimal("0")
@@ -168,6 +169,7 @@ class ReturnService:
         row = ReturnPayment(return_id=ret.id, payment_method=payment_method, amount=amount, payment_datetime=payment_datetime or datetime.now(timezone.utc), reference=reference, idempotency_key=idempotency_key)
         self.session.add(row)
         self.session.flush()
+        post_ledger_entries(self.session, build_return_payment_movements(row))
         paid_after = self.money(Decimal(paid) + amount)
         self.session.add(AuditLog(branch_id=branch_id, actor_user_id=actor_user_id, action_type="RETURN_REFUND_PAID", entity_type="RETURN", entity_id=ret.id, timestamp=row.payment_datetime, after_json={"payment_method":payment_method,"amount":str(amount),"paid_total":str(paid_after),"refund_total":str(ret.refund_total)}, source_transaction_id=row.id))
         return row
@@ -284,6 +286,7 @@ class ReturnService:
             raise ReturnValidationError("Return changed; reload before editing")
 
         gross_refund = QTY_ZERO
+        created_lines: list[ReturnLine] = []
         for inp in request.lines:
             if inp.quantity <= QTY_ZERO:
                 raise ReturnValidationError("Return quantity must be greater than zero")
@@ -300,14 +303,16 @@ class ReturnService:
             if refund < QTY_ZERO:
                 raise ReturnValidationError("Refund amount cannot be negative")
             gross_refund += refund
-            self.session.add(ReturnLine(
+            ret_line = ReturnLine(
                 return_id=ret.id,
                 original_sale_line_id=line.id,
                 item_id=line.item_id,
                 quantity=inp.quantity,
                 refund_amount=refund,
                 condition=inp.condition,
-            ))
+            )
+            self.session.add(ret_line)
+            created_lines.append(ret_line)
             movement = StockMovement(
                 branch_id=request.branch_id,
                 item_id=line.item_id,
@@ -362,6 +367,7 @@ class ReturnService:
             reason="Return completed",
         ))
         self.session.flush()
+        post_ledger_entries(self.session, build_return_movements(ret, created_lines))
         result = ReturnResult(ret.id, return_no, refund_total, self.money(request.return_charge), ret.version)
         self._reserve_idempotency(request, request_hash, result)
         return result

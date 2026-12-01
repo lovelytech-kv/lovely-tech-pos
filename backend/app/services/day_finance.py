@@ -7,6 +7,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from app.models.finance import DayEnd, DaySession, OtherCashIn, ReloadEntry
 from app.models.sales import Payment, RepairPayment, CreditSettlement, Repair, ReturnPayment, Return
+from app.services.ledger import (
+    build_other_cash_in_movements,
+    build_reload_movements,
+    post_ledger_entries,
+)
 
 CENT=Decimal('0.01')
 ZERO=Decimal('0')
@@ -105,10 +110,14 @@ class DayFinanceService:
         if existing is not None:
             raise DayFinanceError('Reload has already been entered for this business day')
         row=ReloadEntry(day_session_id=day.id,provider=provider,amount=self.money(amount),entered_by=user_id,note=note)
-        self.session.add(row); self.session.flush(); return row
+        self.session.add(row); self.session.flush()
+        post_ledger_entries(self.session, build_reload_movements(row))
+        return row
     def add_other_cash_in(self, *, branch_id,day_session_id,user_id,amount,note=None):
         if amount<=ZERO: raise DayFinanceError('Cash-in amount must be positive')
-        row=OtherCashIn(branch_id=branch_id,day_session_id=day_session_id,transaction_datetime=datetime.now(timezone.utc),amount=self.money(amount),entered_by=user_id,note=note); self.session.add(row); self.session.flush(); return row
+        row=OtherCashIn(branch_id=branch_id,day_session_id=day_session_id,transaction_datetime=datetime.now(timezone.utc),amount=self.money(amount),entered_by=user_id,note=note); self.session.add(row); self.session.flush()
+        post_ledger_entries(self.session, build_other_cash_in_movements(row))
+        return row
     def expected_cash(self, day: DaySession)->Decimal:
         from app.models.sales import Sale
         cash_sales=self.session.scalar(select(func.coalesce(func.sum(Payment.amount),0)).join(Sale,Sale.id==Payment.sale_id).where(Sale.branch_id==day.branch_id,Sale.status=='COMPLETED',func.date(Sale.sale_datetime)==day.business_date,Payment.payment_method=='CASH')) or 0
