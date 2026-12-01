@@ -136,11 +136,11 @@ explicitly refuse කරයි.
 - A source database that has not changed since the backup. For a meaningful
   drill, take a fresh verified backup immediately before running it.
 
-> Safety note: `app/core/config.py` resolves `.env` from the **current working
-> directory** unless `LTPOS_ENV_FILE` is set. Always run operator scripts from
-> the repo root (they set the path themselves) and run DB tests from
-> `backend\` (or set `LTPOS_ENV_FILE`). Running the bare test suite from the
-> repo root can otherwise fall back to `lovely_tech_pos`.
+> Safety note: `app/core/config.py` resolves `backend/.env` from its own file
+> location, independent of the current working directory, and refuses to start
+> without an environment file. The repo-root `conftest.py` additionally refuses
+> test runs against non-test databases. Set `LTPOS_ENV_FILE` only when you
+> intentionally need a different environment file.
 
 ### Usage
 

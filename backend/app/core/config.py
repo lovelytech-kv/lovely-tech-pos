@@ -1,14 +1,112 @@
+"""Application settings.
+
+Environment-file resolution is deliberately independent of the current working
+directory.  Before this was hardened, ``env_file`` was the literal ``".env"``,
+so running a command from the repo root silently fell back to a hard-coded
+``lovely_tech_pos`` database URL.  Two production incidents (17b and 17c) came
+from exactly that path.
+
+Resolution order (first existing wins):
+
+1. ``LTPOS_ENV_FILE`` (explicit). Absolute paths are used as-is; relative
+   paths are tried against the CWD and then ``backend/``. A missing explicit
+   file is an error — there is no silent fallback to another environment.
+2. ``backend/.env`` (next to this package), found from ``__file__`` so it works
+   from any working directory.
+3. ``./.env`` (legacy CWD fallback) with a loud warning.
+4. No file at all: refuse to start, unless ``LTPOS_ALLOW_MISSING_ENV=1`` is set
+   for a deployment that supplies every value through the process environment.
+
+``DATABASE_URL`` has no default. It must come from the environment file or the
+process environment; there is no hard-coded database to fall back to.
+"""
+from __future__ import annotations
+
+import json
+import logging
 import os
 import re
-from pydantic import field_validator
+from pathlib import Path
+
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BACKEND_DIR = Path(__file__).resolve().parents[2]  # .../backend
+ENV_FILE_VAR = "LTPOS_ENV_FILE"
+ALLOW_MISSING_ENV_VAR = "LTPOS_ALLOW_MISSING_ENV"
+
+log = logging.getLogger("app.config")
+
+
+def resolve_env_file() -> Path | None:
+    """Return the one environment file to load, or ``None`` when explicitly allowed."""
+    explicit = os.getenv(ENV_FILE_VAR)
+    if explicit:
+        raw = Path(explicit).expanduser()
+        if raw.is_absolute():
+            path = raw
+        else:
+            # Accept both "backend/.env" (from the repo root) and ".env"
+            # (from anywhere). Absolute paths are the recommended form.
+            tried = [Path.cwd() / raw, (BACKEND_DIR / raw).resolve()]
+            path = next((candidate for candidate in tried if candidate.is_file()), None)
+            if path is None:
+                raise RuntimeError(
+                    f"{ENV_FILE_VAR} points to a file that does not exist. "
+                    f"Tried: {', '.join(str(item) for item in tried)}. "
+                    "Refusing to start with a half-configured environment."
+                )
+        if not path.is_file():
+            raise RuntimeError(
+                f"{ENV_FILE_VAR} points to a file that does not exist: {path}. "
+                "Refusing to start with a half-configured environment."
+            )
+        return path
+
+    backend_env = BACKEND_DIR / ".env"
+    if backend_env.is_file():
+        return backend_env
+
+    cwd_env = Path.cwd() / ".env"
+    if cwd_env.is_file():
+        log.warning(
+            "No backend/.env found; using legacy CWD environment file %s. "
+            "Move it to backend/.env or set %s to an absolute path.",
+            cwd_env,
+            ENV_FILE_VAR,
+        )
+        return cwd_env
+
+    if os.getenv(ALLOW_MISSING_ENV_VAR) == "1":
+        log.warning(
+            "No .env file found; %s=1 allows startup from the process "
+            "environment only. DATABASE_URL must still be provided.",
+            ALLOW_MISSING_ENV_VAR,
+        )
+        return None
+
+    raise RuntimeError(
+        "No .env file found. Expected backend/.env (or set LTPOS_ENV_FILE to an "
+        "absolute path). Refusing to start so the application cannot silently "
+        "connect to the wrong database. If the process environment already "
+        f"provides DATABASE_URL, set {ALLOW_MISSING_ENV_VAR}=1 to acknowledge it."
+    )
+
+
+RESOLVED_ENV_FILE: Path | None = resolve_env_file()
+
 
 class Settings(BaseSettings):
     app_name: str = "Lovely Tech POS System"
     app_env: str = "development"
     api_host: str = "0.0.0.0"
     api_port: int = 8000
-    database_url: str = "postgresql+psycopg://lovely_pos:change_me@localhost:5432/lovely_tech_pos"
+    # No default on purpose: a missing DATABASE_URL must fail, never fall back.
+    database_url: str = Field(
+        ...,
+        min_length=1,
+        description="PostgreSQL URL, e.g. postgresql+psycopg://user:pass@host:5432/db",
+    )
     secret_key: str = "development-only-change-me"
     session_timeout_admin_minutes: int = 5
     session_timeout_cashier_minutes: int = 60
@@ -48,7 +146,7 @@ class Settings(BaseSettings):
     api_version: str = "1"
     branch_code: str = "MAIN"
     instance_id_file: str = "C:/ProgramData/LovelyTechPOS/server-data/instance.json"
-    model_config = SettingsConfigDict(env_file=os.getenv("LTPOS_ENV_FILE", ".env"), extra="ignore")
+    model_config = SettingsConfigDict(env_file=RESOLVED_ENV_FILE, extra="ignore")
 
     @field_validator("ltpos_developer_phone")
     @classmethod
@@ -60,7 +158,40 @@ class Settings(BaseSettings):
             )
         return phone
 
-settings = Settings()
+
+try:
+    settings = Settings()
+except Exception as exc:  # pydantic ValidationError / settings source errors
+    raise RuntimeError(
+        f"Invalid application configuration (env file: {RESOLVED_ENV_FILE}): {exc}"
+    ) from exc
+
+
+def database_name(database_url: str) -> str:
+    """Database name only (never the URL/password) for safe startup logging."""
+    try:
+        from sqlalchemy.engine import make_url
+
+        return make_url(database_url).database or "(none)"
+    except Exception:  # noqa: BLE001 - logging must never break startup
+        return "(unparseable)"
+
+
+def log_resolved_settings() -> None:
+    """Emit one JSON line so operators can verify the target before serving."""
+    log.info(
+        json.dumps(
+            {
+                "event": "settings_loaded",
+                "env_file_resolved": str(RESOLVED_ENV_FILE) if RESOLVED_ENV_FILE else None,
+                "database_name": database_name(settings.database_url),
+            },
+            sort_keys=True,
+        )
+    )
+
+
+log_resolved_settings()
 
 
 _KNOWN_ENVIRONMENTS = ("development", "test", "testing", "production")

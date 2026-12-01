@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.api.router import api_router
 from app.api.routes.discovery import router as discovery_router
-from app.core.config import validate_production_settings
+from app.core.config import log_resolved_settings, validate_production_settings
 from app.core.logging import RequestContextMiddleware, configure_logging
 from app.backup.auto import run_pending_sync_once
 from app.core.mdns import start_mdns_advertisement, stop_mdns_advertisement
@@ -19,6 +19,8 @@ from sqlalchemy import select
 
 validate_production_settings()
 configure_logging()
+# Show which env file and database the server resolved before it serves traffic.
+log_resolved_settings()
 
 
 async def _pending_backup_sync_loop() -> None:

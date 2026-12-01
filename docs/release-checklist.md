@@ -23,12 +23,11 @@ connection settings for operator scripts.
   `cd backend && alembic heads` and compare with the deployed
   `alembic_version`.
 
-> **`.env` / working-directory rule:** `app/core/config.py` loads `.env` from
-> the current directory unless `LTPOS_ENV_FILE` is set. Running DB tests from
-> the repo root therefore falls back to the built-in
-> `lovely_tech_pos`/`change_me` default. Always run DB tests from `backend\`,
-> or set `LTPOS_ENV_FILE=C:\lovely-tech-pos\backend\.env`. Operator scripts in
-> `scripts\` set this path themselves.
+> **`.env` resolution:** `app/core/config.py` now resolves `backend/.env` from
+> its own file location, so it works from any working directory. There is no
+> built-in database fallback; a missing `.env` refuses startup. The root
+> `conftest.py` also blocks test runs against non-test databases. You may still
+> set `LTPOS_ENV_FILE` to an absolute path to choose another environment file.
 
 ## Deploy
 
