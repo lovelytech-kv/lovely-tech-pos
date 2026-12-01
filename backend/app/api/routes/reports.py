@@ -139,8 +139,17 @@ def export_report(report_type: str, file_format: str, payload: DateRangeIn, user
 
     if report_type=='profit':
         if not is_admin: raise HTTPException(403,'Admin only')
-        s=ReportService(db).sales_summary(branch_id=user.branch_id,start=payload.start,end=payload.end)
-        rows=[('Sales Profit',s.gross_profit),('Repair Profit',s.repair_profit),('Other Income',s.other_income_total),('Return Charge Income',s.return_charge_total),('Expenses',s.expenses_total),('Damage/Loss',s.damage_loss_total),('Net Profit',s.net_profit)]
+        if (payload.end-payload.start).days+1 > 366: raise HTTPException(400,'Date range cannot exceed 366 days')
+        from app.services import ledger_reports
+        summary=ledger_reports.build_summary(db,branch_id=user.branch_id,date_from=payload.start,date_to=payload.end)
+        b=summary.profit.breakdown
+        rows=[('Metric','Amount'),
+              ('Revenue',b.revenue),('COGS',b.cogs),('Expenses',b.expenses),('Losses',b.losses),
+              ('Other Income',b.other_income),('Return Charge Income',b.return_charge_income),
+              ('Revenue Reversal',b.revenue_reversal),('COGS Reversal',b.cogs_reversal),
+              ('Expense Reversal',b.expense_reversal),('',''),('Net Profit',summary.profit.amount),
+              ('',''),('Date','Profit')]
+        rows += [(str(day.date),day.amount) for day in summary.profit.by_day]
     elif report_type=='sales':
         from app.models.sales import Sale, Customer
         from app.models.master import User as UserModel
@@ -181,7 +190,24 @@ def export_report(report_type: str, file_format: str, payload: DateRangeIn, user
             ]
     elif report_type=='cash-in-hands':
         if not is_admin: raise HTTPException(403,'Admin only')
-        rows=[('Cash In Hands',ReportService(db).cash_in_hands(branch_id=user.branch_id,start=payload.start,end=payload.end))]
+        if (payload.end-payload.start).days+1 > 366: raise HTTPException(400,'Date range cannot exceed 366 days')
+        from app.services import ledger_reports
+        summary=ledger_reports.build_summary(db,branch_id=user.branch_id,date_from=payload.start,date_to=payload.end)
+        b=summary.cash_in_hands.breakdown
+        rows=[('Metric','Amount'),
+              ('Cash In',b.cash_in),('Non-Cash In',b.non_cash_in),
+              ('Cash Out',b.cash_out),('Non-Cash Out',b.non_cash_out),
+              ('',''),('Cash In Hands',summary.cash_in_hands.amount),
+              ('',''),('Date','Cash In Hands')]
+        rows += [(str(day.date),day.amount) for day in summary.cash_in_hands.by_day]
+    elif report_type=='cash-flow':
+        if not is_admin: raise HTTPException(403,'Admin only')
+        if (payload.end-payload.start).days+1 > 366: raise HTTPException(400,'Date range cannot exceed 366 days')
+        from app.services import ledger_reports
+        summary=ledger_reports.build_summary(db,branch_id=user.branch_id,date_from=payload.start,date_to=payload.end)
+        rows=[('Method','In','Out','Net')]
+        for label,bucket in (('Cash',summary.cash_flow.cash),('Card',summary.cash_flow.card),('Online',summary.cash_flow.online),('Total',summary.cash_flow.total)):
+            rows.append((label,bucket.inflow,bucket.outflow,bucket.net))
     elif report_type=='purchases':
         if not is_admin: raise HTTPException(403,'Admin only')
         from app.models.inventory import Purchase, PurchaseLine
@@ -206,10 +232,22 @@ def export_report(report_type: str, file_format: str, payload: DateRangeIn, user
         rows += [(r[0],r[1],r[2],r[3]) for r in data]
     elif report_type=='cash-drawer':
         if not is_admin: raise HTTPException(403,'Admin only')
+        if (payload.end-payload.start).days+1 > 366: raise HTTPException(400,'Date range cannot exceed 366 days')
         from app.models.finance import DaySession, DayEnd
-        rows=[('Business Date','Opening Cash','Expected Cash','Actual Cash','Difference','Reload Total','Reason')]
-        data=db.execute(select(DaySession,DayEnd).join(DayEnd,DayEnd.day_session_id==DaySession.id).where(DaySession.branch_id==user.branch_id,DaySession.business_date.between(payload.start,payload.end)).order_by(DaySession.business_date)).all()
-        rows += [(str(day.business_date),day.opening_cash,end.expected_cash,end.actual_cash,end.difference,end.reload_total,end.reason or '') for day,end in data]
+        from app.services import ledger_reports
+        summary=ledger_reports.build_summary(db,branch_id=user.branch_id,date_from=payload.start,date_to=payload.end)
+        sessions={day.business_date:(day,end) for day,end in db.execute(
+            select(DaySession,DayEnd).join(DayEnd,DayEnd.day_session_id==DaySession.id).where(
+                DaySession.branch_id==user.branch_id,
+                DaySession.business_date.between(payload.start,payload.end),
+            )).all()}
+        rows=[('Date','Opening','Inflow','Outflow','Reload','Net Drawer','Actual','Difference')]
+        for item in summary.cash_drawer.by_day:
+            day,end=sessions.get(item.date,(None,None))
+            rows.append((str(item.date),day.opening_cash if day else '',item.inflow,item.outflow,
+                         item.reload,item.amount,end.actual_cash if end else '',
+                         end.difference if end else ''))
+        rows.append(('Total','','','','',summary.cash_drawer.amount,'',''))
     else:
         raise HTTPException(400,'Unsupported report export type')
 
