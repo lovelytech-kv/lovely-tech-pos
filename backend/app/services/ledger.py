@@ -32,6 +32,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, object_session
 
+from app.core.time import SHOP_TIMEZONE
 from app.models.finance import DaySession, ReloadEntry
 from app.models.inventory import DamageLossRecord, FifoAllocation, Purchase, PurchaseLine, StockMovement
 from app.models.ledger import LedgerEntry
@@ -107,8 +108,18 @@ def _when(value: datetime | date | None) -> datetime:
     if isinstance(value, datetime):
         if value.tzinfo is None:
             return value.replace(tzinfo=timezone.utc)
-        return value
+        return value.astimezone(timezone.utc)
     return datetime.combine(value, time.min, tzinfo=timezone.utc)
+
+
+def business_date(when: datetime) -> date:
+    """The shop's local calendar day for an instant.
+
+    ``entry_date`` is a business/report date, never a UTC date. Between 00:00
+    and 05:29 local the UTC date is still the previous day, so a movement at
+    02:00 local must land on that local day in every report.
+    """
+    return when.astimezone(SHOP_TIMEZONE).date()
 
 
 def _session_of(obj) -> Session:
@@ -146,7 +157,7 @@ def _movement(
     return {
         "id": uuid.uuid4(),
         "occurred_at": when,
-        "entry_date": when.date(),
+        "entry_date": business_date(when),
         "branch_id": branch_id,
         "source_type": source_type,
         "source_id": source_id,
@@ -716,6 +727,19 @@ def post_ledger_entries(db: Session, movements: list[dict]) -> int:
         item.setdefault("id", uuid.uuid4())
         item.setdefault("backfilled", False)
         item.setdefault("is_reversal", False)
+        # Builders own the business date. There is deliberately no fallback:
+        # a missing or stale entry_date must fail loudly rather than post into
+        # the wrong report day.
+        if "entry_date" not in item or "occurred_at" not in item:
+            raise ValueError(
+                f"Ledger movement for {item.get('movement_kind')} is missing entry_date/occurred_at"
+            )
+        expected_date = business_date(item["occurred_at"])
+        if item["entry_date"] != expected_date:
+            raise ValueError(
+                f"Ledger entry_date {item['entry_date']} does not match the shop-local "
+                f"date {expected_date} for {item.get('movement_kind')}"
+            )
         if item["amount"] <= ZERO:
             continue
         if item["direction"] != MOVEMENT_DIRECTIONS[item["movement_kind"]]:

@@ -24,7 +24,7 @@ import argparse
 import os
 import sys
 from collections import defaultdict
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
@@ -35,6 +35,7 @@ sys.path.insert(0, str(BACKEND_DIR))
 
 from sqlalchemy import func, select  # noqa: E402
 
+from app.core.time import SHOP_TIMEZONE as SHOP_TZ, today_local
 from app.db.session import get_session_factory  # noqa: E402
 from app.models.finance import OtherCashIn, ReloadEntry  # noqa: E402
 from app.models.inventory import DamageLossRecord, FifoAllocation, Purchase, PurchaseLine, StockMovement  # noqa: E402
@@ -66,13 +67,23 @@ def money(value) -> Decimal:
 
 
 def on_date(value) -> date | None:
+    """Business date in the shop's timezone (matches ledger_entries.entry_date)."""
     if value is None:
         return None
     if isinstance(value, datetime):
         if value.tzinfo is not None:
-            value = value.astimezone(timezone.utc)
+            value = value.astimezone(SHOP_TZ)
         return value.date()
     return value
+
+
+def local_date(column):
+    """SQL expression: the Asia/Colombo calendar date of a timestamp column.
+
+    Never rely on the database session timezone; the reconciliation must compare
+    source transactions on exactly the same local days as ``entry_date``.
+    """
+    return func.date(func.timezone("Asia/Colombo", column))
 
 
 def in_range(value, start: date, end: date) -> bool:
@@ -221,7 +232,7 @@ def expected_totals(db, start: date, end: date) -> dict[str, Decimal]:
     # Sales (voided sales net to zero in the ledger, so exclude them here).
     for sale in db.scalars(select(Sale).where(
         Sale.status == "COMPLETED",
-        func.date(Sale.sale_datetime).between(start, end),
+        local_date(Sale.sale_datetime).between(start, end),
     )):
         sales_revenue += money(sale.grand_total)
         sales_cost += money(sale.total_cost)
@@ -229,7 +240,7 @@ def expected_totals(db, start: date, end: date) -> dict[str, Decimal]:
     for payment in db.execute(
         select(Payment, Sale.status)
         .join(Sale, Sale.id == Payment.sale_id)
-        .where(Sale.status == "COMPLETED", func.date(Sale.sale_datetime).between(start, end))
+        .where(Sale.status == "COMPLETED", local_date(Sale.sale_datetime).between(start, end))
     ).all():
         row, _ = payment
         amount = money(row.amount)
@@ -240,7 +251,7 @@ def expected_totals(db, start: date, end: date) -> dict[str, Decimal]:
     # Returns and their damaged/good cost split.
     for ret in db.scalars(select(Return).where(
         Return.status == "COMPLETED",
-        func.date(Return.return_datetime).between(start, end),
+        local_date(Return.return_datetime).between(start, end),
     )):
         return_charge += money(ret.return_charge)
         for line in db.scalars(select(ReturnLine).where(ReturnLine.return_id == ret.id)):
@@ -258,7 +269,7 @@ def expected_totals(db, start: date, end: date) -> dict[str, Decimal]:
 
     # Refund payments actually paid in this window.
     for pay in db.scalars(select(ReturnPayment).where(
-        func.date(ReturnPayment.payment_datetime).between(start, end),
+        local_date(ReturnPayment.payment_datetime).between(start, end),
     )):
         amount = money(pay.amount)
         refund_cash_all += amount
@@ -294,7 +305,7 @@ def expected_totals(db, start: date, end: date) -> dict[str, Decimal]:
             repair_cost -= cost
 
     for pay in db.scalars(select(RepairPayment).where(
-        func.date(RepairPayment.payment_datetime).between(start, end),
+        local_date(RepairPayment.payment_datetime).between(start, end),
     )):
         amount = money(pay.amount)
         repair_cash_all += amount
@@ -302,7 +313,7 @@ def expected_totals(db, start: date, end: date) -> dict[str, Decimal]:
             repair_cash_drawer += amount
 
     for settlement in db.scalars(select(CreditSettlement).where(
-        func.date(CreditSettlement.settlement_datetime).between(start, end),
+        local_date(CreditSettlement.settlement_datetime).between(start, end),
     )):
         amount = money(settlement.amount)
         settlement_all += amount
@@ -320,12 +331,12 @@ def expected_totals(db, start: date, end: date) -> dict[str, Decimal]:
             other_income_drawer += amount
 
     for row in db.scalars(select(OtherCashIn).where(
-        func.date(OtherCashIn.transaction_datetime).between(start, end),
+        local_date(OtherCashIn.transaction_datetime).between(start, end),
     )):
         other_cash += money(row.amount)
 
     for row in db.scalars(select(ReloadEntry).where(
-        func.date(ReloadEntry.created_at).between(start, end),
+        local_date(ReloadEntry.created_at).between(start, end),
     )):
         reloads += money(row.amount)
 
@@ -428,9 +439,9 @@ def main(argv: list[str] | None = None) -> int:
             failures += 0 if ok else 1
             print(f"Source: {source:<20} expected={exp:<5} actual={act:<5} {'OK' if ok else 'FAIL'}")
 
-        latest = db.scalar(select(func.max(LedgerEntry.entry_date))) or date.today()
+        latest = db.scalar(select(func.max(LedgerEntry.entry_date))) or today_local()
         earliest = db.scalar(select(func.min(LedgerEntry.entry_date))) or latest
-        today = datetime.now(timezone.utc).date()
+        today = today_local()
         windows = [
             (f"ALL TIME ({earliest}..{max(latest, today)})", earliest, max(latest, today)),
             ("LAST 30 DAYS", today - timedelta(days=29), today),
