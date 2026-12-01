@@ -35,6 +35,8 @@ sys.path.insert(0, str(BACKEND_DIR))
 
 from sqlalchemy import func, select  # noqa: E402
 
+from _db_safety import print_target  # noqa: E402
+from app.core.config import settings  # noqa: E402
 from app.core.time import SHOP_TIMEZONE as SHOP_TZ, today_local
 from app.db.session import get_session_factory  # noqa: E402
 from app.models.finance import OtherCashIn, ReloadEntry  # noqa: E402
@@ -428,6 +430,7 @@ def main(argv: list[str] | None = None) -> int:
     db = factory()
     failures = 0
     try:
+        print_target("reconcile_ledger.py", str(settings.database_url))
         print("LEDGER RECONCILIATION")
         print("=" * 60)
         expected_src = expected_counts(db)

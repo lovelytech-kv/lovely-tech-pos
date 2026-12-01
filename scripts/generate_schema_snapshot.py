@@ -20,6 +20,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from _db_safety import print_target
+
 try:
     import psycopg
 except ImportError:  # pragma: no cover - operator-facing message
@@ -297,7 +299,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--database-url", default=None)
     args = parser.parse_args(argv)
 
-    snapshot = generate(_database_url(args.database_url))
+    database_url = _database_url(args.database_url)
+    print_target("generate_schema_snapshot.py", database_url)
+    snapshot = generate(database_url)
     text = json.dumps(snapshot, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(text, encoding="utf-8", newline="\n")

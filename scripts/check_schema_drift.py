@@ -34,6 +34,7 @@ DEFAULT_ENV_FILE = REPO_ROOT / "backend" / ".env"
 ALEMBIC_INI = REPO_ROOT / "backend" / "alembic.ini"
 
 sys.path.insert(0, str(SCRIPT_DIR))
+from _db_safety import print_target  # noqa: E402
 from generate_schema_snapshot import _database_url, _normalise_url, collect_schema  # noqa: E402
 
 
@@ -231,6 +232,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         database_url = _database_url(args.database_url)
+        print_target("check_schema_drift.py", database_url)
         with psycopg.connect(
             _normalise_url(database_url),
             options="-c default_transaction_read_only=on",
