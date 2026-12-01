@@ -3667,3 +3667,26 @@ button[aria-label*="close" i]:hover svg,
 [data-theme="dark"] .header-offline {
   color: var(--color-danger-hover);
 }
+
+/* ============ CHUNK 17b — LEDGER REPORT TABLES / DAILY BARS (both themes) ============ */
+.report-loading{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:var(--text-sm)}
+.field-error{margin:8px 0 0;padding:8px 10px;border-radius:8px;background:#fff1f0;border:1px solid #ffc8c4;color:#a62620;font-size:11px}
+[data-theme="dark"] .field-error{background:rgba(220,64,55,.16);border-color:rgba(220,64,55,.45);color:#ffb4ae}
+.date-sep{color:var(--muted);font-size:11px;align-self:center}
+.report-table-wrap{overflow-x:auto;margin-top:12px}
+.report-table{width:100%;border-collapse:collapse;font-size:12px}
+.report-table th,.report-table td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+.report-table th{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:700}
+.report-table td:not(:first-child),.report-table th:not(:first-child){text-align:right}
+.report-table tbody tr:hover{background:var(--surface-2)}
+.report-table tbody tr:last-child td{border-bottom:0}
+.daily-chart{display:grid;gap:6px;margin-top:12px;max-height:420px;overflow:auto}
+.daily-bar-row{display:grid;grid-template-columns:54px 1fr 110px;gap:10px;align-items:center;font-size:11px}
+.daily-date{color:var(--muted)}
+.daily-bar-row b{text-align:right;font-variant-numeric:tabular-nums}
+.daily-track{height:8px;border-radius:99px;background:var(--surface-2);overflow:hidden}
+.daily-track i{display:block;height:100%;border-radius:99px;background:var(--accent)}
+.daily-track i.negative{background:#dc4037}
+[data-theme="dark"] .report-table th{color:var(--muted)}
+[data-theme="dark"] .report-table td{color:var(--text)}
+[data-theme="light"] .report-table td{color:#171717}

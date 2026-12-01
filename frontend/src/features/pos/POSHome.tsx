@@ -849,23 +849,124 @@ function ExpensesTab({onError}:{onError:(x:string)=>void}){
   async function save(){if(!amount)return;setBusy(true);try{const path=mode==='EXPENSE'?'/admin/expenses':'/admin/other-income';const body=mode==='EXPENSE'?{category_id:category,expense_date:date,amount,payment_method:method,description:description||null}:{income_date:date,amount,payment_method:method,description:description||null};const r=await api(path,{method:'POST',body:JSON.stringify(body)});setLast({...r,mode});setAmount('');setDescription('')}catch(e){onError((e as Error).message)}finally{setBusy(false)}}
   return <section className="glass panel"><div className="section-head"><h2>Expenses / Other Income</h2><button onClick={load}>Refresh</button></div><div className="button-row"><button className={mode==='EXPENSE'?'':'ghost'} onClick={()=>setMode('EXPENSE')}>Expense</button><button className={mode==='INCOME'?'':'ghost'} onClick={()=>setMode('INCOME')}>Other Income</button></div><div className="form-grid compact">{mode==='EXPENSE'&&<select value={category} onChange={e=>setCategory(e.target.value)}><option value="">Category</option>{cats.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>}<input type="date" value={date} onChange={e=>setDate(e.target.value)}/><input {...moneyInputProps(amount, setAmount)} placeholder="Amount"/><select value={method} onChange={e=>setMethod(e.target.value)}><option>CASH</option><option>CARD</option><option>ONLINE</option></select><input placeholder="Description / note" value={description} onChange={e=>setDescription(e.target.value)}/><button disabled={busy||!amount||(mode==='EXPENSE'&&!category)} onClick={save}>{busy?'Saving…':mode==='EXPENSE'?'Add Expense':'Add Other Income'}</button></div>{last&&<div className="success-banner">{mode==='EXPENSE'?'Expense':'Other income'} saved · {last.status==='PENDING_APPROVAL'?'Pending Admin approval':'Approved'}</div>}<p className="muted">Cashier entries remain pending until Admin approval. Expenses are monthly outflows and do not automatically reduce the Day-End drawer.</p></section>}
 
+function daySpan(start:string,end:string){const a=Date.parse(start),b=Date.parse(end);if(Number.isNaN(a)||Number.isNaN(b))return 0;return Math.floor((b-a)/86400000)+1}
+
 function ReportsTab({isAdmin,onError}:{isAdmin:boolean,onError:(x:string)=>void}){
- const [d,setD]=useState<any>(),[comparison,setComparison]=useState<any>(),[cashHands,setCashHands]=useState<any>(),[cashiers,setCashiers]=useState<any[]>([]),[rows,setRows]=useState<any[]>([]),[start,setStart]=useState(()=>today().slice(0,7)+'-01'),[end,setEnd]=useState(today()),[reportType,setReportType]=useState('sales'),[loading,setLoading]=useState(false);
- async function load(){try{setLoading(true);const range={start,end};setRows([]);setComparison(undefined);setCashHands(undefined);setCashiers([]);if(reportType==='sales'||reportType==='profit'){setD(await api('/reports/sales-summary',{method:'POST',body:JSON.stringify(range)}));setComparison(await api('/reports/comparison',{method:'POST',body:JSON.stringify(range)}));setRows(await api<any[]>('/reports/sales',{method:'POST',body:JSON.stringify(range)}));if(isAdmin)setCashiers(await api('/reports/cashiers',{method:'POST',body:JSON.stringify(range)}));}else if(reportType==='cash-in-hands'){if(isAdmin)setCashHands(await api('/reports/cash-in-hands',{method:'POST',body:JSON.stringify(range)}));}else if(reportType==='stock'){setRows(await api<any[]>('/inventory/summary'));}else{const path=reportType==='purchases'?'/reports/purchases':reportType==='repairs'?'/reports/repairs':reportType==='warranty'?'/reports/warranty':'/reports/cash-drawer';setRows(await api(path,{method:'POST',body:JSON.stringify(range)}));}}catch(e){onError((e as Error).message)}finally{setLoading(false)}}
+ const [d,setD]=useState<any>(),[comparison,setComparison]=useState<any>(),[summary,setSummary]=useState<any>(),[drawerDays,setDrawerDays]=useState<any[]>([]),[cashiers,setCashiers]=useState<any[]>([]),[rows,setRows]=useState<any[]>([]),[start,setStart]=useState(()=>today().slice(0,7)+'-01'),[end,setEnd]=useState(today()),[reportType,setReportType]=useState('sales'),[loading,setLoading]=useState(false);
+ const ledgerType=reportType==='profit'||reportType==='cash-flow'||reportType==='cash-in-hands'||reportType==='cash-drawer';
+ const span=daySpan(start,end);
+ // G1/G2 — the picker and the server agree: both dates required, start first, max 366 days.
+ const rangeError=!start||!end?'Choose both dates':end<start?'End date must be on or after the start date':span>366?'Date range cannot exceed 366 days':'';
+ async function load(){
+  if(rangeError){onError(rangeError);return}
+  try{
+   setLoading(true);const range={start,end};
+   setRows([]);setComparison(undefined);setSummary(undefined);setDrawerDays([]);setCashiers([]);setD(undefined);
+   if(ledgerType){
+    setSummary(await api(`/ledger/summary?from=${encodeURIComponent(start)}&to=${encodeURIComponent(end)}`));
+    if(reportType==='cash-drawer')setDrawerDays(await api<any[]>(`/ledger/drawer-days?from=${encodeURIComponent(start)}&to=${encodeURIComponent(end)}`));
+   }else if(reportType==='sales'){
+    const [summaryData,comparisonData,salesRows]=await Promise.all([
+     api('/reports/sales-summary',{method:'POST',body:JSON.stringify(range)}),
+     api('/reports/comparison',{method:'POST',body:JSON.stringify(range)}),
+     api<any[]>('/reports/sales',{method:'POST',body:JSON.stringify(range)}),
+    ]);
+    setD(summaryData);setComparison(comparisonData);setRows(salesRows);
+    if(isAdmin)setCashiers(await api('/reports/cashiers',{method:'POST',body:JSON.stringify(range)}));
+   }else if(reportType==='stock'){setRows(await api<any[]>('/inventory/summary'))}
+   else{const path=reportType==='purchases'?'/reports/purchases':reportType==='repairs'?'/reports/repairs':reportType==='warranty'?'/reports/warranty':'/reports/cash-drawer';setRows(await api(path,{method:'POST',body:JSON.stringify(range)}))}
+  }catch(e){onError((e as Error).message)}finally{setLoading(false)}
+ }
  // E6 — load the default month-to-date range when the tab opens (no silent empty report).
  useEffect(()=>{void load();},[]);
- async function exportReport(fmt:'xlsx'|'pdf'){try{const b=await apiBlob(`/reports/export/${reportType}/${fmt}`,{method:'POST',body:JSON.stringify({start,end})});const u=URL.createObjectURL(b);const a=document.createElement('a');a.href=u;a.download=`lovely-tech-${reportType}-${start}-to-${end}.${fmt}`;a.click();URL.revokeObjectURL(u)}catch(e){onError((e as Error).message)}}
+ async function exportReport(fmt:'xlsx'|'pdf'){
+  if(rangeError){onError(rangeError);return}
+  try{const b=await apiBlob(`/reports/export/${reportType}/${fmt}`,{method:'POST',body:JSON.stringify({start,end})});const u=URL.createObjectURL(b);const a=document.createElement('a');a.href=u;a.download=`lovely-tech-${reportType}-${start}-to-${end}.${fmt}`;a.click();URL.revokeObjectURL(u)}catch(e){onError((e as Error).message)}
+ }
+ function changeType(value:string){setReportType(value);setRows([]);setSummary(undefined);setDrawerDays([]);setComparison(undefined);setD(undefined);setCashiers([])}
  function preset(kind:string){const now=nowServer();if(kind==='today'){const x=today();setStart(x);setEnd(x)}else if(kind==='yesterday'){now.setDate(now.getDate()-1);const x=todayLocal(now);setStart(x);setEnd(x)}else if(kind==='month'){const x=today();setStart(x.slice(0,7)+'-01');setEnd(x)}else if(kind==='year'){const x=today();setStart(x.slice(0,4)+'-01-01');setEnd(x)}else{now.setMonth(now.getMonth()-1);const x=todayLocal(now);const e=todayLocal(new Date(now.getFullYear(),now.getMonth()+1,0));setStart(x.slice(0,7)+'-01');setEnd(e)}}
- return <section className="report-page"><div className="glass panel"><div className="section-head"><div><h2>Reports</h2><p className="muted">Daily, monthly, yearly/custom-range operational reports with PDF/Excel export.</p></div><div className="button-row"><button disabled={loading} onClick={load}>{loading?'Loading…':'Load'}</button><select value={reportType} onChange={e=>{setReportType(e.target.value);setRows([])}}><option value="sales">Sales</option>{isAdmin&&<option value="profit">Profit (Admin)</option>}{isAdmin&&<option value="purchases">Purchases (Admin)</option>}<option value="repairs">Repairs</option><option value="warranty">Warranty</option>{isAdmin&&<option value="cash-drawer">Cash Drawer (Admin)</option>}{isAdmin&&<option value="cash-in-hands">Cash In Hands (Admin)</option>}<option value="stock">Stock</option></select><button onClick={()=>exportReport('xlsx')}>Excel</button><button onClick={()=>exportReport('pdf')}>PDF</button></div></div><div className="button-row"><button onClick={()=>preset('today')}>Today</button><button onClick={()=>preset('yesterday')}>Yesterday</button><button onClick={()=>preset('month')}>This Month</button><button onClick={()=>preset('year')}>This Year</button><button onClick={()=>preset('previous')}>Previous Month</button></div><div className="date-row"><input type="date" value={start} onChange={e=>setStart(e.target.value)}/><input type="date" value={end} onChange={e=>setEnd(e.target.value)}/></div></div>
- {reportType==='sales'||reportType==='profit'?<><div className="glass panel"><div className="report-grid"><Metric t="Sales" v={`Rs. ${money(d?.sales_total)}`}/><Metric t="Bills" v={d?.sales_count??0}/><Metric t="Cash" v={`Rs. ${money(d?.cash_total)}`}/><Metric t="Card" v={`Rs. ${money(d?.card_total)}`}/><Metric t="Online" v={`Rs. ${money(d?.online_total)}`}/>{isAdmin&&<><Metric t="Cost" v={`Rs. ${money(d?.cost_total)}`}/><Metric t="Gross Profit" v={`Rs. ${money(d?.gross_profit)}`}/><Metric t="Refunds" v={`Rs. ${money(d?.refunds_total)}`}/><Metric t="Return Charges" v={`Rs. ${money(d?.return_charge_total)}`}/><Metric t="Expenses" v={`Rs. ${money(d?.expenses_total)}`}/><Metric t="Other Income" v={`Rs. ${money(d?.other_income_total)}`}/><Metric t="Repair Income" v={`Rs. ${money(d?.repair_income)}`}/><Metric t="Repair Profit" v={`Rs. ${money(d?.repair_profit)}`}/><Metric t="Damage/Loss" v={`Rs. ${money(d?.damage_loss_total)}`}/><Metric t="Net Profit" v={`Rs. ${money(d?.net_profit)}`}/></>}</div></div></>:null}
- {(reportType==='sales'||reportType==='profit')&&<ReportRows title="Completed Sales" rows={rows} fields={['invoice_no','sale_datetime','cashier_name','grand_total']} />}
- {reportType==='cash-in-hands'&&isAdmin&&<div className="glass panel"><h3>Cash In Hands</h3><div className="cash-total-box"><span>Approved inflows − approved outflows</span><strong>Rs. {money(cashHands?.cash_in_hands)}</strong></div></div>}
- {reportType==='stock'&&<ReportRows title="Current Stock" rows={rows} fields={['item_code','description','stock']} />}
- {reportType==='purchases'&&isAdmin&&<ReportRows title="Purchases" rows={rows} fields={['purchase_date','reference_no','item_id','quantity','unit_cost']} />}
- {reportType==='repairs'&&<ReportRows title="Repairs" rows={rows} fields={['repair_no','date_in','status','total_amount','labour_amount','payments_total']} />}
- {reportType==='warranty'&&<ReportRows title="Warranty Claims" rows={rows} fields={['claim_no','created_at','item_id','quantity','decision','outcome']} />}
- {reportType==='cash-drawer'&&isAdmin&&<ReportRows title="Cash Drawer" rows={rows} fields={['business_date','opening_cash','expected_cash','actual_cash','difference','reload_total','reason']} />}
- {comparison&&<div className="glass panel"><h3>Previous-period comparison</h3><div className="comparison-row"><span>Sales</span><div className="compare-bar"><i style={{width:`${Math.min(100,Number(comparison.current.sales_total)/(Math.max(1,Number(comparison.previous.sales_total)))*100)}%`}}/></div><b>Rs. {money(comparison.current.sales_total)} vs Rs. {money(comparison.previous.sales_total)}</b></div><div className="comparison-row"><span>Bills</span><div className="compare-bar"><i style={{width:`${Math.min(100,Number(comparison.current.sales_count)/(Math.max(1,Number(comparison.previous.sales_count)))*100)}%`}}/></div><b>{comparison.current.sales_count} vs {comparison.previous.sales_count}</b></div></div>}{isAdmin&&cashiers.length>0&&<div className="glass panel"><h3>Cashier Summary</h3>{cashiers.map(c=><div className="stock-row" key={c.cashier_id}><span>{c.cashier_name} · {c.sales_count} bills</span><b>Rs. {money(c.gross_profit)} gross profit</b></div>)}</div>}</section>}
+ const profitHasData=!!summary&&(Number(summary.profit?.amount)!==0||(summary.profit?.by_day||[]).some((p:any)=>Number(p.amount)!==0));
+ const cashHasData=!!summary&&(Number(summary.cash_in_hands?.amount)!==0||(summary.cash_in_hands?.by_day||[]).some((p:any)=>Number(p.amount)!==0));
+ const flowHasData=!!summary&&(Number(summary.cash_flow?.total?.in)!==0||Number(summary.cash_flow?.total?.out)!==0);
+ const drawerHasData=!!summary&&((summary.cash_drawer?.by_day||[]).length>0||drawerDays.length>0);
+ const sessionByDate=new Map<string,any>(drawerDays.map((x:any)=>[String(x.business_date),x]));
+ const drawerDates=Array.from(new Set<string>([...(summary?.cash_drawer?.by_day||[]).map((x:any)=>String(x.date)),...drawerDays.map((x:any)=>String(x.business_date))])).sort();
+ const drawerRows=drawerDates.map(dateStr=>{
+  const line=(summary?.cash_drawer?.by_day||[]).find((x:any)=>String(x.date)===dateStr);
+  const session=sessionByDate.get(dateStr);
+  return [dateStr,session?`Rs. ${money(session.opening_cash)}`:'—',`Rs. ${money(line?.inflow)}`,`Rs. ${money(line?.outflow)}`,`Rs. ${money(line?.reload)}`,`Rs. ${money(line?.amount)}`,session?`Rs. ${money(session.actual_cash)}`:'—',session?`Rs. ${money(session.difference)}`:'—'];
+ });
+ return <section className="report-page">
+  <div className="glass panel">
+   <div className="section-head"><div><h2>Reports</h2><p className="muted">Daily, monthly, yearly/custom-range operational reports with PDF/Excel export.</p></div><div className="button-row"><button disabled={loading||!!rangeError} onClick={load}>{loading?'Loading…':'Load'}</button><select value={reportType} onChange={e=>changeType(e.target.value)}><option value="sales">Sales</option>{isAdmin&&<option value="profit">Profit (Admin)</option>}{isAdmin&&<option value="cash-flow">Cash Flow (Admin)</option>}{isAdmin&&<option value="cash-in-hands">Cash In Hands (Admin)</option>}{isAdmin&&<option value="cash-drawer">Cash Drawer (Admin)</option>}{isAdmin&&<option value="purchases">Purchases (Admin)</option>}<option value="repairs">Repairs</option><option value="warranty">Warranty</option><option value="stock">Stock</option></select><button disabled={loading||!!rangeError} onClick={()=>exportReport('xlsx')}>Excel</button><button disabled={loading||!!rangeError} onClick={()=>exportReport('pdf')}>PDF</button></div></div>
+   <div className="button-row"><button onClick={()=>preset('today')}>Today</button><button onClick={()=>preset('yesterday')}>Yesterday</button><button onClick={()=>preset('month')}>This Month</button><button onClick={()=>preset('year')}>This Year</button><button onClick={()=>preset('previous')}>Previous Month</button></div>
+   <div className="date-row"><input type="date" value={start} max={end||undefined} onChange={e=>setStart(e.target.value)}/><span className="date-sep">to</span><input type="date" value={end} min={start||undefined} onChange={e=>setEnd(e.target.value)}/></div>
+   {rangeError&&<p className="field-error">{rangeError}</p>}
+   {!isAdmin&&<p className="muted">Profit, cash flow, cash in hands and cash drawer reports are Admin-only.</p>}
+  </div>
+  {loading&&<div className="glass panel report-loading"><span className="spinner" aria-label="Loading report"/><span>Loading report…</span></div>}
+  {!loading&&reportType==='profit'&&summary&&<>
+   <div className="glass panel"><div className="report-grid"><Metric t="Net Profit" v={`Rs. ${money(summary.profit?.amount)}`}/><Metric t="Revenue" v={`Rs. ${money(summary.profit?.breakdown?.revenue)}`}/><Metric t="COGS" v={`Rs. ${money(summary.profit?.breakdown?.cogs)}`}/><Metric t="Expenses" v={`Rs. ${money(summary.profit?.breakdown?.expenses)}`}/><Metric t="Losses" v={`Rs. ${money(summary.profit?.breakdown?.losses)}`}/><Metric t="Other Income" v={`Rs. ${money(summary.profit?.breakdown?.other_income)}`}/></div></div>
+   {!profitHasData?<div className="glass panel"><p className="muted">No data for this date range.</p></div>:<>
+    <ReportTable title="Profit breakdown" head={['Line','Amount']} rows={[
+     ['Revenue',`Rs. ${money(summary.profit?.breakdown?.revenue)}`],
+     ['COGS',`Rs. ${money(summary.profit?.breakdown?.cogs)}`],
+     ['Expenses',`Rs. ${money(summary.profit?.breakdown?.expenses)}`],
+     ['Losses',`Rs. ${money(summary.profit?.breakdown?.losses)}`],
+     ['Other Income',`Rs. ${money(summary.profit?.breakdown?.other_income)}`],
+     ['Return Charge Income',`Rs. ${money(summary.profit?.breakdown?.return_charge_income)}`],
+     ['Revenue Reversal',`Rs. ${money(summary.profit?.breakdown?.revenue_reversal)}`],
+     ['COGS Reversal',`Rs. ${money(summary.profit?.breakdown?.cogs_reversal)}`],
+     ['Expense Reversal',`Rs. ${money(summary.profit?.breakdown?.expense_reversal)}`],
+     ['Net Profit',`Rs. ${money(summary.profit?.amount)}`],
+    ]}/>
+    <DailyBarChart title="Daily profit" points={summary.profit?.by_day||[]}/>
+   </>}
+  </>}
+  {!loading&&reportType==='cash-flow'&&summary&&<>
+   <div className="glass panel"><div className="report-grid"><Metric t="Total In" v={`Rs. ${money(summary.cash_flow?.total?.in)}`}/><Metric t="Total Out" v={`Rs. ${money(summary.cash_flow?.total?.out)}`}/><Metric t="Net Cash Flow" v={`Rs. ${money(summary.cash_flow?.total?.net)}`}/></div></div>
+   {!flowHasData?<div className="glass panel"><p className="muted">No data for this date range.</p></div>:<ReportTable title="Cash Flow by payment method" head={['Method','In','Out','Net']} rows={[
+    ['Cash',`Rs. ${money(summary.cash_flow?.cash?.in)}`,`Rs. ${money(summary.cash_flow?.cash?.out)}`,`Rs. ${money(summary.cash_flow?.cash?.net)}`],
+    ['Card',`Rs. ${money(summary.cash_flow?.card?.in)}`,`Rs. ${money(summary.cash_flow?.card?.out)}`,`Rs. ${money(summary.cash_flow?.card?.net)}`],
+    ['Online',`Rs. ${money(summary.cash_flow?.online?.in)}`,`Rs. ${money(summary.cash_flow?.online?.out)}`,`Rs. ${money(summary.cash_flow?.online?.net)}`],
+    ['Total',`Rs. ${money(summary.cash_flow?.total?.in)}`,`Rs. ${money(summary.cash_flow?.total?.out)}`,`Rs. ${money(summary.cash_flow?.total?.net)}`],
+   ]}/>}
+  </>}
+  {!loading&&reportType==='cash-in-hands'&&summary&&<>
+   <div className="glass panel"><div className="report-grid"><Metric t="Cash In Hands" v={`Rs. ${money(summary.cash_in_hands?.amount)}`}/><Metric t="Cash In" v={`Rs. ${money(summary.cash_in_hands?.breakdown?.cash_in)}`}/><Metric t="Non-Cash In" v={`Rs. ${money(summary.cash_in_hands?.breakdown?.non_cash_in)}`}/><Metric t="Cash Out" v={`Rs. ${money(summary.cash_in_hands?.breakdown?.cash_out)}`}/><Metric t="Non-Cash Out" v={`Rs. ${money(summary.cash_in_hands?.breakdown?.non_cash_out)}`}/></div></div>
+   {!cashHasData?<div className="glass panel"><p className="muted">No data for this date range.</p></div>:<>
+    <ReportTable title="Cash In Hands breakdown" head={['Line','Amount']} rows={[
+     ['Cash In',`Rs. ${money(summary.cash_in_hands?.breakdown?.cash_in)}`],
+     ['Non-Cash In',`Rs. ${money(summary.cash_in_hands?.breakdown?.non_cash_in)}`],
+     ['Cash Out',`Rs. ${money(summary.cash_in_hands?.breakdown?.cash_out)}`],
+     ['Non-Cash Out',`Rs. ${money(summary.cash_in_hands?.breakdown?.non_cash_out)}`],
+     ['Cash In Hands',`Rs. ${money(summary.cash_in_hands?.amount)}`],
+    ]}/>
+    <DailyBarChart title="Daily cash in hands" points={summary.cash_in_hands?.by_day||[]}/>
+   </>}
+  </>}
+  {!loading&&reportType==='cash-drawer'&&summary&&<>
+   <div className="glass panel"><div className="report-grid"><Metric t="Net Drawer Movement" v={`Rs. ${money(summary.cash_drawer?.amount)}`}/><Metric t="Drawer In" v={`Rs. ${money(summary.cash_drawer?.breakdown?.drawer_in)}`}/><Metric t="Drawer Out" v={`Rs. ${money(summary.cash_drawer?.breakdown?.drawer_out)}`}/><Metric t="Reloads" v={`Rs. ${money(summary.cash_drawer?.breakdown?.reload_in)}`}/></div></div>
+   {!drawerHasData?<div className="glass panel"><p className="muted">No data for this date range.</p></div>:<ReportTable title="Cash Drawer by day" head={['Date','Opening','Inflow','Outflow','Reload','Net Drawer','Actual','Difference']} rows={drawerRows}/>}
+  </>}
+  {!loading&&reportType==='sales'&&<><div className="glass panel"><div className="report-grid"><Metric t="Sales" v={`Rs. ${money(d?.sales_total)}`}/><Metric t="Bills" v={d?.sales_count??0}/><Metric t="Cash" v={`Rs. ${money(d?.cash_total)}`}/><Metric t="Card" v={`Rs. ${money(d?.card_total)}`}/><Metric t="Online" v={`Rs. ${money(d?.online_total)}`}/>{isAdmin&&<><Metric t="Cost" v={`Rs. ${money(d?.cost_total)}`}/><Metric t="Gross Profit" v={`Rs. ${money(d?.gross_profit)}`}/><Metric t="Refunds" v={`Rs. ${money(d?.refunds_total)}`}/><Metric t="Return Charges" v={`Rs. ${money(d?.return_charge_total)}`}/><Metric t="Expenses" v={`Rs. ${money(d?.expenses_total)}`}/><Metric t="Other Income" v={`Rs. ${money(d?.other_income_total)}`}/><Metric t="Repair Income" v={`Rs. ${money(d?.repair_income)}`}/><Metric t="Repair Profit" v={`Rs. ${money(d?.repair_profit)}`}/><Metric t="Damage/Loss" v={`Rs. ${money(d?.damage_loss_total)}`}/><Metric t="Net Profit" v={`Rs. ${money(d?.net_profit)}`}/></>}</div></div><ReportRows title="Completed Sales" rows={rows} fields={['invoice_no','sale_datetime','cashier_name','grand_total']}/></>}
+  {!loading&&reportType==='stock'&&<ReportRows title="Current Stock" rows={rows} fields={['item_code','description','stock']}/>}
+  {!loading&&reportType==='purchases'&&isAdmin&&<ReportRows title="Purchases" rows={rows} fields={['purchase_date','reference_no','item_id','quantity','unit_cost']}/>}
+  {!loading&&reportType==='repairs'&&<ReportRows title="Repairs" rows={rows} fields={['repair_no','date_in','status','total_amount','labour_amount','payments_total']}/>}
+  {!loading&&reportType==='warranty'&&<ReportRows title="Warranty Claims" rows={rows} fields={['claim_no','created_at','item_id','quantity','decision','outcome']}/>}
+  {!loading&&comparison&&<div className="glass panel"><h3>Previous-period comparison</h3><div className="comparison-row"><span>Sales</span><div className="compare-bar"><i style={{width:`${Math.min(100,Number(comparison.current.sales_total)/(Math.max(1,Number(comparison.previous.sales_total)))*100)}%`}}/></div><b>Rs. {money(comparison.current.sales_total)} vs Rs. {money(comparison.previous.sales_total)}</b></div><div className="comparison-row"><span>Bills</span><div className="compare-bar"><i style={{width:`${Math.min(100,Number(comparison.current.sales_count)/(Math.max(1,Number(comparison.previous.sales_count)))*100)}%`}}/></div><b>{comparison.current.sales_count} vs {comparison.previous.sales_count}</b></div></div>}
+  {!loading&&isAdmin&&cashiers.length>0&&<div className="glass panel"><h3>Cashier Summary</h3>{cashiers.map(c=><div className="stock-row" key={c.cashier_id}><span>{c.cashier_name} · {c.sales_count} bills</span><b>Rs. {money(c.gross_profit)} gross profit</b></div>)}</div>}
+ </section>
+}
+function ReportTable({title,head,rows,empty='No data for this date range.'}:{title:string;head:string[];rows:any[][];empty?:string}){
+ return <div className="glass panel"><div className="section-head"><h3>{title}</h3><span className="muted">{rows.length} rows</span></div>{rows.length===0?<p className="muted">{empty}</p>:<div className="report-table-wrap"><table className="report-table"><thead><tr>{head.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((row,i)=><tr key={i}>{row.map((cell,j)=><td key={j}>{cell}</td>)}</tr>)}</tbody></table></div>}</div>
+}
+function DailyBarChart({title,points}:{title:string;points:any[]}){
+ const values=points.map(p=>({date:String(p.date),amount:Number(p.amount)||0}));
+ const any=values.some(p=>p.amount!==0);
+ const max=Math.max(1,...values.map(p=>Math.abs(p.amount)));
+ return <div className="glass panel"><div className="section-head"><h3>{title}</h3><span className="muted">{any?`${values.length} days`:'No data'}</span></div>{!any?<p className="muted">No data for this date range.</p>:<div className="daily-chart">{values.map(p=><div className="daily-bar-row" key={p.date}><span className="daily-date">{p.date.slice(5)}</span><div className="daily-track"><i className={p.amount<0?'negative':'positive'} style={{width:`${Math.max(2,Math.abs(p.amount)/max*100)}%`}}/></div><b>Rs. {money(p.amount)}</b></div>)}</div>}</div>
+}
 function ReportRows({title,rows,fields}:{title:string;rows:any[];fields:string[]}){return <div className="glass panel"><div className="section-head"><h3>{title}</h3><span className="muted">{rows.length} rows</span></div>{rows.length===0?<p className="muted">No records for this date range.</p>:rows.map((r,i)=><div className="stock-row" key={r.id||r.purchase_line_id||r.claim_id||r.repair_id||`${title}-${i}`}><span>{fields.slice(0,Math.ceil(fields.length/2)).map(f=><span key={f}>{f.replaceAll('_',' ')}: {String(r[f]??'—')} · </span>)}</span><b>{fields.slice(Math.ceil(fields.length/2)).map(f=>`${f.replaceAll('_',' ')}: ${r[f]??'—'}`).join(' · ')}</b></div>)}</div>}
 
 function DocumentsTab({onError}:{onError:(x:string)=>void}){

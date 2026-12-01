@@ -237,17 +237,17 @@ def export_report(report_type: str, file_format: str, payload: DateRangeIn, user
         from app.services import ledger_reports
         summary=ledger_reports.build_summary(db,branch_id=user.branch_id,date_from=payload.start,date_to=payload.end)
         sessions={day.business_date:(day,end) for day,end in db.execute(
-            select(DaySession,DayEnd).join(DayEnd,DayEnd.day_session_id==DaySession.id).where(
+            select(DaySession,DayEnd).outerjoin(DayEnd,DayEnd.day_session_id==DaySession.id).where(
                 DaySession.branch_id==user.branch_id,
                 DaySession.business_date.between(payload.start,payload.end),
             )).all()}
-        rows=[('Date','Opening','Inflow','Outflow','Reload','Net Drawer','Actual','Difference')]
+        rows=[('Date','Opening','Inflow','Outflow','Reload','Net Drawer','Expected','Actual','Difference')]
         for item in summary.cash_drawer.by_day:
             day,end=sessions.get(item.date,(None,None))
             rows.append((str(item.date),day.opening_cash if day else '',item.inflow,item.outflow,
-                         item.reload,item.amount,end.actual_cash if end else '',
-                         end.difference if end else ''))
-        rows.append(('Total','','','','',summary.cash_drawer.amount,'',''))
+                         item.reload,item.amount,end.expected_cash if end else '',
+                         end.actual_cash if end else '',end.difference if end else ''))
+        rows.append(('Total','','','','',summary.cash_drawer.amount,'','',''))
     else:
         raise HTTPException(400,'Unsupported report export type')
 

@@ -101,3 +101,16 @@ class LedgerSummaryOut(BaseModel):
     cash_in_hands: CashInHandsOut
     cash_drawer: CashDrawerOut
     cash_flow: CashFlowOut
+
+
+class DrawerDayOut(BaseModel):
+    """One business day for the Cash Drawer report (opening + day-end state)."""
+
+    business_date: date
+    status: str
+    opening_cash: Money
+    expected_cash: Money | None
+    actual_cash: Money | None
+    difference: Money | None
+    reload_total: Money | None
+    reason: str | None
