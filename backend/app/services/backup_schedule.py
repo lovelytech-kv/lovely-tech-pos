@@ -1,9 +1,12 @@
 """Backup schedule configuration (Chunk 18a).
 
 The shop configures a local wall-clock time (default 23:00 Asia/Colombo).
-``should_run_now`` answers "is it time, and has today's run not happened yet?";
-``should_catch_up`` answers "is protection stale (no success in 24h)?" so a
-machine that was switched off at 23:00 still takes a backup when it comes back.
+``should_run_now`` answers "is it time, and has today's run not happened yet?".
+``most_recent_scheduled_slot`` computes the newest scheduled slot that has
+already passed; ``should_catch_up`` compares it with the last slot a successful
+backup covered, so a machine that was switched off for one or more evenings
+still takes a catch-up backup when it comes back. A 48-hour staleness check is
+kept as a secondary safety net for a corrupted/never-created slot column.
 
 All writes go through ``update_config`` so every change is audited
 (``BACKUP_SCHEDULE_UPDATED``). Credentials never live here — rclone owns them
@@ -28,7 +31,6 @@ DEFAULT_TIMEZONE = "Asia/Colombo"
 DEFAULT_SCHEDULE_TIME = "23:00"
 DEFAULT_GDRIVE_REMOTE = "gdrive"
 DEFAULT_GDRIVE_FOLDER = "Lovely Tech"
-CATCH_UP_SECONDS = 24 * 60 * 60
 # Do not hammer a broken backup path: after a failed catch-up attempt wait an
 # hour before trying again instead of retrying every 60-second tick.
 CATCH_UP_RETRY_COOLDOWN_MINUTES = 60
@@ -253,15 +255,57 @@ def should_run_now(config: BackupScheduleConfig, now_sri_lanka: datetime) -> boo
     return True
 
 
+# Secondary safety net: if the slot column is unusable (corrupt schedule_time,
+# missing migration), still protect a shop that has had no success for 2 days.
+CATCH_UP_FALLBACK_SECONDS = 48 * 60 * 60
+
+
+def most_recent_scheduled_slot(config: BackupScheduleConfig,
+                               now: datetime) -> datetime | None:
+    """Newest scheduled slot (in the shop timezone) that has already passed.
+
+    Returns ``None`` when the schedule is disabled or its time is invalid.
+    ``now`` may be any timezone-aware datetime; it is converted to the shop
+    timezone before the comparison.
+    """
+    if not config.enabled:
+        return None
+    try:
+        target = time.fromisoformat(config.schedule_time)
+    except (TypeError, ValueError):
+        return None
+
+    zone = _zone(config.timezone)
+    now_local = _as_utc(now) or _now()
+    now_local = now_local.astimezone(zone)
+    today_slot = datetime.combine(now_local.date(), target, tzinfo=zone)
+    if now_local >= today_slot:
+        return today_slot
+    return today_slot - timedelta(days=1)
+
+
 def should_catch_up(config: BackupScheduleConfig, now_utc: datetime) -> bool:
-    """True when the newest successful backup is missing or older than 24 hours."""
+    """True when the newest scheduled slot has not been covered by a success.
+
+    Slot-based detection replaces the old 24-hour proxy: a Monday 23:00 backup
+    followed by the machine being off on Tuesday is caught up on Wednesday
+    morning. When no slot can be computed, a 48-hour staleness check remains as
+    a secondary safety net.
+    """
     if not config.enabled:
         return False
     now_utc = _as_utc(now_utc) or _now()
+
+    slot = most_recent_scheduled_slot(config, now_utc)
+    if slot is not None:
+        covered = _as_utc(config.last_scheduled_slot_at)
+        return covered is None or covered < slot.astimezone(timezone.utc)
+
+    # Fallback: schedule_time unusable (corruption) — protect against a long gap.
     last_success = _as_utc(config.last_backup_success_at)
     if last_success is None:
         return True
-    return (now_utc - last_success) >= timedelta(seconds=CATCH_UP_SECONDS)
+    return (now_utc - last_success) >= timedelta(seconds=CATCH_UP_FALLBACK_SECONDS)
 
 
 def catch_up_allowed(config: BackupScheduleConfig, now_utc: datetime,

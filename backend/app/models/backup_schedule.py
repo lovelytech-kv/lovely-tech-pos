@@ -44,6 +44,11 @@ class BackupScheduleConfig(UUIDPrimaryKeyMixin, Base):
     # Guards against running twice on the same shop-local day (and gives the
     # catch-up path a retry cooldown after a failed run).
     last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The most recent scheduled slot that a successful backup covered. Catch-up
+    # compares this against ``most_recent_scheduled_slot`` so a machine that was
+    # off for several evenings still takes exactly one catch-up per missed slot
+    # instead of waiting for the 24-hour staleness proxy.
+    last_scheduled_slot_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
     )
