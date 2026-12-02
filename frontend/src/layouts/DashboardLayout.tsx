@@ -34,6 +34,7 @@ function loadSidebarCollapsed(): boolean {
 export function DashboardLayout({ user, activeKey, onNavigate, onLogout, children, headerActions }: Props) {
   const [serverState, setServerState] = useState<'checking' | 'online' | 'offline'>('checking');
   const [collapsed, setCollapsed] = useState<boolean>(loadSidebarCollapsed);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const isAdmin = user.role.toUpperCase() === 'ADMIN';
   const { getShopName, getLogoDataUrl } = useShopProfile();
 
@@ -46,6 +47,11 @@ export function DashboardLayout({ user, activeKey, onNavigate, onLogout, childre
   const primaryItems = navItems.filter((item) => item.group === 'primary');
   const moreItems = navItems.filter((item) => item.group === 'more');
   const adminItems = navItems.filter((item) => item.group === 'admin');
+
+  const navigateTo = (key: string) => {
+    onNavigate(key);
+    setMobileMoreOpen(false);
+  };
 
   useEffect(() => {
     let alive = true;
@@ -72,7 +78,7 @@ export function DashboardLayout({ user, activeKey, onNavigate, onLogout, childre
     <main className={`v0-shell${collapsed ? ' sidebar-collapsed' : ''}`}>
       <aside className={`v0-sidebar glass-card${collapsed ? ' is-collapsed' : ''}`}>
         <div className="v0-sidebar-head">
-          <button className="v0-brand" onClick={() => onNavigate('Dashboard')} aria-label="Go to dashboard" title={shopName}>
+          <button className="v0-brand" onClick={() => navigateTo('Dashboard')} aria-label="Go to dashboard" title={shopName}>
             {logoUrl ? (
               <img src={logoUrl} alt="" style={{ width: 39, height: 39, borderRadius: 12, objectFit: 'contain', background: 'var(--surface-2)' }} />
             ) : (
@@ -97,7 +103,7 @@ export function DashboardLayout({ user, activeKey, onNavigate, onLogout, childre
               <button
                 key={item.key}
                 className={activeKey === item.key ? 'active' : ''}
-                onClick={() => onNavigate(item.key)}
+                onClick={() => navigateTo(item.key)}
                 title={item.label}
                 aria-current={activeKey === item.key ? 'page' : undefined}
               >
@@ -107,13 +113,26 @@ export function DashboardLayout({ user, activeKey, onNavigate, onLogout, childre
               </button>
             ))}
           </nav>
+          <button
+            className="v0-mobile-more-toggle"
+            onClick={() => setMobileMoreOpen((value) => !value)}
+            aria-expanded={mobileMoreOpen}
+            aria-controls="secondary-navigation"
+          >
+            <span>More</span>
+            <Icon name={mobileMoreOpen ? 'chevron-up' : 'chevron-down'} size={16} />
+          </button>
           <div className="v0-sidebar-label more-label">More</div>
-          <nav className="v0-nav v0-nav-secondary" aria-label="Secondary navigation">
+          <nav
+            id="secondary-navigation"
+            className={`v0-nav v0-nav-secondary${mobileMoreOpen ? ' mobile-open' : ''}`}
+            aria-label="Secondary navigation"
+          >
             {moreItems.map((item) => (
               <button
                 key={item.key}
                 className={activeKey === item.key ? 'active' : ''}
-                onClick={() => onNavigate(item.key)}
+                onClick={() => navigateTo(item.key)}
                 title={item.label}
                 aria-current={activeKey === item.key ? 'page' : undefined}
               >
@@ -125,7 +144,7 @@ export function DashboardLayout({ user, activeKey, onNavigate, onLogout, childre
               <button
                 key={item.key}
                 className={activeKey === item.key ? 'active' : ''}
-                onClick={() => onNavigate(item.key)}
+                onClick={() => navigateTo(item.key)}
                 title={item.label}
                 aria-current={activeKey === item.key ? 'page' : undefined}
               >
