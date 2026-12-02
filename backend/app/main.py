@@ -56,9 +56,13 @@ async def _pending_backup_sync_loop() -> None:
         await asyncio.to_thread(run_pending_sync_once)
 
 
-def _should_advertise_mdns() -> bool:
-    """Only SERVER machines broadcast mDNS.
-    CLIENT machines must not create phantom server entries on the LAN."""
+def _machine_role() -> str:
+    """This machine's role from the single-row identity table.
+
+    A fresh install has no identity row yet: default to SERVER, matching the
+    mDNS behaviour and setup defaults. If the DB cannot be read we also default
+    to SERVER (the scheduler is still protected by the advisory lock).
+    """
     try:
         from app.db.session import get_session_factory
         from app.models.machine_identity import MachineIdentity
@@ -66,12 +70,18 @@ def _should_advertise_mdns() -> bool:
         try:
             machine = db.scalar(select(MachineIdentity).limit(1))
             if machine is None:
-                return True  # no identity row yet (fresh install): default SERVER
-            return machine.machine_role == 'SERVER'
+                return 'SERVER'
+            return (machine.machine_role or 'SERVER').upper()
         finally:
             db.close()
     except Exception:
-        return True  # DB unavailable: default to advertise (defensive)
+        return 'SERVER'
+
+
+def _should_advertise_mdns() -> bool:
+    """Only SERVER machines broadcast mDNS.
+    CLIENT machines must not create phantom server entries on the LAN."""
+    return _machine_role() == 'SERVER'
 
 
 @asynccontextmanager
@@ -94,11 +104,21 @@ async def lifespan(app: FastAPI):
     # may be offline, and the POS must still open.
     ntp_task = start_time_sync()
     # Chunk 18a — nightly verified backup + durable Google Drive upload queue.
-    # The runner never blocks startup; a missing branch/config is a no-op.
-    backup_runner = ScheduledBackupRunner()
-    app.state.backup_runner = backup_runner
-    backup_task = asyncio.create_task(backup_runner.run())
-    app.state.backup_runner_task = backup_task
+    # Only the SERVER owns the authoritative DB, so only the SERVER may schedule
+    # backups and drain the upload queue. A CLIENT laptop that happens to run a
+    # local API for mDNS/discovery must never start a second scheduler.
+    backup_runner = None
+    backup_task = None
+    if _machine_role() == 'SERVER':
+        # The runner never blocks startup; a missing branch/config is a no-op.
+        backup_runner = ScheduledBackupRunner()
+        backup_task = asyncio.create_task(backup_runner.run())
+        app.state.backup_runner = backup_runner
+        app.state.backup_runner_task = backup_task
+    else:
+        app.state.backup_runner = None
+        app.state.backup_runner_task = None
+        log.info('{"event":"ScheduledBackupRunner skipped","reason":"CLIENT role"}')
     try:
         yield
     finally:
