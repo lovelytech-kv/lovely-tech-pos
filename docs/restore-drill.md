@@ -106,15 +106,22 @@ explicitly refuse කරයි.
    --exit-on-error`.
 4. Validates against a snapshot of the source taken **before** the restore:
    - row counts of `users`, `sales`, `sale_lines`, `purchases`,
-     `purchase_lines`, `ledger_entries`, `audit_log`, `invoice_templates`, `items`
+     `purchase_lines`, `ledger_entries`, `audit_log`, `invoice_templates`, `items`,
+     `login_events`
+   - `audit_log` and `login_events` are append-only: the restored count is compared
+     with the count captured when the dump started (tolerance 5 rows), so an audit
+     or login write during the backup cannot fail the drill. Other tables must match
+     the live source exactly, so a stale backup still fails.
    - 5 random `sales.invoice_no` → `grand_total`
    - 5 random `ledger_entries.id` → `amount`, `movement_kind`, `source_id`
    - `alembic_version` equality
    - `scripts/check_schema_drift.py --database-url <restore>` must be CLEAN
 5. On success: drops the restore database (unless `--keep`) and prints
-   `DRILL PASS in <Xs>`.
+   `DRILL PASS in <Xs>`. The result is recorded as a `RESTORE_DRILL_PASS` row in
+   `audit_log` so the Backup screen can show the last drill (best-effort; an audit
+   write failure only warns and never changes the exit code).
 6. On failure: keeps `lovely_tech_restore_test` for inspection, prints the
-   failures, and exits 1.
+   failures, records `RESTORE_DRILL_FAIL`, and exits 1.
 
 ### When to run
 

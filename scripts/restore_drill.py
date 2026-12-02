@@ -44,6 +44,8 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
+from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -61,21 +63,11 @@ except ImportError:  # pragma: no cover - operator-facing message
 from sqlalchemy.engine import make_url  # noqa: E402
 
 from app.backup.service import MAGIC_V2, BackupError, decrypt_backup_file, libpq_url  # noqa: E402
+from app.backup.tables import APPEND_ONLY_COUNT_TABLES, COUNT_TABLES, COUNT_TOLERANCE  # noqa: E402
 from app.core.config import settings  # noqa: E402
 
 RESTORE_DB_NAME = "lovely_tech_restore_test"  # deliberately not configurable
 PROTECTED_DB_NAME = "lovely_tech_pos"          # never a valid restore target
-COUNT_TABLES = (
-    "users",
-    "sales",
-    "sale_lines",
-    "purchases",
-    "purchase_lines",
-    "ledger_entries",
-    "audit_log",
-    "invoice_templates",
-    "items",
-)
 SPOT_CHECK_ROWS = 5
 REQUIRED_TOOLS = ("psql", "createdb", "dropdb", "pg_restore")
 
@@ -147,6 +139,47 @@ def _connect(url: str, *, read_only: bool = False, autocommit: bool = False):
     except psycopg.Error as exc:
         raise DrillConfigError(f"Cannot connect to database {database_name(url)!r}: {exc}") from exc
     return conn
+
+
+def record_drill_audit(
+    source_url: str,
+    *,
+    passed: bool,
+    duration_seconds: float,
+    backup_path: Path | None,
+    failure_reason: str | None = None,
+) -> None:
+    """Write RESTORE_DRILL_PASS/FAIL to the source audit_log (best-effort).
+
+    The drill's own validation never writes to the source database. This one
+    audit row is the exception: it lets the Backup screen show when the last
+    drill ran and whether it passed. A failure here is reported as a warning
+    and never changes the drill's exit code.
+    """
+    payload = {
+        "status": "PASS" if passed else "FAIL",
+        "duration_seconds": round(duration_seconds, 2),
+        "backup_filename": backup_path.name if backup_path else None,
+        "backup_path": str(backup_path) if backup_path else None,
+        "restored_database": RESTORE_DB_NAME,
+    }
+    if failure_reason:
+        payload["failure_reason"] = failure_reason[:2000]
+    try:
+        with _connect(source_url, autocommit=True) as conn:
+            conn.execute(
+                "INSERT INTO audit_log "
+                "(id, action_type, entity_type, timestamp, after_json) "
+                "VALUES (%s, %s, 'RESTORE_DRILL', %s, %s::json)",
+                (
+                    uuid.uuid4(),
+                    "RESTORE_DRILL_PASS" if passed else "RESTORE_DRILL_FAIL",
+                    datetime.now(timezone.utc),
+                    json.dumps(payload),
+                ),
+            )
+    except Exception as exc:  # noqa: BLE001 - audit must never fail the drill
+        print(f" WARNING: could not write restore-drill audit row: {exc}")
 
 
 # ---------------------------------------------------------------------------
@@ -404,25 +437,59 @@ def validate_restored(
     *,
     restore_url: str,
     source_snapshot: dict,
+    backup_metadata: dict | None = None,
 ) -> list[str]:
     """Return a list of human-readable failures (empty means everything matched)."""
     failures: list[str] = []
+    captured_counts = (backup_metadata or {}).get("counts_at_dump_start") or {}
 
     # autocommit: one missing/broken table must not abort the rest of the checks.
     with _connect(restore_url, autocommit=True) as conn:
-        print("  Row counts (restored vs source):")
+        print("  Row counts (restored vs captured-at-dump-start / source):")
         for table in COUNT_TABLES:
-            expected = source_snapshot["counts"][table]
+            source_expected = source_snapshot["counts"][table]
+            captured = captured_counts.get(table)
+            append_only = table in APPEND_ONLY_COUNT_TABLES
+            if append_only:
+                expected = int(captured) if captured is not None else source_expected
+                label = "captured" if captured is not None else "source"
+            else:
+                expected = source_expected
+                label = "source"
             try:
                 actual = int(conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0])
             except psycopg.Error as exc:
                 failures.append(f"{table}: cannot count rows in restored DB ({exc})")
-                print(f"    {table:<18} source={expected:>7} restored=  ERROR   FAIL")
+                print(f"    {table:<18} {label}={expected:>7} restored=  ERROR   FAIL")
                 continue
-            ok = expected == actual
-            if not ok:
-                failures.append(f"{table}: source={expected} restored={actual}")
-            print(f"    {table:<18} source={expected:>7} restored={actual:>7} {'OK' if ok else 'MISMATCH'}")
+            if append_only:
+                # Append-only tables can grow between the pre-dump count and the
+                # pg_dump snapshot. The restored copy must still contain at
+                # least the rows that existed when the backup started.
+                ok = actual >= expected - COUNT_TOLERANCE
+                if not ok:
+                    failures.append(
+                        f"{table}: {label}_at_dump_start={expected} restored={actual} "
+                        f"(tolerance {COUNT_TOLERANCE})"
+                    )
+                # The live source must not have lost rows the backup captured.
+                if captured is not None and source_expected < expected - COUNT_TOLERANCE:
+                    failures.append(
+                        f"{table}: source has fewer rows than the backup captured "
+                        f"(source={source_expected} captured={expected})"
+                    )
+                print(
+                    f"    {table:<18} {label}={expected:>7} source={source_expected:>7} "
+                    f"restored={actual:>7} {'OK' if ok else 'MISMATCH'}"
+                )
+            else:
+                ok = expected == actual
+                if not ok:
+                    failures.append(f"{table}: source={expected} restored={actual}")
+                print(
+                    f"    {table:<18} source={expected:>7} restored={actual:>7} "
+                    f"{'OK' if ok else 'MISMATCH'}"
+                )
 
         print(f"  Spot-check {len(source_snapshot['sales'])} random sales (invoice_no -> grand_total):")
         if not source_snapshot["sales"]:
@@ -569,6 +636,9 @@ def run_drill(args: argparse.Namespace) -> int:
     timings: dict[str, float] = {}
     restore_created = False
     restore_url: str | None = None
+    source_url: str | None = None
+    backup_path: Path | None = None
+    audit_written = False
 
     try:
         tools = resolve_tools()
@@ -662,6 +732,7 @@ def run_drill(args: argparse.Namespace) -> int:
         failures = validate_restored(
             restore_url=restore_url,
             source_snapshot=source_snapshot,
+            backup_metadata=meta,
         )
         _elapsed(timings, "validation", t0)
 
@@ -676,6 +747,14 @@ def run_drill(args: argparse.Namespace) -> int:
                     "backup predates recent changes. Create a fresh backup immediately "
                     "before running the drill."
                 )
+            record_drill_audit(
+                source_url,
+                passed=False,
+                duration_seconds=time.perf_counter() - started_total,
+                backup_path=backup_path,
+                failure_reason="; ".join(failures),
+            )
+            audit_written = True
             raise DrillFailure("validation failed")
 
         if args.keep:
@@ -688,6 +767,13 @@ def run_drill(args: argparse.Namespace) -> int:
             print(f" Cleanup               : dropped {RESTORE_DB_NAME}  ({timings['cleanup']:.2f}s)")
 
         total = time.perf_counter() - started_total
+        record_drill_audit(
+            source_url,
+            passed=True,
+            duration_seconds=total,
+            backup_path=backup_path,
+        )
+        audit_written = True
         _print_timings(timings, total)
         print("=" * 64)
         print(f" DRILL PASS in {total:.2f}s")
@@ -700,6 +786,14 @@ def run_drill(args: argparse.Namespace) -> int:
         return EXIT_USAGE
     except DrillFailure as exc:
         total = time.perf_counter() - started_total
+        if not audit_written and source_url:
+            record_drill_audit(
+                source_url,
+                passed=False,
+                duration_seconds=total,
+                backup_path=backup_path,
+                failure_reason=str(exc),
+            )
         _print_timings(timings, total)
         print("=" * 64)
         print(f" ERROR: {exc}")
@@ -710,6 +804,14 @@ def run_drill(args: argparse.Namespace) -> int:
         return EXIT_FAIL
     except Exception as exc:  # noqa: BLE001 - never leave an unexplained failure
         total = time.perf_counter() - started_total
+        if not audit_written and source_url:
+            record_drill_audit(
+                source_url,
+                passed=False,
+                duration_seconds=total,
+                backup_path=backup_path,
+                failure_reason=f"{type(exc).__name__}: {exc}",
+            )
         _print_timings(timings, total)
         print("=" * 64)
         print(f" ERROR: unexpected failure: {type(exc).__name__}: {exc}")
