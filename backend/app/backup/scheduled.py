@@ -3,9 +3,11 @@
 Every 60 seconds the runner:
   1. takes a PostgreSQL advisory lock so two app instances (or a manual run)
      can never create a backup at the same time;
-  2. checks whether the shop-local schedule time has arrived (or whether the
-     last verified backup is older than 24h — the power-cut catch-up path);
-  3. otherwise drains up to three pending Google Drive uploads.
+  2. re-queues verified backups that a crash left without an upload row;
+  3. checks whether the shop-local schedule time has arrived, or whether a
+     scheduled slot has not been covered by a successful backup (the power-cut
+     catch-up path);
+  4. otherwise drains up to three pending Google Drive uploads.
 
 Advisory lock id 77018: 77 = Lovely Tech, 018 = Chunk 18. Any other component
 using advisory locks must avoid this id. The lock is session-scoped and is
@@ -40,6 +42,7 @@ from app.services.backup_schedule import (
     CATCH_UP_RETRY_COOLDOWN_MINUTES,
     catch_up_allowed,
     get_config,
+    most_recent_scheduled_slot,
     should_run_now,
 )
 
@@ -54,6 +57,15 @@ TICK_SECONDS = 60
 # A process killed mid-upload leaves IN_PROGRESS rows behind. After this long,
 # they are put back to PENDING so a power cut can never strand an upload.
 STALE_UPLOAD_MINUTES = 15
+# create_verified_backup() commits the backup point before the queue row is
+# inserted; a crash in between would leave a VERIFIED backup that is never
+# uploaded. Only backups older than this are treated as orphans so a run that is
+# still finishing is never grabbed mid-transaction.
+ORPHAN_MIN_AGE_MINUTES = 60
+# Never flood the queue after a long outage.
+ORPHAN_MAX_PER_TICK = 5
+# Older backups were probably deliberately local-only before Drive was enabled.
+ORPHAN_MAX_AGE_DAYS = 30
 
 
 class BackupAlreadyRunning(RuntimeError):
@@ -161,6 +173,7 @@ class ScheduledBackupRunner:
                     return
 
                 self._recover_stale_uploads(db)
+                self._reconcile_orphan_uploads(db, config)
 
                 now_utc = _now()
                 try:
@@ -255,6 +268,12 @@ class ScheduledBackupRunner:
             ))
             config.last_backup_at = created_at
             config.last_backup_success_at = created_at
+            # Mark the newest scheduled slot this success covers. For a normal
+            # 23:00 run that is today's slot; for a morning catch-up it is the
+            # most recent missed evening, so each missed slot is caught up once.
+            slot = most_recent_scheduled_slot(config, created_at)
+            if slot is not None:
+                config.last_scheduled_slot_at = slot
             config.last_backup_error = None
             config.updated_at = created_at
             db.commit()
@@ -307,6 +326,81 @@ class ScheduledBackupRunner:
         if count:
             log.info('{"event":"backup_upload_queue_recovered","rows":%d}', count)
         return count
+
+    def _reconcile_orphan_uploads(self, db: Session,
+                                  config: BackupScheduleConfig) -> int:
+        """Re-queue verified backups that have no live/terminal upload row.
+
+        ``create_verified_backup`` deliberately commits the backup point in its
+        own transaction before the runner inserts the queue row. A crash in that
+        window used to leave a VERIFIED backup that would never reach Google
+        Drive. This wrapper closes the atomicity gap without changing the
+        backup transaction boundary. Only the last 30 days are considered, and
+        at most five rows are added per tick.
+        """
+        if not config.gdrive_enabled:
+            return 0
+        now = _now()
+        oldest = now - timedelta(days=ORPHAN_MAX_AGE_DAYS)
+        newest = now - timedelta(minutes=ORPHAN_MIN_AGE_MINUTES)
+        queued = select(BackupUploadQueue.backup_point_id).where(
+            BackupUploadQueue.status.in_(("PENDING", "IN_PROGRESS", "SUCCESS"))
+        )
+        points = db.scalars(
+            select(BackupPoint)
+            .where(
+                BackupPoint.branch_id == config.branch_id,
+                BackupPoint.state == "VERIFIED",
+                BackupPoint.created_at >= oldest,
+                BackupPoint.created_at < newest,
+                ~BackupPoint.id.in_(queued),
+            )
+            .order_by(BackupPoint.created_at)
+            .limit(ORPHAN_MAX_PER_TICK)
+        ).all()
+
+        requeued = 0
+        for point in points:
+            inserted = db.execute(
+                pg_insert(BackupUploadQueue)
+                .values(
+                    backup_point_id=point.id,
+                    branch_id=point.branch_id,
+                    status="PENDING",
+                    attempts=0,
+                    next_attempt_at=now,
+                    created_at=now,
+                    updated_at=now,
+                )
+                .on_conflict_do_nothing(index_elements=["backup_point_id"])
+                .returning(BackupUploadQueue.id)
+            ).first()
+            if inserted is None:
+                # A row exists in another state (e.g. ABANDONED). Leave it for
+                # the explicit admin retry endpoint instead of silently reviving.
+                continue
+            db.add(AuditLog(
+                branch_id=point.branch_id,
+                actor_user_id=None,
+                action_type="BACKUP_ORPHAN_REQUEUED",
+                entity_type="BACKUP_POINT",
+                entity_id=point.id,
+                timestamp=now,
+                after_json={
+                    "filename": point.filename,
+                    "sha256": point.sha256,
+                    "created_at": point.created_at.isoformat() if point.created_at else None,
+                },
+                source_transaction_id=point.id,
+            ))
+            log.info(
+                '{"event":"orphan_backup_requeued","backup_id":"%s","created_at":"%s"}',
+                point.id, point.created_at.isoformat() if point.created_at else None,
+            )
+            requeued += 1
+        if requeued:
+            db.commit()
+        return requeued
 
     def _process_queue(self, db: Session, config: BackupScheduleConfig,
                        limit: int = QUEUE_BATCH_SIZE) -> int:
