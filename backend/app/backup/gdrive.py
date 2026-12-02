@@ -5,8 +5,10 @@ Design rules
 * No credentials here. rclone owns its config file; this module only shells out
   to the ``rclone`` binary. Config content is never read, logged or returned.
 * Every subprocess call has a timeout. A hung rclone must never hang the POS.
-* Success means the remote file was uploaded AND its SHA-256 matched the local
-  file. Existence alone is not verification.
+* Success means the remote file was uploaded AND downloaded back to a temp file
+  whose SHA-256 matched the local file. Remote metadata is never trusted:
+  Google Drive does not expose SHA-256, and rclone's ``sha256sum`` output is
+  not a guarantee about the stored bytes. Existence alone is not verification.
 * The local backup is never deleted, not even when the remote copy fails.
 
 Error messages are mapped to something an operator can act on ("not
@@ -15,9 +17,11 @@ configured", "authorization expired", "storage full") instead of raw stderr.
 from __future__ import annotations
 
 import logging
+import os
 import re
 import shutil
 import subprocess
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -27,7 +31,11 @@ log = logging.getLogger(__name__)
 
 DEFAULT_TIMEOUT_SECONDS = 60
 TEST_TIMEOUT_SECONDS = 15
-_SHA256_RE = re.compile(r"\b([a-fA-F0-9]{64})\b")
+# Upload and the mandatory download-back verification are separate rclone runs.
+# Each gets its own budget (4 minutes worst case); still safe for a nightly,
+# background job and long enough for a large .ltbak on a slow connection.
+UPLOAD_TIMEOUT_SECONDS = 120
+DOWNLOAD_TIMEOUT_SECONDS = 120
 
 
 def rclone_installed(rclone_bin: str = "rclone") -> bool:
@@ -120,40 +128,6 @@ def _local_sha256(path: Path) -> str:
     return hash_file_streaming(path)
 
 
-def _remote_sha256(remote_path: str, rclone_bin: str, remote: str,
-                   timeout: int) -> tuple[str | None, str | None]:
-    """Return (sha_hex, error). ``None`` hash means the backend cannot report one."""
-    try:
-        result = _run([rclone_bin, "sha256sum", remote_path], timeout=timeout)
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
-        return None, _short(str(exc))
-    if result.returncode != 0:
-        # Some remotes (including Google Drive) do not expose SHA-256 metadata.
-        # Fall back to rclone's download-and-hash mode before giving up.
-        lower = (result.stderr or "").lower()
-        if "unsupported" in lower or "hash" in lower or "not supported" in lower:
-            return None, None
-        return None, friendly_error(result.stderr, remote)
-    match = _SHA256_RE.search(result.stdout or "")
-    return (match.group(1).lower() if match else None), None
-
-
-def _remote_sha256_by_download(remote_path: str, rclone_bin: str,
-                               timeout: int) -> str | None:
-    """Compute the remote SHA-256 by downloading it (works on Google Drive)."""
-    try:
-        result = _run(
-            [rclone_bin, "hashsum", "SHA-256", remote_path, "--download"],
-            timeout=timeout,
-        )
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
-        return None
-    if result.returncode != 0:
-        return None
-    match = _SHA256_RE.search(result.stdout or "")
-    return match.group(1).lower() if match else None
-
-
 def _delete_remote(remote_path: str, rclone_bin: str) -> None:
     try:
         _run([rclone_bin, "deletefile", remote_path], timeout=TEST_TIMEOUT_SECONDS)
@@ -161,13 +135,29 @@ def _delete_remote(remote_path: str, rclone_bin: str) -> None:
         log.warning("Could not delete mismatched remote file %s: %s", remote_path, _short(str(exc)))
 
 
+def _temp_download_path() -> Path:
+    """A fresh path in the OS temp dir for the verification download.
+
+    ``delete=False`` because rclone (a separate process) must open the file;
+    the caller is responsible for removing it in a ``finally`` block.
+    """
+    handle = tempfile.NamedTemporaryFile(prefix="ltpos-verify-", suffix=".ltbak", delete=False)
+    handle.close()
+    return Path(handle.name)
+
+
 def upload_file(local_path: str | Path, remote: str, folder: str,
                 sha256_expected: str, *, created_at: datetime | None = None,
                 rclone_bin: str = "rclone",
-                timeout: int = DEFAULT_TIMEOUT_SECONDS) -> tuple[bool, str, str | None]:
-    """Upload one verified backup and confirm its SHA-256 on the remote.
+                timeout: int = UPLOAD_TIMEOUT_SECONDS,
+                download_timeout: int = DOWNLOAD_TIMEOUT_SECONDS) -> tuple[bool, str, str | None]:
+    """Upload one verified backup, then download it back and compare SHA-256.
 
-    Returns ``(ok, remote_path, error)``. The local file is always kept.
+    Verification is always a real download: Google Drive does not expose
+    SHA-256 metadata, and a remote-reported hash is not evidence that the
+    stored bytes are correct. A mismatch (or a failed/partial upload) deletes
+    the remote copy so the queue retries cleanly. The local file is never
+    deleted. Returns ``(ok, remote_path, error)``.
     """
     path = Path(local_path)
     remote = (remote or "").strip()
@@ -207,11 +197,14 @@ def upload_file(local_path: str | Path, remote: str, folder: str,
     remote_dir = f"{folder}/{moment.year:04d}/{moment.month:02d}"
     remote_path = f"{remote}:{remote_dir}/{path.name}"
 
+    temp_path: Path | None = None
+    upload_started = False
     try:
         mkdir = _run([rclone_bin, "mkdir", f"{remote}:{remote_dir}"], timeout=timeout)
         if mkdir.returncode != 0:
             return False, "", friendly_error(mkdir.stderr, remote)
 
+        upload_started = True
         copied = _run(
             [rclone_bin, "copy", str(path), f"{remote}:{remote_dir}",
              "--checksum", "--immutable"],
@@ -219,28 +212,53 @@ def upload_file(local_path: str | Path, remote: str, folder: str,
         )
         if copied.returncode != 0:
             return False, "", friendly_error(copied.stderr, remote)
+
+        # Mandatory read-back verification. Never trust remote metadata.
+        try:
+            temp_path = _temp_download_path()
+        except OSError as exc:
+            _delete_remote(remote_path, rclone_bin)
+            return False, "", (
+                f"Could not create a temporary verification file: {_short(str(exc))}"
+            )
+        downloaded = _run(
+            [rclone_bin, "copyto", remote_path, str(temp_path)],
+            timeout=download_timeout,
+        )
+        if downloaded.returncode != 0:
+            _delete_remote(remote_path, rclone_bin)
+            return False, "", friendly_error(downloaded.stderr, remote)
+
+        try:
+            remote_sha = _local_sha256(temp_path)
+        except OSError as exc:
+            _delete_remote(remote_path, rclone_bin)
+            return False, "", f"Could not read the downloaded verification copy: {_short(str(exc))}"
+
+        if remote_sha != local_sha:
+            _delete_remote(remote_path, rclone_bin)
+            return False, "", (
+                "checksum mismatch after download: the file on Google Drive does not match "
+                "the local backup (the remote copy was deleted and the upload will be retried)"
+            )
+
+        return True, remote_path, None
     except FileNotFoundError:
+        if upload_started:
+            _delete_remote(remote_path, rclone_bin)
         return False, "", _missing_binary_message()
     except subprocess.TimeoutExpired:
-        return False, "", "Google Drive upload timed out; it will be retried"
+        # A killed upload/download may have left a partial object on the remote.
+        if upload_started:
+            _delete_remote(remote_path, rclone_bin)
+        return False, "", "Google Drive upload or verification timed out; it will be retried"
     except OSError as exc:
+        if upload_started:
+            _delete_remote(remote_path, rclone_bin)
         return False, "", f"Could not start rclone: {_short(str(exc))}"
-
-    remote_sha, error = _remote_sha256(remote_path, rclone_bin, remote, timeout)
-    if error is not None:
-        return False, "", error
-    if remote_sha is None:
-        # Google Drive does not expose SHA-256 metadata: download-and-hash.
-        remote_sha = _remote_sha256_by_download(remote_path, rclone_bin, timeout)
-    if remote_sha is None:
-        _delete_remote(remote_path, rclone_bin)
-        return False, "", "Could not verify the uploaded file checksum on Google Drive"
-
-    if remote_sha != local_sha:
-        _delete_remote(remote_path, rclone_bin)
-        return False, "", (
-            "checksum mismatch: the file on Google Drive does not match the local backup "
-            "(the remote copy was deleted and the upload will be retried)"
-        )
-
-    return True, remote_path, None
+    finally:
+        if temp_path is not None:
+            try:
+                os.remove(temp_path)
+            except OSError:
+                pass
