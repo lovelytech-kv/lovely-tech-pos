@@ -768,6 +768,347 @@
         }
       ]
     },
+    "backup_schedule_config": {
+      "columns": [
+        {
+          "default": null,
+          "name": "branch_id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": "false",
+          "name": "enabled",
+          "nullable": false,
+          "type": "boolean"
+        },
+        {
+          "default": "false",
+          "name": "gdrive_enabled",
+          "nullable": false,
+          "type": "boolean"
+        },
+        {
+          "default": "'Lovely Tech'::character varying",
+          "name": "gdrive_folder",
+          "nullable": false,
+          "type": "character varying(128)"
+        },
+        {
+          "default": "'gdrive'::character varying",
+          "name": "gdrive_remote",
+          "nullable": false,
+          "type": "character varying(64)"
+        },
+        {
+          "default": "gen_random_uuid()",
+          "name": "id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "last_attempt_at",
+          "nullable": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "last_backup_at",
+          "nullable": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "last_backup_error",
+          "nullable": true,
+          "type": "text"
+        },
+        {
+          "default": null,
+          "name": "last_backup_success_at",
+          "nullable": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "last_upload_at",
+          "nullable": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "last_upload_error",
+          "nullable": true,
+          "type": "text"
+        },
+        {
+          "default": null,
+          "name": "last_upload_success_at",
+          "nullable": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": "'23:00'::character varying",
+          "name": "schedule_time",
+          "nullable": false,
+          "type": "character varying(5)"
+        },
+        {
+          "default": "'Asia/Colombo'::character varying",
+          "name": "timezone",
+          "nullable": false,
+          "type": "character varying(32)"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "updated_by",
+          "nullable": true,
+          "type": "uuid"
+        }
+      ],
+      "constraints": [
+        {
+          "columns": [
+            "branch_id"
+          ],
+          "definition": "FOREIGN KEY (branch_id) REFERENCES branches(id)",
+          "name": "backup_schedule_config_branch_id_fkey",
+          "on_delete": "NO ACTION",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "branches",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "branch_id"
+          ],
+          "definition": "UNIQUE (branch_id)",
+          "name": "backup_schedule_config_branch_id_key",
+          "type": "unique"
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "definition": "PRIMARY KEY (id)",
+          "name": "backup_schedule_config_pkey",
+          "type": "primary_key"
+        },
+        {
+          "columns": [
+            "updated_by"
+          ],
+          "definition": "FOREIGN KEY (updated_by) REFERENCES users(id)",
+          "name": "backup_schedule_config_updated_by_fkey",
+          "on_delete": "NO ACTION",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "users",
+          "type": "foreign_key"
+        }
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "branch_id"
+          ],
+          "method": "btree",
+          "name": "backup_schedule_config_branch_id_key",
+          "primary": false,
+          "unique": true,
+          "where": null
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "method": "btree",
+          "name": "backup_schedule_config_pkey",
+          "primary": true,
+          "unique": true,
+          "where": null
+        },
+        {
+          "columns": [
+            "branch_id"
+          ],
+          "method": "btree",
+          "name": "ix_backup_schedule_config_branch",
+          "primary": false,
+          "unique": false,
+          "where": null
+        }
+      ]
+    },
+    "backup_upload_queue": {
+      "columns": [
+        {
+          "default": "0",
+          "name": "attempts",
+          "nullable": false,
+          "type": "integer"
+        },
+        {
+          "default": null,
+          "name": "backup_point_id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "branch_id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": "now()",
+          "name": "created_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": "gen_random_uuid()",
+          "name": "id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "last_error",
+          "nullable": true,
+          "type": "text"
+        },
+        {
+          "default": "now()",
+          "name": "next_attempt_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "remote_path",
+          "nullable": true,
+          "type": "text"
+        },
+        {
+          "default": null,
+          "name": "remote_sha256",
+          "nullable": true,
+          "type": "character varying(64)"
+        },
+        {
+          "default": "'PENDING'::character varying",
+          "name": "status",
+          "nullable": false,
+          "type": "character varying(16)"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": [
+        {
+          "columns": [
+            "backup_point_id"
+          ],
+          "definition": "FOREIGN KEY (backup_point_id) REFERENCES backup_points(id)",
+          "name": "backup_upload_queue_backup_point_id_fkey",
+          "on_delete": "NO ACTION",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "backup_points",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "backup_point_id"
+          ],
+          "definition": "UNIQUE (backup_point_id)",
+          "name": "backup_upload_queue_backup_point_id_key",
+          "type": "unique"
+        },
+        {
+          "columns": [
+            "branch_id"
+          ],
+          "definition": "FOREIGN KEY (branch_id) REFERENCES branches(id)",
+          "name": "backup_upload_queue_branch_id_fkey",
+          "on_delete": "NO ACTION",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "branches",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "definition": "PRIMARY KEY (id)",
+          "name": "backup_upload_queue_pkey",
+          "type": "primary_key"
+        },
+        {
+          "columns": [
+            "status"
+          ],
+          "definition": "CHECK (((status)::text = ANY ((ARRAY['PENDING'::character varying, 'IN_PROGRESS'::character varying, 'SUCCESS'::character varying, 'FAILED'::character varying, 'ABANDONED'::character varying])::text[])))",
+          "name": "ck_backup_upload_queue_status",
+          "type": "check"
+        }
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "backup_point_id"
+          ],
+          "method": "btree",
+          "name": "backup_upload_queue_backup_point_id_key",
+          "primary": false,
+          "unique": true,
+          "where": null
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "method": "btree",
+          "name": "backup_upload_queue_pkey",
+          "primary": true,
+          "unique": true,
+          "where": null
+        },
+        {
+          "columns": [
+            "status",
+            "next_attempt_at"
+          ],
+          "method": "btree",
+          "name": "ix_backup_upload_queue_status_next",
+          "primary": false,
+          "unique": false,
+          "where": null
+        }
+      ]
+    },
     "branches": {
       "columns": [
         {
