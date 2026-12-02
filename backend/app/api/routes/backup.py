@@ -2,20 +2,64 @@ from datetime import datetime, timezone
 from pathlib import Path
 import re
 from fastapi import APIRouter, Depends, HTTPException, File, UploadFile
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from app.api.deps import db_session, require_permission, current_user
 from app.backup.auto import create_verified_backup
+from app.backup.gdrive import rclone_installed, test_connection as gdrive_test_connection
+from app.backup.scheduled import BackupAlreadyRunning, run_backup_now
 from app.backup.service import create_postgres_dump, decrypt_backup_file, restore_postgres_backup, sync_backup_to_google_drive, BackupError
+from app.core.config import settings
 from app.security.reauth import require_admin_reauth
 from app.models.backup import BackupPoint, RestoreEvent
+from app.models.backup_schedule import BackupUploadQueue
+from app.models.machine_identity import MachineIdentity
 from app.models.master import User
 from app.models.security import AuditLog
 from app.schemas.api import BackupCreateIn, BackupOut, DrillStatusOut
+from app.schemas.backup import (
+    BackupRunNowOut,
+    BackupScheduleOut,
+    BackupScheduleUpdateIn,
+    BackupUploadRetryBulkOut,
+    BackupUploadRetryOut,
+    GDriveStatusOut,
+    GDriveTestOut,
+    UploadQueueCounts,
+)
+from app.services.backup_schedule import BackupScheduleError, get_config, update_config
 
 router=APIRouter(prefix='/backup',tags=['backup'])
 
 DRILL_ACTION_TYPES = ('RESTORE_DRILL_PASS', 'RESTORE_DRILL_FAIL')
+
+
+def _require_admin(user: User) -> None:
+    if user.role.code.upper() != 'ADMIN':
+        raise HTTPException(403, 'Admin only')
+
+
+def _require_server_role(db: Session) -> None:
+    """Scheduling and the upload queue belong to the authoritative SERVER."""
+    machine = db.scalar(select(MachineIdentity).limit(1))
+    if machine is not None and (machine.machine_role or '').upper() == 'CLIENT':
+        raise HTTPException(503, 'Backup scheduling runs on SERVER only')
+
+
+def _queue_counts(db: Session, branch_id) -> UploadQueueCounts:
+    rows = db.execute(
+        select(BackupUploadQueue.status, func.count())
+        .where(BackupUploadQueue.branch_id == branch_id)
+        .group_by(BackupUploadQueue.status)
+    ).all()
+    counts = {status: int(count) for status, count in rows}
+    return UploadQueueCounts(
+        pending=counts.get('PENDING', 0),
+        in_progress=counts.get('IN_PROGRESS', 0),
+        success=counts.get('SUCCESS', 0),
+        failed=counts.get('FAILED', 0),
+        abandoned=counts.get('ABANDONED', 0),
+    )
 
 
 def _latest_drill_row(db: Session, branch_id):
@@ -163,7 +207,7 @@ def restore(backup_id:str, confirm:bool=False, admin_password:str|None=None, use
     settings=__import__('app.core.config',fromlist=['settings']).settings
     event=RestoreEvent(branch_id=user.branch_id,backup_point_id=point.id,actor_user_id=user.id,status='STARTED',reason='Admin restore started')
     db.add(event); db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='RESTORE_STARTED',entity_type='BACKUP_POINT',entity_id=point.id,timestamp=datetime.now(timezone.utc),after_json={'status':'STARTED'},source_transaction_id=point.id)); db.commit()
-    # H13 — capture the Engine before closing the request session so the pool
+    # H13 â€” capture the Engine before closing the request session so the pool
     # can be disposed before pg_restore --clean touches the live database.
     engine = db.get_bind()
     db.close()
@@ -189,3 +233,252 @@ def sync_backup(backup_id:str,user:User=Depends(require_permission('BACKUP_MANAG
         return {'backup_id':str(point.id),'sync_state':point.sync_state,'remote_path':remote}
     except Exception as exc:
         point.sync_state='PENDING_SYNC'; point.failure_reason=str(exc)[:2000]; db.commit(); raise HTTPException(500,f'Google Drive sync failed: {exc}')
+
+
+# ---------------------------------------------------------------------------
+# Chunk 18a â€” automatic backup schedule + Google Drive queue
+# ---------------------------------------------------------------------------
+@router.get('/schedule', response_model=BackupScheduleOut)
+def get_backup_schedule(user: User = Depends(require_permission('BACKUP_MANAGE')),
+                        db: Session = Depends(db_session)):
+    """Current automatic-backup configuration (admin only)."""
+    _require_admin(user)
+    _require_server_role(db)
+    try:
+        config = get_config(db, branch_id=user.branch_id)
+    except BackupScheduleError as exc:
+        raise HTTPException(400, str(exc))
+    return BackupScheduleOut.model_validate(config)
+
+
+@router.put('/schedule', response_model=BackupScheduleOut)
+def put_backup_schedule(payload: BackupScheduleUpdateIn,
+                        user: User = Depends(require_permission('BACKUP_MANAGE')),
+                        db: Session = Depends(db_session)):
+    """Update the schedule. Sensitive: admin re-authentication is required."""
+    require_admin_reauth(user=user, password=payload.admin_password, db=db,
+                         action='backup schedule change')
+    _require_server_role(db)
+    try:
+        config = update_config(db, payload, user, branch_id=user.branch_id)
+    except BackupScheduleError as exc:
+        db.rollback()
+        raise HTTPException(400, str(exc))
+    return BackupScheduleOut.model_validate(config)
+
+
+@router.post('/gdrive/test-connection', response_model=GDriveTestOut)
+def test_gdrive_connection(admin_password: str | None = None,
+                           user: User = Depends(require_permission('BACKUP_MANAGE')),
+                           db: Session = Depends(db_session)):
+    """Run `rclone lsd <remote>:` with a 15s timeout. Credentials stay in rclone."""
+    require_admin_reauth(user=user, password=admin_password, db=db,
+                         action='Google Drive connection test')
+    _require_server_role(db)
+    try:
+        config = get_config(db, branch_id=user.branch_id)
+    except BackupScheduleError as exc:
+        raise HTTPException(400, str(exc))
+    ok, error = gdrive_test_connection(config.gdrive_remote, settings.rclone_bin)
+    db.add(AuditLog(
+        branch_id=user.branch_id,
+        actor_user_id=user.id,
+        action_type='BACKUP_GDRIVE_TEST',
+        entity_type='BACKUP_SCHEDULE',
+        entity_id=config.id,
+        timestamp=datetime.now(timezone.utc),
+        after_json={'ok': ok, 'remote': config.gdrive_remote, 'error': (error or '')[:1000] or None},
+    ))
+    db.commit()
+    return GDriveTestOut(ok=ok, error=error, remote=config.gdrive_remote)
+
+
+@router.get('/gdrive/status', response_model=GDriveStatusOut)
+def gdrive_status(user: User = Depends(require_permission('BACKUP_MANAGE')),
+                  db: Session = Depends(db_session)):
+    """Upload queue + last upload result for the guided setup screen (admin)."""
+    _require_admin(user)
+    _require_server_role(db)
+    try:
+        config = get_config(db, branch_id=user.branch_id)
+    except BackupScheduleError as exc:
+        raise HTTPException(400, str(exc))
+    return GDriveStatusOut(
+        configured=bool(config.gdrive_enabled and (config.gdrive_remote or '').strip()),
+        rclone_installed=rclone_installed(settings.rclone_bin),
+        remote=config.gdrive_remote,
+        folder=config.gdrive_folder,
+        last_upload_at=config.last_upload_at,
+        last_upload_success_at=config.last_upload_success_at,
+        last_upload_error=config.last_upload_error,
+        queue=_queue_counts(db, config.branch_id),
+    )
+
+
+@router.get('/status/plus')
+def backup_status_plus(user: User = Depends(current_user), db: Session = Depends(db_session)):
+    """Existing /backup/status plus a backup_schedule block.
+
+    Cashiers see health/status only; configuration details and error text stay
+    admin-only because they can reveal local paths or remote names.
+    """
+    latest = db.scalar(
+        select(BackupPoint)
+        .where(BackupPoint.branch_id == user.branch_id, BackupPoint.state == 'VERIFIED')
+        .order_by(BackupPoint.verified_at.desc())
+        .limit(1)
+    )
+    out = {
+        'status': 'VERIFIED' if latest else 'NO_VERIFIED_BACKUP',
+        'last_backup_time': latest.verified_at if latest else None,
+        'last_drill': _drill_payload(_latest_drill_row(db, user.branch_id)),
+    }
+    try:
+        config = get_config(db, branch_id=user.branch_id)
+    except BackupScheduleError:
+        config = None
+
+    is_admin = user.role.code.upper() == 'ADMIN'
+    if config is None:
+        out['backup_schedule'] = {'configured': False}
+    elif is_admin:
+        out['backup_schedule'] = {
+            'configured': True,
+            'enabled': config.enabled,
+            'schedule_time': config.schedule_time,
+            'timezone': config.timezone,
+            'gdrive_enabled': config.gdrive_enabled,
+            'gdrive_remote': config.gdrive_remote,
+            'gdrive_folder': config.gdrive_folder,
+            'last_backup_at': config.last_backup_at,
+            'last_backup_success_at': config.last_backup_success_at,
+            'last_backup_error': config.last_backup_error,
+            'last_upload_at': config.last_upload_at,
+            'last_upload_success_at': config.last_upload_success_at,
+            'last_upload_error': config.last_upload_error,
+            'queue': _queue_counts(db, config.branch_id).model_dump(),
+        }
+    else:
+        counts = _queue_counts(db, config.branch_id)
+        out['backup_schedule'] = {
+            'configured': True,
+            'last_backup_at': config.last_backup_at,
+            'last_backup_success_at': config.last_backup_success_at,
+            'upload_pending': counts.pending + counts.in_progress,
+            'upload_problem': counts.abandoned > 0,
+            'healthy': config.enabled and config.last_backup_error is None,
+        }
+    if is_admin:
+        out['sync_state'] = latest.sync_state if latest else None
+        out['filename'] = latest.filename if latest else None
+    return out
+
+
+@router.post('/run-now', response_model=BackupRunNowOut)
+def backup_run_now(admin_password: str | None = None,
+                   user: User = Depends(require_permission('BACKUP_MANAGE')),
+                   db: Session = Depends(db_session)):
+    """Take a backup immediately (and upload it if Drive is enabled).
+
+    Bypasses the schedule but still respects the PostgreSQL advisory lock, so a
+    manual run can never race the scheduler.
+    """
+    require_admin_reauth(user=user, password=admin_password, db=db,
+                         action='manual backup run')
+    _require_server_role(db)
+    try:
+        result = run_backup_now(db, user=user, branch_id=user.branch_id)
+    except BackupAlreadyRunning as exc:
+        raise HTTPException(409, str(exc))
+    except BackupError as exc:
+        raise HTTPException(500, f'Backup failed: {exc}')
+    except Exception as exc:
+        raise HTTPException(500, f'Backup failed: {str(exc)[:500]}')
+    return BackupRunNowOut(**result)
+
+
+@router.post('/upload/retry/{queue_id}', response_model=BackupUploadRetryOut)
+def retry_upload(queue_id: str, admin_password: str | None = None,
+                 user: User = Depends(require_permission('BACKUP_MANAGE')),
+                 db: Session = Depends(db_session)):
+    """Put one FAILED/ABANDONED upload back to PENDING after a config fix."""
+    require_admin_reauth(user=user, password=admin_password, db=db,
+                         action='manual upload retry')
+    _require_server_role(db)
+    row = db.scalar(
+        select(BackupUploadQueue)
+        .where(BackupUploadQueue.id == queue_id,
+               BackupUploadQueue.branch_id == user.branch_id)
+        .with_for_update()
+    )
+    if row is None:
+        raise HTTPException(404, 'Upload queue row not found')
+    previous = row.status
+    if previous not in ('FAILED', 'ABANDONED'):
+        raise HTTPException(
+            409,
+            f'Upload queue row is {previous}; only FAILED or ABANDONED can be retried',
+        )
+    now = datetime.now(timezone.utc)
+    row.status = 'PENDING'
+    row.attempts = 0
+    row.next_attempt_at = now
+    row.last_error = None
+    row.updated_at = now
+    db.add(AuditLog(
+        branch_id=row.branch_id,
+        actor_user_id=user.id,
+        action_type='BACKUP_UPLOAD_RETRY_MANUAL',
+        entity_type='BACKUP_POINT',
+        entity_id=row.backup_point_id,
+        timestamp=now,
+        after_json={
+            'queue_id': str(row.id),
+            'previous_status': previous,
+            'attempts': 0,
+            'next_attempt_at': now.isoformat(),
+        },
+        source_transaction_id=row.backup_point_id,
+    ))
+    db.commit()
+    return BackupUploadRetryOut(ok=True, queue_id=row.id, status=row.status,
+                                next_attempt_at=row.next_attempt_at)
+
+
+@router.post('/upload/retry-all-abandoned', response_model=BackupUploadRetryBulkOut)
+def retry_all_abandoned(admin_password: str | None = None,
+                        user: User = Depends(require_permission('BACKUP_MANAGE')),
+                        db: Session = Depends(db_session)):
+    """Reset every ABANDONED upload for this branch to PENDING."""
+    require_admin_reauth(user=user, password=admin_password, db=db,
+                         action='bulk upload retry')
+    _require_server_role(db)
+    rows = db.scalars(
+        select(BackupUploadQueue)
+        .where(BackupUploadQueue.status == 'ABANDONED',
+               BackupUploadQueue.branch_id == user.branch_id)
+        .order_by(BackupUploadQueue.created_at)
+        .with_for_update()
+    ).all()
+    now = datetime.now(timezone.utc)
+    for row in rows:
+        row.status = 'PENDING'
+        row.attempts = 0
+        row.next_attempt_at = now
+        row.last_error = None
+        row.updated_at = now
+    db.add(AuditLog(
+        branch_id=user.branch_id,
+        actor_user_id=user.id,
+        action_type='BACKUP_UPLOAD_RETRY_BULK',
+        entity_type='BACKUP_UPLOAD_QUEUE',
+        entity_id=None,
+        timestamp=now,
+        after_json={
+            'count_reset': len(rows),
+            'queue_ids': [str(row.id) for row in rows],
+        },
+    ))
+    db.commit()
+    return BackupUploadRetryBulkOut(count_reset=len(rows),
+                                    queue_ids=[row.id for row in rows])

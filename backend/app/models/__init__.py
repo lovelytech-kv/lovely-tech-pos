@@ -9,4 +9,5 @@ from app.models.ledger import LedgerEntry
 from app.models.auth import *
 
 from app.models.backup import BackupPoint, RestoreEvent
+from app.models.backup_schedule import BackupScheduleConfig, BackupUploadQueue
 from app.models.invoice_template import InvoiceTemplate

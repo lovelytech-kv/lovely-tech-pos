@@ -15,6 +15,7 @@ from app.api.routes.discovery import router as discovery_router
 from app.core.config import log_resolved_settings, validate_production_settings
 from app.core.logging import RequestContextMiddleware, configure_logging
 from app.backup.auto import run_pending_sync_once
+from app.backup.scheduled import ScheduledBackupRunner
 from app.core.mdns import start_mdns_advertisement, stop_mdns_advertisement
 from app.core.schema_version import verify_alembic_version
 from app.core.time_sync import start_time_sync, stop_time_sync
@@ -55,9 +56,13 @@ async def _pending_backup_sync_loop() -> None:
         await asyncio.to_thread(run_pending_sync_once)
 
 
-def _should_advertise_mdns() -> bool:
-    """Only SERVER machines broadcast mDNS.
-    CLIENT machines must not create phantom server entries on the LAN."""
+def _machine_role() -> str:
+    """This machine's role from the single-row identity table.
+
+    A fresh install has no identity row yet: default to SERVER, matching the
+    mDNS behaviour and setup defaults. If the DB cannot be read we also default
+    to SERVER (the scheduler is still protected by the advisory lock).
+    """
     try:
         from app.db.session import get_session_factory
         from app.models.machine_identity import MachineIdentity
@@ -65,12 +70,18 @@ def _should_advertise_mdns() -> bool:
         try:
             machine = db.scalar(select(MachineIdentity).limit(1))
             if machine is None:
-                return True  # no identity row yet (fresh install): default SERVER
-            return machine.machine_role == 'SERVER'
+                return 'SERVER'
+            return (machine.machine_role or 'SERVER').upper()
         finally:
             db.close()
     except Exception:
-        return True  # DB unavailable: default to advertise (defensive)
+        return 'SERVER'
+
+
+def _should_advertise_mdns() -> bool:
+    """Only SERVER machines broadcast mDNS.
+    CLIENT machines must not create phantom server entries on the LAN."""
+    return _machine_role() == 'SERVER'
 
 
 @asynccontextmanager
@@ -92,10 +103,35 @@ async def lifespan(app: FastAPI):
     # Measure clock drift in the background. Never blocks startup: the shop LAN
     # may be offline, and the POS must still open.
     ntp_task = start_time_sync()
+    # Chunk 18a — nightly verified backup + durable Google Drive upload queue.
+    # Only the SERVER owns the authoritative DB, so only the SERVER may schedule
+    # backups and drain the upload queue. A CLIENT laptop that happens to run a
+    # local API for mDNS/discovery must never start a second scheduler.
+    backup_runner = None
+    backup_task = None
+    if _machine_role() == 'SERVER':
+        # The runner never blocks startup; a missing branch/config is a no-op.
+        backup_runner = ScheduledBackupRunner()
+        backup_task = asyncio.create_task(backup_runner.run())
+        app.state.backup_runner = backup_runner
+        app.state.backup_runner_task = backup_task
+    else:
+        app.state.backup_runner = None
+        app.state.backup_runner_task = None
+        log.info('{"event":"ScheduledBackupRunner skipped","reason":"CLIENT role"}')
     try:
         yield
     finally:
         stop_time_sync(ntp_task)
+        if backup_task is not None and not backup_task.done():
+            await backup_runner.stop()
+            backup_task.cancel()
+            try:
+                await asyncio.wait_for(backup_task, timeout=5)
+            except (asyncio.CancelledError, asyncio.TimeoutError):
+                pass
+            except Exception:
+                pass
         if schema_task is not None and not schema_task.done():
             schema_task.cancel()
         if sync_task is not None:
