@@ -1,0 +1,77 @@
+"""Schemas for the automatic backup schedule + Google Drive status (Chunk 18a).
+
+The field names are the frontend contract for 18b. Optional update fields let
+the UI send only what changed; the server validates the merged result.
+"""
+from __future__ import annotations
+
+from datetime import datetime
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class BackupScheduleUpdateIn(BaseModel):
+    enabled: bool | None = None
+    schedule_time: str | None = Field(default=None, description="HH:MM, shop-local 24h time")
+    timezone: str | None = None
+    gdrive_enabled: bool | None = None
+    gdrive_remote: str | None = None
+    gdrive_folder: str | None = None
+    admin_password: str | None = Field(default=None, description="Admin re-auth, never stored")
+
+
+class BackupScheduleOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    branch_id: UUID
+    enabled: bool
+    schedule_time: str
+    timezone: str
+    gdrive_enabled: bool
+    gdrive_remote: str
+    gdrive_folder: str
+    last_backup_at: datetime | None = None
+    last_backup_success_at: datetime | None = None
+    last_backup_error: str | None = None
+    last_upload_at: datetime | None = None
+    last_upload_success_at: datetime | None = None
+    last_upload_error: str | None = None
+    last_attempt_at: datetime | None = None
+    updated_at: datetime | None = None
+    updated_by: UUID | None = None
+
+
+class GDriveTestOut(BaseModel):
+    ok: bool
+    error: str | None = None
+    remote: str
+
+
+class UploadQueueCounts(BaseModel):
+    pending: int = 0
+    in_progress: int = 0
+    success: int = 0
+    failed: int = 0
+    abandoned: int = 0
+
+
+class GDriveStatusOut(BaseModel):
+    configured: bool
+    rclone_installed: bool
+    remote: str | None = None
+    folder: str | None = None
+    last_upload_at: datetime | None = None
+    last_upload_success_at: datetime | None = None
+    last_upload_error: str | None = None
+    queue: UploadQueueCounts
+
+
+class BackupRunNowOut(BaseModel):
+    backup_id: UUID
+    filename: str
+    sha256: str | None = None
+    state: str
+    remote_path: str | None = None
+    upload_ok: bool | None = None
