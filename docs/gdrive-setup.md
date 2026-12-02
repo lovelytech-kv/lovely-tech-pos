@@ -18,6 +18,10 @@ Open a **new** terminal after installation so the PATH update is visible:
 rclone version
 ```
 
+If the POS runs as a Windows service, that service may not inherit the user
+PATH. Set `RCLONE_BIN` in `backend/.env` to the full path of `rclone.exe`
+(for example `C:\Program Files\rclone\rclone.exe`), then restart the service.
+
 ## 2. Create the Google Drive remote
 
 ```powershell
