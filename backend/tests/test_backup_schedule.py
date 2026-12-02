@@ -174,12 +174,70 @@ def test_should_run_now_false_when_disabled():
     assert svc.should_run_now(config, datetime(2026, 12, 2, 23, 30, tzinfo=LOCAL)) is False
 
 
-def test_should_catch_up_with_no_success_or_older_than_24h():
+def _slot_config(**overrides):
+    values = dict(branch_id=uuid.uuid4(), enabled=True,
+                  schedule_time="23:00", timezone="Asia/Colombo")
+    values.update(overrides)
+    return BackupScheduleConfig(**values)
+
+
+def test_most_recent_scheduled_slot_before_and_after_tonight():
+    config = _slot_config()
+    assert svc.most_recent_scheduled_slot(
+        config, datetime(2026, 12, 2, 10, 0, tzinfo=LOCAL)
+    ) == datetime(2026, 12, 1, 23, 0, tzinfo=LOCAL)
+    assert svc.most_recent_scheduled_slot(
+        config, datetime(2026, 12, 2, 23, 1, tzinfo=LOCAL)
+    ) == datetime(2026, 12, 2, 23, 0, tzinfo=LOCAL)
+    config.enabled = False
+    assert svc.most_recent_scheduled_slot(
+        config, datetime(2026, 12, 2, 10, 0, tzinfo=LOCAL)
+    ) is None
+
+
+def test_slot_catch_up_case1_yesterday_slot_already_covered():
+    # Ran yesterday 23:00; now today 10:00 -> nothing missed.
+    config = _slot_config(
+        last_scheduled_slot_at=datetime(2026, 12, 2, 23, 0, tzinfo=LOCAL),
+        last_attempt_at=datetime(2026, 12, 2, 23, 0, tzinfo=LOCAL),
+    )
+    assert svc.should_catch_up(config, datetime(2026, 12, 3, 10, 0, tzinfo=LOCAL)) is False
+
+
+def test_slot_catch_up_case2_missed_one_evening_after_several_days():
+    # Last covered Monday 23:00; now Wednesday 10:00 -> Tuesday 23:00 is missed.
+    config = _slot_config(
+        last_scheduled_slot_at=datetime(2026, 11, 30, 23, 0, tzinfo=LOCAL),
+        last_attempt_at=datetime(2026, 11, 30, 23, 0, tzinfo=LOCAL),
+    )
+    assert svc.should_catch_up(config, datetime(2026, 12, 2, 10, 0, tzinfo=LOCAL)) is True
+
+
+def test_slot_catch_up_case3_never_run():
+    config = _slot_config()
+    assert svc.should_catch_up(config, datetime(2026, 12, 1, 10, 0, tzinfo=LOCAL)) is True
+
+
+def test_slot_catch_up_case4_tonights_run_already_succeeded():
+    config = _slot_config(
+        last_scheduled_slot_at=datetime(2026, 12, 2, 23, 0, tzinfo=LOCAL),
+        last_attempt_at=datetime(2026, 12, 2, 23, 5, tzinfo=LOCAL),
+        last_backup_success_at=datetime(2026, 12, 2, 23, 5, tzinfo=LOCAL),
+    )
+    now = datetime(2026, 12, 2, 23, 30, tzinfo=LOCAL)
+    assert svc.should_catch_up(config, now) is False
+    assert svc.should_run_now(config, now) is False
+
+
+def test_slot_catch_up_case5_disabled_never_catches_up():
+    config = _slot_config(enabled=False)
+    assert svc.should_catch_up(config, datetime(2026, 12, 3, 10, 0, tzinfo=LOCAL)) is False
+
+
+def test_catch_up_48h_fallback_when_schedule_time_is_corrupt():
     now = datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc)
-    config = BackupScheduleConfig(branch_id=uuid.uuid4(), enabled=True,
-                                  schedule_time="23:00", timezone="Asia/Colombo")
-    assert svc.should_catch_up(config, now) is True
-    config.last_backup_success_at = now - timedelta(hours=25)
+    config = _slot_config(schedule_time="not-a-time")
+    config.last_backup_success_at = now - timedelta(hours=49)
     assert svc.should_catch_up(config, now) is True
     config.last_backup_success_at = now - timedelta(hours=2)
     assert svc.should_catch_up(config, now) is False
@@ -274,6 +332,44 @@ def test_stale_in_progress_upload_is_recovered_after_crash(rollback_db):
     assert row.next_attempt_at is not None
 
 
+def test_orphan_verified_backup_is_requeued_by_reconciliation(rollback_db):
+    db, branch, tmp = rollback_db["db"], rollback_db["branch"], rollback_db["tmp"]
+    config = _config(db, branch.id, gdrive_enabled=True)
+    point = _point(db, branch.id, tmp)
+    point.created_at = datetime.now(timezone.utc) - timedelta(hours=2)
+    db.commit()
+    runner = scheduled.ScheduledBackupRunner(session_factory=rollback_db["factory"], cfg=settings)
+
+    assert runner._reconcile_orphan_uploads(db, config) == 1
+    row = db.scalar(select(BackupUploadQueue).where(
+        BackupUploadQueue.backup_point_id == point.id))
+    assert row is not None and row.status == "PENDING" and row.attempts == 0
+    audit = db.scalar(select(AuditLog).where(
+        AuditLog.action_type == "BACKUP_ORPHAN_REQUEUED",
+        AuditLog.entity_id == point.id))
+    assert audit is not None
+    # A second tick sees the new queue row and does nothing.
+    assert runner._reconcile_orphan_uploads(db, config) == 0
+
+
+def test_reconciliation_ignores_recent_and_abandoned_backups(rollback_db):
+    db, branch, tmp = rollback_db["db"], rollback_db["branch"], rollback_db["tmp"]
+    config = _config(db, branch.id, gdrive_enabled=True)
+    recent = _point(db, branch.id, tmp)  # created just now: may still be finishing
+    abandoned_point = _point(db, branch.id, tmp)
+    abandoned_point.created_at = datetime.now(timezone.utc) - timedelta(hours=3)
+    row = _queue(db, abandoned_point, branch.id, attempts=10)
+    row.status = "ABANDONED"
+    db.commit()
+    runner = scheduled.ScheduledBackupRunner(session_factory=rollback_db["factory"], cfg=settings)
+
+    assert runner._reconcile_orphan_uploads(db, config) == 0
+    db.refresh(row)
+    assert row.status == "ABANDONED", "reconciliation must not silently revive a failed upload"
+    assert db.scalar(select(BackupUploadQueue).where(
+        BackupUploadQueue.backup_point_id == recent.id)) is None
+
+
 def test_unverified_backup_point_is_never_uploaded(rollback_db):
     db, branch, tmp = rollback_db["db"], rollback_db["branch"], rollback_db["tmp"]
     config = _config(db, branch.id, gdrive_enabled=True)
@@ -312,6 +408,7 @@ def test_backup_job_records_success_and_queues_drive_upload(rollback_db, monkeyp
     point = runner._run_backup_job(db, config, catch_up=True)
     db.refresh(config)
     assert config.last_backup_success_at is not None
+    assert config.last_scheduled_slot_at is not None
     assert config.last_backup_error is None
     queue_row = db.scalar(select(BackupUploadQueue).where(
         BackupUploadQueue.backup_point_id == point.id))
@@ -381,6 +478,114 @@ def test_advisory_lock_released_when_job_raises():
         engine.dispose()
 
 
+class _FakeResult:
+    def __init__(self, value=True):
+        self._value = value
+
+    def scalar(self):
+        return self._value
+
+
+class _FakeConnection:
+    def __init__(self, fail_unlock=False):
+        self.executed: list[str] = []
+        self.fail_unlock = fail_unlock
+        self.committed = 0
+        self.rolled_back = 0
+        self.closed = False
+        self.invalidated = False
+
+    def execute(self, statement, params=None):
+        sql = str(statement)
+        self.executed.append(sql)
+        if self.fail_unlock and "pg_advisory_unlock" in sql:
+            raise RuntimeError("connection died during unlock")
+        return _FakeResult(True)
+
+    def commit(self):
+        self.committed += 1
+
+    def rollback(self):
+        self.rolled_back += 1
+
+    def close(self):
+        self.closed = True
+
+    def invalidate(self):
+        self.invalidated = True
+
+
+class _FakeEngine:
+    def __init__(self, connection):
+        self._connection = connection
+        self.connect_calls = 0
+
+    def connect(self):
+        self.connect_calls += 1
+        return self._connection
+
+
+def test_advisory_lock_and_unlock_use_the_same_connection():
+    """T3: one connection takes the lock, holds it across the job, and unlocks it."""
+    connection = _FakeConnection()
+    engine = _FakeEngine(connection)
+    with scheduled.advisory_lock(engine) as acquired:
+        assert acquired is True
+        # Simulate job work performed while the lock is held.
+        connection.execute("SELECT 1")
+    assert engine.connect_calls == 1, "lock must not be taken on one connection and released on another"
+    assert "pg_try_advisory_lock" in connection.executed[0]
+    assert "pg_advisory_unlock" in connection.executed[-1]
+    assert connection.committed >= 1
+    assert connection.closed is True
+
+
+def test_advisory_lock_released_on_same_connection_after_exception():
+    connection = _FakeConnection()
+    engine = _FakeEngine(connection)
+    with pytest.raises(RuntimeError):
+        with scheduled.advisory_lock(engine) as acquired:
+            assert acquired is True
+            raise RuntimeError("job blew up")
+    assert engine.connect_calls == 1
+    assert any("pg_advisory_unlock" in sql for sql in connection.executed)
+    assert connection.closed is True
+
+
+def test_failed_unlock_invalidates_connection_so_the_lock_cannot_leak():
+    connection = _FakeConnection(fail_unlock=True)
+    engine = _FakeEngine(connection)
+    with scheduled.advisory_lock(engine) as acquired:
+        assert acquired is True
+    assert connection.invalidated is True
+    assert connection.closed is True
+
+
+def test_lock_is_held_for_the_entire_job_body():
+    """A second connection cannot start a backup while the first holds the lock."""
+    engine = create_engine(settings.database_url)
+    other = create_engine(settings.database_url)
+    try:
+        with scheduled.advisory_lock(engine) as acquired:
+            assert acquired is True
+            with other.connect() as second:
+                assert second.execute(
+                    text("SELECT pg_try_advisory_lock(:lock_id)"),
+                    {"lock_id": scheduled.ADVISORY_LOCK_ID},
+                ).scalar() is False
+        with other.connect() as second:
+            assert second.execute(
+                text("SELECT pg_try_advisory_lock(:lock_id)"),
+                {"lock_id": scheduled.ADVISORY_LOCK_ID},
+            ).scalar() is True
+            second.execute(text("SELECT pg_advisory_unlock(:lock_id)"),
+                           {"lock_id": scheduled.ADVISORY_LOCK_ID})
+            second.commit()
+    finally:
+        engine.dispose()
+        other.dispose()
+
+
 # --------------------------------------------------------------------------- rclone wrapper
 def test_test_connection_reports_unconfigured_remote(monkeypatch):
     monkeypatch.setattr(gdrive, "rclone_installed", lambda _bin: True)
@@ -392,20 +597,47 @@ def test_test_connection_reports_unconfigured_remote(monkeypatch):
     assert "not configured" in error
 
 
-def test_upload_checksum_mismatch_deletes_remote_and_keeps_local(monkeypatch, tmp_path):
+def test_upload_always_downloads_back_and_verifies(monkeypatch, tmp_path):
+    """T4: success requires a real download whose SHA-256 matches the local file."""
     local = tmp_path / "backup.ltbak"
     local.write_bytes(b"local-backup-bytes")
     expected = hashlib.sha256(local.read_bytes()).hexdigest()
     calls: list[list[str]] = []
+    downloaded: list[Path] = []
 
     def fake_run(cmd, timeout=60):
         calls.append(cmd)
-        if cmd[1] in ("mkdir", "copy"):
-            return subprocess.CompletedProcess(cmd, 0, "", "")
-        if cmd[1] == "sha256sum":
-            return subprocess.CompletedProcess(cmd, 0, "0" * 64 + "  remote.ltbak", "")
-        if cmd[1] == "deletefile":
-            return subprocess.CompletedProcess(cmd, 0, "", "")
+        if cmd[1] == "copyto":
+            downloaded.append(Path(cmd[3]))
+            Path(cmd[3]).write_bytes(local.read_bytes())
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(gdrive, "_run", fake_run)
+    monkeypatch.setattr(gdrive, "rclone_installed", lambda _bin: True)
+    ok, remote_path, error = gdrive.upload_file(local, "gdrive", "Lovely Tech", expected,
+                                                created_at=datetime(2026, 12, 2, 20, 0,
+                                                                    tzinfo=timezone.utc))
+    assert ok is True and error is None
+    assert remote_path == "gdrive:Lovely Tech/2026/12/backup.ltbak"
+    # Never trust remote metadata: no sha256sum/hashsum call, always a copyto read-back.
+    assert [cmd[1] for cmd in calls] == ["mkdir", "copy", "copyto"]
+    assert not any(cmd[1] in ("sha256sum", "hashsum") for cmd in calls)
+    assert downloaded and not downloaded[0].exists(), "verification temp file must be removed"
+    assert local.exists()
+
+
+def test_upload_download_mismatch_deletes_remote_and_cleans_temp(monkeypatch, tmp_path):
+    local = tmp_path / "backup.ltbak"
+    local.write_bytes(b"local-backup-bytes")
+    expected = hashlib.sha256(local.read_bytes()).hexdigest()
+    calls: list[list[str]] = []
+    downloaded: list[Path] = []
+
+    def fake_run(cmd, timeout=60):
+        calls.append(cmd)
+        if cmd[1] == "copyto":
+            downloaded.append(Path(cmd[3]))
+            Path(cmd[3]).write_bytes(b"different-bytes")  # remote corruption
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
     monkeypatch.setattr(gdrive, "_run", fake_run)
@@ -413,27 +645,34 @@ def test_upload_checksum_mismatch_deletes_remote_and_keeps_local(monkeypatch, tm
     ok, remote_path, error = gdrive.upload_file(local, "gdrive", "Lovely Tech", expected)
     assert ok is False
     assert remote_path == ""
-    assert "checksum mismatch" in error
+    assert "checksum mismatch after download" in error
     assert any(cmd[1] == "deletefile" for cmd in calls)
+    assert downloaded and not downloaded[0].exists(), "temp file must be removed on failure"
     assert local.exists(), "upload code must never delete the local backup"
 
 
-def test_upload_success_requires_matching_remote_sha(monkeypatch, tmp_path):
+def test_upload_download_timeout_deletes_remote_and_cleans_temp(monkeypatch, tmp_path):
     local = tmp_path / "backup.ltbak"
     local.write_bytes(b"local-backup-bytes")
     expected = hashlib.sha256(local.read_bytes()).hexdigest()
+    calls: list[list[str]] = []
+    downloaded: list[Path] = []
 
     def fake_run(cmd, timeout=60):
-        if cmd[1] == "sha256sum":
-            return subprocess.CompletedProcess(cmd, 0, expected + "  remote.ltbak", "")
+        calls.append(cmd)
+        if cmd[1] == "copyto":
+            downloaded.append(Path(cmd[3]))
+            raise subprocess.TimeoutExpired(cmd, timeout)
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
     monkeypatch.setattr(gdrive, "_run", fake_run)
     monkeypatch.setattr(gdrive, "rclone_installed", lambda _bin: True)
-    ok, remote_path, error = gdrive.upload_file(local, "gdrive", "Lovely Tech", expected,
-                                                created_at=datetime(2026, 12, 2, 20, 0, tzinfo=timezone.utc))
-    assert ok is True and error is None
-    assert remote_path == "gdrive:Lovely Tech/2026/12/backup.ltbak"
+    ok, remote_path, error = gdrive.upload_file(local, "gdrive", "Lovely Tech", expected)
+    assert ok is False and remote_path == ""
+    assert "timed out" in error
+    # The upload may have partially landed, so it must be removed before retrying.
+    assert any(cmd[1] == "deletefile" for cmd in calls)
+    assert downloaded and not downloaded[0].exists(), "temp file must be removed on timeout"
     assert local.exists()
 
 
@@ -512,6 +751,141 @@ def test_api_schedule_is_admin_only_and_requires_reauth(monkeypatch):
         # users are therefore left in place (as other suites already do) and
         # only the non-audited config/session rows are removed.
         db.execute(delete(UserSession).where(UserSession.user_id.in_([admin.id, cashier.id])))
+        db.execute(delete(BackupScheduleConfig).where(BackupScheduleConfig.branch_id == branch.id))
+        db.commit()
+        db.close()
+        engine.dispose()
+
+
+def test_upload_retry_endpoints(monkeypatch, tmp_path):
+    """T2: an admin can re-queue FAILED/ABANDONED uploads; bad states are refused."""
+    from app.api.deps import issue_session
+
+    engine = create_engine(settings.database_url)
+    factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    db = factory()
+    suffix = uuid.uuid4().hex[:8]
+    branch = Branch(code=f"RT{suffix}", name=f"Retry {suffix}", is_active=True)
+    db.add(branch)
+    db.commit()
+    admin = _create_user(db, branch.id, "ADMIN", "AdminPass123!")
+    cashier = _create_user(db, branch.id, "CASHIER", "CashierPass123!")
+    admin_headers = {"Authorization": f"Bearer {issue_session(db, admin)[0]}"}
+    cashier_headers = {"Authorization": f"Bearer {issue_session(db, cashier)[0]}"}
+    db.commit()
+    monkeypatch.setattr(settings, "critical_reauth_required", True)
+
+    abandoned = _point(db, branch.id, tmp_path)
+    abandoned_row = _queue(db, abandoned, branch.id, attempts=10)
+    abandoned_row.status = "ABANDONED"
+    abandoned_row.last_error = "remote not configured"
+    success = _point(db, branch.id, tmp_path)
+    success_row = _queue(db, success, branch.id)
+    success_row.status = "SUCCESS"
+    bulk_one = _point(db, branch.id, tmp_path)
+    bulk_row_one = _queue(db, bulk_one, branch.id, attempts=10)
+    bulk_row_one.status = "ABANDONED"
+    bulk_two = _point(db, branch.id, tmp_path)
+    bulk_row_two = _queue(db, bulk_two, branch.id, attempts=10)
+    bulk_row_two.status = "ABANDONED"
+    db.commit()
+
+    client = TestClient(app)
+    url = f"/api/v1/backup/upload/retry/{abandoned_row.id}"
+    good = {"admin_password": "AdminPass123!"}
+    try:
+        assert client.post(url).status_code == 401
+        assert client.post(url, headers=cashier_headers,
+                           params={"admin_password": "CashierPass123!"}).status_code == 403
+        assert client.post(url, headers=admin_headers).status_code == 401
+        # SUCCESS cannot be retried.
+        assert client.post(f"/api/v1/backup/upload/retry/{success_row.id}",
+                           headers=admin_headers, params=good).status_code == 409
+        # ABANDONED -> PENDING with a cleared attempt counter.
+        ok = client.post(url, headers=admin_headers, params=good)
+        assert ok.status_code == 200
+        body = ok.json()
+        assert body["ok"] is True and body["status"] == "PENDING"
+        assert body["next_attempt_at"]
+        db.expire_all()
+        row = db.get(BackupUploadQueue, abandoned_row.id)
+        assert row.status == "PENDING" and row.attempts == 0 and row.last_error is None
+        audit = db.scalar(select(AuditLog).where(
+            AuditLog.action_type == "BACKUP_UPLOAD_RETRY_MANUAL",
+            AuditLog.entity_id == abandoned.id))
+        assert audit is not None and audit.after_json["previous_status"] == "ABANDONED"
+        # Retrying a now-PENDING row is a conflict.
+        assert client.post(url, headers=admin_headers, params=good).status_code == 409
+        # Bulk retry resets both remaining ABANDONED rows.
+        bulk = client.post("/api/v1/backup/upload/retry-all-abandoned",
+                           headers=admin_headers, params=good)
+        assert bulk.status_code == 200
+        assert bulk.json()["count_reset"] == 2
+        db.expire_all()
+        assert db.get(BackupUploadQueue, bulk_row_one.id).status == "PENDING"
+        assert db.get(BackupUploadQueue, bulk_row_two.id).status == "PENDING"
+        bulk_audit = db.scalar(select(AuditLog).where(
+            AuditLog.action_type == "BACKUP_UPLOAD_RETRY_BULK"))
+        assert bulk_audit is not None and bulk_audit.after_json["count_reset"] == 2
+    finally:
+        db.rollback()
+        db.execute(delete(BackupUploadQueue).where(BackupUploadQueue.branch_id == branch.id))
+        db.execute(delete(BackupPoint).where(BackupPoint.branch_id == branch.id))
+        db.execute(delete(BackupScheduleConfig).where(BackupScheduleConfig.branch_id == branch.id))
+        db.execute(delete(UserSession).where(UserSession.user_id.in_([admin.id, cashier.id])))
+        db.commit()
+        db.close()
+        engine.dispose()
+
+
+def test_client_role_skips_runner_and_rejects_schedule_endpoints(monkeypatch):
+    """T1: a CLIENT machine must never start the scheduler or manage its schedule."""
+    from app.api.deps import issue_session
+    from app.models.machine_identity import MachineIdentity
+
+    engine = create_engine(settings.database_url)
+    factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    db = factory()
+    suffix = uuid.uuid4().hex[:8]
+    branch = Branch(code=f"CL{suffix}", name=f"Client {suffix}", is_active=True)
+    db.add(branch)
+    db.commit()
+    admin = _create_user(db, branch.id, "ADMIN", "AdminPass123!")
+    headers = {"Authorization": f"Bearer {issue_session(db, admin)[0]}"}
+    db.commit()
+
+    machine = db.scalar(select(MachineIdentity).limit(1))
+    created_machine = False
+    if machine is None:
+        machine = MachineIdentity(machine_role="CLIENT", registered_at=datetime.now(timezone.utc))
+        db.add(machine)
+        created_machine = True
+        original_role = None
+    else:
+        original_role = machine.machine_role
+        machine.machine_role = "CLIENT"
+    db.commit()
+
+    import app.main as main_module
+    try:
+        with patch.object(main_module, "start_mdns_advertisement", lambda: None), \
+             patch.object(main_module, "stop_mdns_advertisement", lambda: None), \
+             patch.object(main_module, "start_time_sync", lambda: None), \
+             patch.object(main_module, "stop_time_sync", lambda _task: None), \
+             patch.object(main_module, "verify_alembic_version", lambda: None):
+            with TestClient(main_module.app) as client:
+                assert client.get("/api/v1/health").status_code == 200
+                assert main_module.app.state.backup_runner_task is None
+                assert main_module.app.state.backup_runner is None
+                resp = client.get("/api/v1/backup/schedule", headers=headers)
+                assert resp.status_code == 503
+                assert "SERVER only" in resp.json()["detail"]
+    finally:
+        if created_machine:
+            db.delete(machine)
+        else:
+            machine.machine_role = original_role
+        db.execute(delete(UserSession).where(UserSession.user_id == admin.id))
         db.execute(delete(BackupScheduleConfig).where(BackupScheduleConfig.branch_id == branch.id))
         db.commit()
         db.close()
