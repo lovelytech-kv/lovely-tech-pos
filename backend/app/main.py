@@ -1,5 +1,9 @@
 import asyncio
+import logging
+import os
+import subprocess
 from contextlib import asynccontextmanager
+from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from psycopg import errors as psycopg_errors
@@ -21,6 +25,27 @@ validate_production_settings()
 configure_logging()
 # Show which env file and database the server resolved before it serves traffic.
 log_resolved_settings()
+
+log = logging.getLogger("app.startup")
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _get_git_sha() -> str | None:
+    """Short commit hash of the running checkout, or None when unavailable."""
+    try:
+        return subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=REPO_ROOT,
+            stderr=subprocess.DEVNULL,
+            timeout=2,
+        ).decode().strip() or None
+    except Exception:
+        return None
+
+
+# Exposed on /health so an operator can confirm a restart actually loaded the
+# new code (e.g. after a merge/deploy).
+BUILD_SHA = os.getenv("LTPOS_BUILD_SHA") or _get_git_sha() or "unknown"
 
 
 async def _pending_backup_sync_loop() -> None:
@@ -52,6 +77,7 @@ def _should_advertise_mdns() -> bool:
 async def lifespan(app: FastAPI):
     # M7 — re-check production settings when the app starts serving traffic.
     validate_production_settings()
+    log.info("build=%s", BUILD_SHA)
     # Only SERVER machines advertise. CLIENT must not broadcast phantom
     # server entries that confuse discovery on the LAN.
     mdns_task = (
@@ -125,12 +151,16 @@ def health():
     """
     db_ok, _db_error = ping_database()
     if not db_ok:
-        return JSONResponse(status_code=503, content={"status": "degraded", "db": "down"})
+        return JSONResponse(
+            status_code=503,
+            content={"status": "degraded", "db": "down", "build": BUILD_SHA},
+        )
 
     result: dict = {
         "status": "ok",
         "service": settings.app_name,
         "version": app.version,
+        "build": BUILD_SHA,
         "db": "ok",
     }
     try:
