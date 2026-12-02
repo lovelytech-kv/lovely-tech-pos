@@ -1323,17 +1323,21 @@ function BackupTab({onError}:{onError:(x:string)=>void}){
   async function verify(id:string){try{await api(`/backup/verify/${id}`,{method:'POST'});await load()}catch(e){onError((e as Error).message)}}
   async function sync(id:string){try{await api(`/backup/sync/${id}`,{method:'POST'});await load()}catch(e){onError((e as Error).message)}}
 
+  const drillPending = loading && !lastDrill && !drillError;
   const drillAgeMs = lastDrill?.timestamp ? Date.now() - new Date(lastDrill.timestamp).getTime() : Infinity;
-  const drillOverdue = !drillError && (!Number.isFinite(drillAgeMs) || drillAgeMs > 30 * 24 * 60 * 60 * 1000);
+  const drillOverdue = !drillError && !drillPending && (!Number.isFinite(drillAgeMs) || drillAgeMs > 30 * 24 * 60 * 60 * 1000);
   const drillLabel = lastDrill && lastDrill.status !== 'NEVER' && lastDrill.timestamp
     ? `${new Date(lastDrill.timestamp).toLocaleString()} — ${lastDrill.status}${lastDrill.duration_seconds != null ? ` (${Number(lastDrill.duration_seconds).toFixed(1)}s)` : ''}`
     : 'Never run';
+  const drillTone = drillError || drillOverdue || lastDrill?.status === 'FAIL' ? 'warn' : drillPending ? '' : 'ok';
 
   return <section className="glass panel">
     <h2>Backup / Restore</h2>
     <p className="muted">Only VERIFIED backups are valid restore points. Google Drive sync is optional and shown separately.</p>
-    <div className={`backup-drill-status ${drillError || drillOverdue || lastDrill?.status === 'FAIL' ? 'warn' : 'ok'}`}>
-      {drillError
+    <div className={`backup-drill-status ${drillTone}`}>
+      {drillPending
+        ? <span><b>Last restore drill:</b> checking…</span>
+        : drillError
         ? <span className="backup-drill-warning">Restore drill status: could not load — check backend</span>
         : <>
             <span><b>Last restore drill:</b> {drillLabel}</span>
