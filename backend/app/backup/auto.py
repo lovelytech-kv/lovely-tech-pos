@@ -26,7 +26,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.backup.service import BackupError, create_postgres_dump, decrypt_backup_file, sync_backup_to_google_drive
@@ -117,6 +117,21 @@ def create_verified_backup(
             })
         except Exception:
             pass  # fall back to minimal metadata if shop tables unavailable
+
+        # Append-only tables grow while a backup runs (BACKUP_VERIFIED is written
+        # after pg_dump). Capture their counts *before* the dump so the restore
+        # drill compares the restored copy with the backup's own snapshot, not
+        # with the live source which is already ahead. Best-effort: if this fails
+        # the drill falls back to the live source with the same tolerance.
+        try:
+            from app.backup.tables import APPEND_ONLY_COUNT_TABLES
+
+            metadata_for_backup["counts_at_dump_start"] = {
+                table: int(db.execute(text(f"SELECT count(*) FROM {table}")).scalar() or 0)
+                for table in sorted(APPEND_ONLY_COUNT_TABLES)
+            }
+        except Exception:
+            pass
 
         blob = dump_fn(pg_dump=cfg.pg_dump_bin, database_url=cfg.database_url, destination=dest,
                        secret=cfg.secret_key, metadata=metadata_for_backup)

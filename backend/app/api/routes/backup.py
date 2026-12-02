@@ -11,9 +11,38 @@ from app.security.reauth import require_admin_reauth
 from app.models.backup import BackupPoint, RestoreEvent
 from app.models.master import User
 from app.models.security import AuditLog
-from app.schemas.api import BackupCreateIn, BackupOut
+from app.schemas.api import BackupCreateIn, BackupOut, DrillStatusOut
 
 router=APIRouter(prefix='/backup',tags=['backup'])
+
+DRILL_ACTION_TYPES = ('RESTORE_DRILL_PASS', 'RESTORE_DRILL_FAIL')
+
+
+def _latest_drill_row(db: Session, branch_id):
+    """Newest drill audit row for this branch (drill rows may be branch-less)."""
+    return db.scalar(
+        select(AuditLog)
+        .where(
+            AuditLog.action_type.in_(DRILL_ACTION_TYPES),
+            (AuditLog.branch_id == branch_id) | (AuditLog.branch_id.is_(None)),
+        )
+        .order_by(AuditLog.timestamp.desc())
+        .limit(1)
+    )
+
+
+def _drill_payload(row: AuditLog | None) -> dict:
+    if row is None:
+        return {'status': 'NEVER', 'timestamp': None, 'duration_seconds': None,
+                'backup_filename': None, 'failure_reason': None}
+    data = row.after_json or {}
+    return {
+        'status': 'PASS' if row.action_type == 'RESTORE_DRILL_PASS' else 'FAIL',
+        'timestamp': row.timestamp,
+        'duration_seconds': data.get('duration_seconds'),
+        'backup_filename': data.get('backup_filename'),
+        'failure_reason': data.get('failure_reason'),
+    }
 
 @router.post('/create',response_model=BackupOut)
 def create(payload:BackupCreateIn,user:User=Depends(require_permission('BACKUP_MANAGE')),db:Session=Depends(db_session)):
@@ -22,7 +51,7 @@ def create(payload:BackupCreateIn,user:User=Depends(require_permission('BACKUP_M
     except BackupError as exc:
         if str(exc)=='Invalid backup filename': raise HTTPException(400,'Invalid backup filename')
         raise HTTPException(500,f'PostgreSQL backup failed: {exc}')
-    return BackupOut(backup_id=point.id,state=point.state,filename=point.filename,sha256=point.sha256,verified_at=point.verified_at,sync_state=point.sync_state,remote_path=point.remote_path)
+    return BackupOut(backup_id=point.id,state=point.state,filename=point.filename,sha256=point.sha256,created_at=point.created_at,verified_at=point.verified_at,sync_state=point.sync_state,remote_path=point.remote_path)
 
 @router.get('/status')
 def backup_status(user:User=Depends(current_user),db:Session=Depends(db_session)):
@@ -31,6 +60,7 @@ def backup_status(user:User=Depends(current_user),db:Session=Depends(db_session)
         'status': 'VERIFIED' if latest else 'NO_VERIFIED_BACKUP',
         'last_backup_time': latest.verified_at if latest else None,
     }
+    out['last_drill'] = _drill_payload(_latest_drill_row(db, user.branch_id))
     if user.role.code.upper() == 'ADMIN':     # Requirements 15: Cashier sees Backup Status + Last Backup Time only
         out['sync_state'] = latest.sync_state if latest else None
         out['filename'] = latest.filename if latest else None
@@ -39,7 +69,12 @@ def backup_status(user:User=Depends(current_user),db:Session=Depends(db_session)
 @router.get('/points',response_model=list[BackupOut])
 def points(user:User=Depends(require_permission('BACKUP_MANAGE')),db:Session=Depends(db_session)):
     rows=db.scalars(select(BackupPoint).where((BackupPoint.branch_id==user.branch_id)|(BackupPoint.branch_id.is_(None))).order_by(BackupPoint.verified_at.desc().nullslast()).limit(100)).all()
-    return [BackupOut(backup_id=x.id,state=x.state,filename=x.filename,sha256=x.sha256,verified_at=x.verified_at,sync_state=x.sync_state,remote_path=x.remote_path) for x in rows]
+    return [BackupOut(backup_id=x.id,state=x.state,filename=x.filename,sha256=x.sha256,created_at=x.created_at,verified_at=x.verified_at,sync_state=x.sync_state,remote_path=x.remote_path) for x in rows]
+
+@router.get('/last-drill',response_model=DrillStatusOut)
+def last_drill(user:User=Depends(current_user),db:Session=Depends(db_session)):
+    """Latest restore-drill result. Read-only; also available to cashiers."""
+    return DrillStatusOut(**_drill_payload(_latest_drill_row(db, user.branch_id)))
 
 @router.post('/verify/{backup_id}')
 def verify(backup_id:str,user:User=Depends(require_permission('BACKUP_MANAGE')),db:Session=Depends(db_session)):
