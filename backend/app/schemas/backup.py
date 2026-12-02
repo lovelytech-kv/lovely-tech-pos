@@ -39,6 +39,7 @@ class BackupScheduleOut(BaseModel):
     last_upload_success_at: datetime | None = None
     last_upload_error: str | None = None
     last_attempt_at: datetime | None = None
+    last_scheduled_slot_at: datetime | None = None
     updated_at: datetime | None = None
     updated_by: UUID | None = None
 
@@ -75,3 +76,15 @@ class BackupRunNowOut(BaseModel):
     state: str
     remote_path: str | None = None
     upload_ok: bool | None = None
+
+
+class BackupUploadRetryOut(BaseModel):
+    ok: bool
+    queue_id: UUID
+    status: str
+    next_attempt_at: datetime
+
+
+class BackupUploadRetryBulkOut(BaseModel):
+    count_reset: int
+    queue_ids: list[UUID]
