@@ -310,9 +310,17 @@ class BackupOut(BaseModel):
     state: str
     filename: str
     sha256: str | None
+    created_at: datetime | None = None
     verified_at: datetime | None
     sync_state: str = "LOCAL_ONLY"
     remote_path: str | None = None
+
+class DrillStatusOut(BaseModel):
+    status: str  # PASS | FAIL | NEVER
+    timestamp: datetime | None = None
+    duration_seconds: float | None = None
+    backup_filename: str | None = None
+    failure_reason: str | None = None
 
 class DocumentSearchOut(BaseModel):
     document_type: str

@@ -1269,7 +1269,100 @@ function RoleEditor({role,perms,onSave}:{role:any,perms:any[],onSave:(r:any)=>vo
 
 function PasswordResetPanel({users,onError}:{users:any[],onError:(x:string)=>void}){const [uid,setUid]=useState(''),[adminPass,setAdminPass]=useState(''),[newPass,setNewPass]=useState('');async function reset(){try{await api('/admin/users/reset-password',{method:'POST',body:JSON.stringify({user_id:uid,admin_password:adminPass,new_password:newPass})});setAdminPass('');setNewPass('');toast.success('Password reset. Cashier must change password on next login.')}catch(e){onError((e as Error).message)}}return <div className="form-grid compact"><select value={uid} onChange={e=>setUid(e.target.value)}><option value="">Select cashier</option>{users.map(u=><option key={u.user_id} value={u.user_id}>{u.username} · {u.display_name}</option>)}</select><input type="password" placeholder="Admin password" value={adminPass} onChange={e=>setAdminPass(e.target.value)}/><input type="password" placeholder="Temporary new password" value={newPass} onChange={e=>setNewPass(e.target.value)}/><button disabled={!uid||!adminPass||!newPass} onClick={reset}>Reset Cashier Password</button></div>}
 
-function BackupTab({onError}:{onError:(x:string)=>void}){const [rows,setRows]=useState<any[]>([]),[busy,setBusy]=useState(false),[importBusy,setImportBusy]=useState(false),[showPitr,setShowPitr]=useState(false);const fileRef=useRef<HTMLInputElement>(null);async function importFile(f:File){const upload=()=>{const form=new FormData();form.append('file',f);return api('/backup/import-file',{method:'POST',body:form,timeoutMs:120000})};try{setImportBusy(true);try{await upload()}catch(e){const m=(e as Error).message||'';const transient=m.startsWith('Cannot reach the POS server')||m.startsWith('Request timed out')||/^HTTP 5\d\d/.test(m);if(!transient)throw e;await new Promise(r=>setTimeout(r,800));await upload()}await load();toast.success('Backup imported. Verify to restore.')}catch(e){onError((e as Error).message)}finally{setImportBusy(false)}}async function load(){try{setRows(await api<any[]>('/backup/points'))}catch(e){onError((e as Error).message)}}useEffect(()=>{load()},[]);async function create(){try{setBusy(true);await api('/backup/create',{method:'POST',body:JSON.stringify({filename:`lovely-tech-${Date.now()}.ltbak`})});await load();toast.success('Encrypted PostgreSQL backup created and verified.')}catch(e){onError((e as Error).message)}finally{setBusy(false)}}async function verify(id:string){try{await api(`/backup/verify/${id}`,{method:'POST'});await load()}catch(e){onError((e as Error).message)}}async function sync(id:string){try{await api(`/backup/sync/${id}`,{method:'POST'});await load()}catch(e){onError((e as Error).message)}}return <section className="glass panel"><h2>Backup / Restore</h2><p className="muted">Only VERIFIED backups are valid restore points. Google Drive sync is optional and shown separately.</p><div className="button-row backup-toolbar"><button className="btn-primary" disabled={busy} onClick={create}>{busy?'Creating verified backup…':'Create Verified PostgreSQL Backup'}</button><button className="btn-secondary" disabled={importBusy} onClick={()=>fileRef.current?.click()}>{importBusy?'Importing…':<><Icon name="folder" size={15} /> Import .ltbak File</>}</button><input ref={fileRef} type="file" accept=".ltbak" style={{display:'none'}} onChange={(e)=>{const f=e.target.files?.[0];if(f)importFile(f);e.target.value='';}}/><button className="btn-danger" onClick={()=>setShowPitr(true)}><Icon name="hourglass" size={15} /> PITR Restore</button><button className="btn-ghost btn-sm" onClick={load}>Refresh</button></div>{rows.map(r=><div className="claim-row backup-row" key={r.backup_id}><span className="backup-row-name"><b className="backup-file-name" title={r.filename}>{r.filename}</b><span className="backup-row-meta"> · {r.state} · {r.sync_state||'—'} · {r.sha256?.slice(0,12)||''}</span></span><span className="backup-row-actions"><button className="btn-secondary btn-sm" onClick={()=>verify(r.backup_id)}>Verify</button>{r.state==='VERIFIED'&&r.sync_state!=='SYNCED'&&<button className="btn-secondary btn-sm" onClick={()=>sync(r.backup_id)}>Sync Google Drive</button>}{r.state==='VERIFIED'&&<button className="btn-danger btn-sm" onClick={async()=>{if(!window.confirm('Restore this verified backup? Current database will be replaced after a safety backup.'))return;const pw=window.prompt('Admin password')||'';try{await api(`/backup/restore/${r.backup_id}?confirm=true&admin_password=${encodeURIComponent(pw)}`,{method:'POST'});toast.success('Restore completed. Please log in again if the server session was reset.')}catch(e){onError((e as Error).message)}}}>Restore</button>}</span></div>)}{showPitr&&<PitrRestoreDialog onClose={()=>setShowPitr(false)}/>}</section>}
+function relativeBackupTime(value?: string | null) {
+  if (!value) return '—';
+  const then = new Date(value).getTime();
+  if (!Number.isFinite(then)) return '—';
+  const diffSeconds = Math.round((then - Date.now()) / 1000);
+  const abs = Math.abs(diffSeconds);
+  const suffix = diffSeconds < 0 ? 'ago' : 'from now';
+  if (abs < 60) return 'just now';
+  if (abs < 3600) return `${Math.round(abs / 60)} min ${suffix}`;
+  if (abs < 86400) return `${Math.round(abs / 3600)} hr ${suffix}`;
+  if (abs < 86400 * 30) return `${Math.round(abs / 86400)} day ${suffix}`;
+  return new Date(value).toLocaleDateString();
+}
+
+type DrillStatus = {
+  status: 'PASS' | 'FAIL' | 'NEVER';
+  timestamp?: string | null;
+  duration_seconds?: number | null;
+  backup_filename?: string | null;
+  failure_reason?: string | null;
+};
+
+function BackupTab({onError}:{onError:(x:string)=>void}){
+  const [rows,setRows]=useState<any[]>([]);
+  const [busy,setBusy]=useState(false);
+  const [importBusy,setImportBusy]=useState(false);
+  const [showPitr,setShowPitr]=useState(false);
+  const [loading,setLoading]=useState(true);
+  const [lastDrill,setLastDrill]=useState<DrillStatus|null>(null);
+  const fileRef=useRef<HTMLInputElement>(null);
+
+  async function load(){
+    setLoading(true);
+    const [pointsResult, drillResult] = await Promise.allSettled([
+      api<any[]>('/backup/points'),
+      api<DrillStatus>('/backup/last-drill'),
+    ]);
+    if (pointsResult.status === 'fulfilled') setRows(pointsResult.value);
+    else onError((pointsResult.reason as Error).message);
+    if (drillResult.status === 'fulfilled') setLastDrill(drillResult.value);
+    else setLastDrill(null);
+    setLoading(false);
+  }
+  useEffect(()=>{load()},[]);
+
+  async function importFile(f:File){
+    const upload=()=>{const form=new FormData();form.append('file',f);return api('/backup/import-file',{method:'POST',body:form,timeoutMs:120000})};
+    try{setImportBusy(true);try{await upload()}catch(e){const m=(e as Error).message||'';const transient=m.startsWith('Cannot reach the POS server')||m.startsWith('Request timed out')||/^HTTP 5\d\d/.test(m);if(!transient)throw e;await new Promise(r=>setTimeout(r,800));await upload()}await load();toast.success('Backup imported. Verify to restore.')}catch(e){onError((e as Error).message)}finally{setImportBusy(false)}
+  }
+  async function create(){try{setBusy(true);await api('/backup/create',{method:'POST',body:JSON.stringify({filename:`lovely-tech-${Date.now()}.ltbak`})});await load();toast.success('Encrypted PostgreSQL backup created and verified.')}catch(e){onError((e as Error).message)}finally{setBusy(false)}}
+  async function verify(id:string){try{await api(`/backup/verify/${id}`,{method:'POST'});await load()}catch(e){onError((e as Error).message)}}
+  async function sync(id:string){try{await api(`/backup/sync/${id}`,{method:'POST'});await load()}catch(e){onError((e as Error).message)}}
+
+  const drillAgeMs = lastDrill?.timestamp ? Date.now() - new Date(lastDrill.timestamp).getTime() : Infinity;
+  const drillOverdue = !Number.isFinite(drillAgeMs) || drillAgeMs > 30 * 24 * 60 * 60 * 1000;
+  const drillLabel = lastDrill && lastDrill.status !== 'NEVER' && lastDrill.timestamp
+    ? `${new Date(lastDrill.timestamp).toLocaleString()} — ${lastDrill.status}${lastDrill.duration_seconds != null ? ` (${Number(lastDrill.duration_seconds).toFixed(1)}s)` : ''}`
+    : 'Never run';
+
+  return <section className="glass panel">
+    <h2>Backup / Restore</h2>
+    <p className="muted">Only VERIFIED backups are valid restore points. Google Drive sync is optional and shown separately.</p>
+    <div className={`backup-drill-status ${drillOverdue || lastDrill?.status === 'FAIL' ? 'warn' : 'ok'}`}>
+      <span><b>Last restore drill:</b> {drillLabel}</span>
+      {lastDrill?.backup_filename && <span className="muted"> · {lastDrill.backup_filename}</span>}
+      {lastDrill?.failure_reason && <div className="backup-drill-detail">{lastDrill.failure_reason}</div>}
+      {drillOverdue && <div className="backup-drill-warning">Restore drill overdue — run <code>python scripts\restore_drill.py</code></div>}
+    </div>
+    <div className="button-row backup-toolbar">
+      <button className="btn-primary" disabled={busy} onClick={create}>{busy?'Creating verified backup…':'Create Verified PostgreSQL Backup'}</button>
+      <button className="btn-secondary" disabled={importBusy} onClick={()=>fileRef.current?.click()}>{importBusy?'Importing…':<><Icon name="folder" size={15} /> Import .ltbak File</>}</button>
+      <input ref={fileRef} type="file" accept=".ltbak" style={{display:'none'}} onChange={(e)=>{const f=e.target.files?.[0];if(f)importFile(f);e.target.value='';}}/>
+      <button className="btn-danger" onClick={()=>setShowPitr(true)}><Icon name="hourglass" size={15} /> Restore from Point-in-Time</button>
+      <button className="btn-ghost btn-sm" onClick={load}>Refresh</button>
+    </div>
+    {loading && rows.length===0 && <p className="muted"><span className="spinner" /> Loading backups…</p>}
+    {rows.map(r=><div className="claim-row backup-row" key={r.backup_id}>
+      <span className="backup-row-name">
+        <b className="backup-file-name" title={r.filename}>{r.filename}</b>
+        <span className="backup-row-meta"> · {r.state} · {r.sync_state||'—'} · {r.sha256?.slice(0,12)||''}</span>
+        <span className="backup-row-time" title={r.verified_at ? new Date(r.verified_at).toLocaleString() : r.created_at ? new Date(r.created_at).toLocaleString() : ''}>
+          {' · '}{r.verified_at ? `Verified ${relativeBackupTime(r.verified_at)}` : r.created_at ? `Created ${relativeBackupTime(r.created_at)}` : 'No timestamp'}
+        </span>
+      </span>
+      <span className="backup-row-actions">
+        <button className="btn-secondary btn-sm" onClick={()=>verify(r.backup_id)}>Verify</button>
+        {r.state==='VERIFIED'&&r.sync_state!=='SYNCED'&&<button className="btn-secondary btn-sm" onClick={()=>sync(r.backup_id)}>Sync Google Drive</button>}
+        {r.state==='VERIFIED'&&<button className="btn-danger btn-sm" onClick={async()=>{if(!window.confirm('Restore this verified backup? Current database will be replaced after a safety backup.'))return;const pw=window.prompt('Admin password')||'';try{await api(`/backup/restore/${r.backup_id}?confirm=true&admin_password=${encodeURIComponent(pw)}`,{method:'POST'});toast.success('Restore completed. Please log in again if the server session was reset.')}catch(e){onError((e as Error).message)}}}>Restore</button>}
+      </span>
+    </div>)}
+    {!loading && rows.length===0 && <p className="muted">No backups yet. Create one to enable restore points.</p>}
+    {showPitr&&<PitrRestoreDialog onClose={()=>setShowPitr(false)}/>}
+  </section>
+}
 
 function DamageRestockPanel({onError}:{onError:(x:string)=>void}){
   const [rows,setRows]=useState<any[]>([]),[search,setSearch]=useState(''),[items,setItems]=useState<any[]>([]),[item,setItem]=useState(''),[qty,setQty]=useState('1'),[kind,setKind]=useState('DAMAGE'),[reason,setReason]=useState(''),[units,setUnits]=useState<any[]>([]),[picked,setPicked]=useState<string[]>([]),[busy,setBusy]=useState(false);
