@@ -95,3 +95,55 @@ def test_no_v2_backup_is_a_config_error(tmp_path):
 def test_missing_backup_file_argument_is_rejected(tmp_path):
     with pytest.raises(restore_drill.DrillConfigError):
         restore_drill.parse_args(["--backup-file", str(tmp_path / "missing.ltbak")])
+
+
+MAINTENANCE_URL = "postgresql+psycopg://lovely_pos:secret@127.0.0.1:5432/postgres"
+
+
+def _drop_tools():
+    return {"dropdb": "dropdb"}
+
+
+def test_drop_restore_database_succeeds_on_first_attempt(monkeypatch):
+    calls, sleeps = [], []
+    monkeypatch.setattr(restore_drill, "_run", lambda cmd, **kwargs: calls.append(cmd))
+    monkeypatch.setattr(restore_drill.time, "sleep", lambda delay: sleeps.append(delay))
+
+    restore_drill.drop_restore_database(_drop_tools(), MAINTENANCE_URL)
+
+    assert len(calls) == 1
+    assert sleeps == []
+
+
+def test_drop_restore_database_retries_transient_lock_failures(monkeypatch):
+    calls, sleeps = [], []
+
+    def flaky(cmd, **kwargs):
+        calls.append(cmd)
+        if len(calls) < 3:
+            raise restore_drill.DrillFailure("permission denied to terminate process")
+
+    monkeypatch.setattr(restore_drill, "_run", flaky)
+    monkeypatch.setattr(restore_drill.time, "sleep", lambda delay: sleeps.append(delay))
+
+    restore_drill.drop_restore_database(_drop_tools(), MAINTENANCE_URL)
+
+    assert len(calls) == 3
+    assert sleeps == [0.5, 1.0]  # bounded exponential backoff
+
+
+def test_drop_restore_database_fails_after_bounded_retries(monkeypatch):
+    calls, sleeps = [], []
+
+    def always_locked(cmd, **kwargs):
+        calls.append(cmd)
+        raise restore_drill.DrillFailure("permission denied to terminate process")
+
+    monkeypatch.setattr(restore_drill, "_run", always_locked)
+    monkeypatch.setattr(restore_drill.time, "sleep", lambda delay: sleeps.append(delay))
+
+    with pytest.raises(restore_drill.DrillFailure, match="after 3 attempt"):
+        restore_drill.drop_restore_database(_drop_tools(), MAINTENANCE_URL)
+
+    assert len(calls) == 3
+    assert sleeps == [0.5, 1.0]

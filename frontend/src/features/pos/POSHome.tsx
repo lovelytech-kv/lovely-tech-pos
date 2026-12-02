@@ -1298,6 +1298,7 @@ function BackupTab({onError}:{onError:(x:string)=>void}){
   const [showPitr,setShowPitr]=useState(false);
   const [loading,setLoading]=useState(true);
   const [lastDrill,setLastDrill]=useState<DrillStatus|null>(null);
+  const [drillError,setDrillError]=useState(false);
   const fileRef=useRef<HTMLInputElement>(null);
 
   async function load(){
@@ -1308,8 +1309,8 @@ function BackupTab({onError}:{onError:(x:string)=>void}){
     ]);
     if (pointsResult.status === 'fulfilled') setRows(pointsResult.value);
     else onError((pointsResult.reason as Error).message);
-    if (drillResult.status === 'fulfilled') setLastDrill(drillResult.value);
-    else setLastDrill(null);
+    if (drillResult.status === 'fulfilled') { setLastDrill(drillResult.value); setDrillError(false); }
+    else { setLastDrill(null); setDrillError(true); }
     setLoading(false);
   }
   useEffect(()=>{load()},[]);
@@ -1322,20 +1323,28 @@ function BackupTab({onError}:{onError:(x:string)=>void}){
   async function verify(id:string){try{await api(`/backup/verify/${id}`,{method:'POST'});await load()}catch(e){onError((e as Error).message)}}
   async function sync(id:string){try{await api(`/backup/sync/${id}`,{method:'POST'});await load()}catch(e){onError((e as Error).message)}}
 
+  const drillPending = loading && !lastDrill && !drillError;
   const drillAgeMs = lastDrill?.timestamp ? Date.now() - new Date(lastDrill.timestamp).getTime() : Infinity;
-  const drillOverdue = !Number.isFinite(drillAgeMs) || drillAgeMs > 30 * 24 * 60 * 60 * 1000;
+  const drillOverdue = !drillError && !drillPending && (!Number.isFinite(drillAgeMs) || drillAgeMs > 30 * 24 * 60 * 60 * 1000);
   const drillLabel = lastDrill && lastDrill.status !== 'NEVER' && lastDrill.timestamp
     ? `${new Date(lastDrill.timestamp).toLocaleString()} — ${lastDrill.status}${lastDrill.duration_seconds != null ? ` (${Number(lastDrill.duration_seconds).toFixed(1)}s)` : ''}`
     : 'Never run';
+  const drillTone = drillError || drillOverdue || lastDrill?.status === 'FAIL' ? 'warn' : drillPending ? '' : 'ok';
 
   return <section className="glass panel">
     <h2>Backup / Restore</h2>
     <p className="muted">Only VERIFIED backups are valid restore points. Google Drive sync is optional and shown separately.</p>
-    <div className={`backup-drill-status ${drillOverdue || lastDrill?.status === 'FAIL' ? 'warn' : 'ok'}`}>
-      <span><b>Last restore drill:</b> {drillLabel}</span>
-      {lastDrill?.backup_filename && <span className="muted"> · {lastDrill.backup_filename}</span>}
-      {lastDrill?.failure_reason && <div className="backup-drill-detail">{lastDrill.failure_reason}</div>}
-      {drillOverdue && <div className="backup-drill-warning">Restore drill overdue — run <code>python scripts\restore_drill.py</code></div>}
+    <div className={`backup-drill-status ${drillTone}`}>
+      {drillPending
+        ? <span><b>Last restore drill:</b> checking…</span>
+        : drillError
+        ? <span className="backup-drill-warning">Restore drill status: could not load — check backend</span>
+        : <>
+            <span><b>Last restore drill:</b> {drillLabel}</span>
+            {lastDrill?.backup_filename && <span className="muted"> · {lastDrill.backup_filename}</span>}
+            {lastDrill?.failure_reason && <div className="backup-drill-detail">{lastDrill.failure_reason}</div>}
+            {drillOverdue && <div className="backup-drill-warning">Restore drill overdue — run <code>python scripts\restore_drill.py</code></div>}
+          </>}
     </div>
     <div className="button-row backup-toolbar">
       <button className="btn-primary" disabled={busy} onClick={create}>{busy?'Creating verified backup…':'Create Verified PostgreSQL Backup'}</button>
@@ -1348,7 +1357,7 @@ function BackupTab({onError}:{onError:(x:string)=>void}){
     {rows.map(r=><div className="claim-row backup-row" key={r.backup_id}>
       <span className="backup-row-name">
         <b className="backup-file-name" title={r.filename}>{r.filename}</b>
-        <span className="backup-row-meta"> · {r.state} · {r.sync_state||'—'} · {r.sha256?.slice(0,12)||''}</span>
+        <span className="backup-row-meta" title={r.sha256 ? `SHA-256: ${r.sha256}` : undefined}>{r.state} · {r.sync_state||'—'}</span>
         <span className="backup-row-time" title={r.verified_at ? new Date(r.verified_at).toLocaleString() : r.created_at ? new Date(r.created_at).toLocaleString() : ''}>
           {' · '}{r.verified_at ? `Verified ${relativeBackupTime(r.verified_at)}` : r.created_at ? `Created ${relativeBackupTime(r.created_at)}` : 'No timestamp'}
         </span>

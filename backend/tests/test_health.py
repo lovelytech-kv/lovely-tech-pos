@@ -4,7 +4,10 @@ from app.main import app
 def test_health():
     response = TestClient(app).get("/health")
     assert response.status_code == 200
-    assert response.json()["status"] == "ok"
+    body = response.json()
+    assert body["status"] == "ok"
+    # Operators use this to confirm a restart picked up the new build.
+    assert body["build"]
 
 
 def test_readiness_route_is_defined():

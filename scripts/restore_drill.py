@@ -235,19 +235,51 @@ def restore_database_user_count(restore_url: str) -> int:
         return int(row[0]) if row else 0
 
 
-def drop_restore_database(tools: dict[str, str], maintenance_url: str) -> None:
+DROP_MAX_ATTEMPTS = 3
+DROP_BASE_DELAY_SECONDS = 0.5
+
+
+def drop_restore_database(
+    tools: dict[str, str],
+    maintenance_url: str,
+    *,
+    max_attempts: int = DROP_MAX_ATTEMPTS,
+    base_delay: float = DROP_BASE_DELAY_SECONDS,
+) -> None:
+    """Drop the drill DB, retrying briefly while autovacuum releases its connection.
+
+    ``dropdb --force`` can fail with "permission denied to terminate process"
+    when autovacuum reconnects between the terminate and drop steps. That is
+    transient; retrying 3 times (0.5s, 1.0s backoff) avoids turning a validated
+    PASS into a false failure. A real, persistent failure still fails after the
+    final attempt so the drill never loops forever.
+    """
     assert_restore_target(RESTORE_DB_NAME)
-    _run(
-        [
-            tools["dropdb"],
-            "--if-exists",
-            "--force",
-            "--maintenance-db",
-            libpq_url(maintenance_url),
-            RESTORE_DB_NAME,
-        ],
-        timeout=120,
-        label="drop restore database",
+    cmd = [
+        tools["dropdb"],
+        "--if-exists",
+        "--force",
+        "--maintenance-db",
+        libpq_url(maintenance_url),
+        RESTORE_DB_NAME,
+    ]
+    last_error = ""
+    for attempt in range(1, max_attempts + 1):
+        try:
+            _run(cmd, timeout=120, label="drop restore database")
+            return
+        except DrillFailure as exc:
+            last_error = str(exc)
+            if attempt >= max_attempts:
+                break
+            delay = base_delay * (2 ** (attempt - 1))
+            print(
+                f"  dropdb attempt {attempt}/{max_attempts} failed ({last_error}); "
+                f"retrying in {delay:.1f}s..."
+            )
+            time.sleep(delay)
+    raise DrillFailure(
+        f"drop restore database failed after {max_attempts} attempt(s): {last_error}"
     )
 
 
