@@ -192,5 +192,9 @@ def test_cancelled_repair_advance_needs_explicit_audited_reversal_and_drawer_fol
 
 def test_cashier_backup_status_shows_only_status_and_time(ctx):
     r = ctx["c"].get(f"{API}/backup/status", headers=ctx["C"]).json()
-    assert set(r) == {"status", "last_backup_time"}
+    # E7: cashiers get status + last backup time + read-only last-drill summary.
+    # Use a subset assertion so additive non-admin fields do not break this test,
+    # while still proving the admin-only fields never leak.
+    assert {"status", "last_backup_time", "last_drill"} <= set(r)
+    assert "filename" not in r and "sync_state" not in r
     assert "filename" in ctx["c"].get(f"{API}/backup/status", headers=ctx["A"]).json()
