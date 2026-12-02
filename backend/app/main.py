@@ -15,6 +15,7 @@ from app.api.routes.discovery import router as discovery_router
 from app.core.config import log_resolved_settings, validate_production_settings
 from app.core.logging import RequestContextMiddleware, configure_logging
 from app.backup.auto import run_pending_sync_once
+from app.backup.scheduled import ScheduledBackupRunner
 from app.core.mdns import start_mdns_advertisement, stop_mdns_advertisement
 from app.core.schema_version import verify_alembic_version
 from app.core.time_sync import start_time_sync, stop_time_sync
@@ -92,10 +93,25 @@ async def lifespan(app: FastAPI):
     # Measure clock drift in the background. Never blocks startup: the shop LAN
     # may be offline, and the POS must still open.
     ntp_task = start_time_sync()
+    # Chunk 18a — nightly verified backup + durable Google Drive upload queue.
+    # The runner never blocks startup; a missing branch/config is a no-op.
+    backup_runner = ScheduledBackupRunner()
+    app.state.backup_runner = backup_runner
+    backup_task = asyncio.create_task(backup_runner.run())
+    app.state.backup_runner_task = backup_task
     try:
         yield
     finally:
         stop_time_sync(ntp_task)
+        if backup_task is not None and not backup_task.done():
+            await backup_runner.stop()
+            backup_task.cancel()
+            try:
+                await asyncio.wait_for(backup_task, timeout=5)
+            except (asyncio.CancelledError, asyncio.TimeoutError):
+                pass
+            except Exception:
+                pass
         if schema_task is not None and not schema_task.done():
             schema_task.cancel()
         if sync_task is not None:
