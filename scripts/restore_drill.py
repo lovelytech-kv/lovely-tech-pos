@@ -468,8 +468,9 @@ def validate_restored(
                 # least the rows that existed when the backup started.
                 ok = actual >= expected - COUNT_TOLERANCE
                 if not ok:
+                    origin = "captured_at_dump_start" if captured is not None else "source"
                     failures.append(
-                        f"{table}: {label}_at_dump_start={expected} restored={actual} "
+                        f"{table}: {origin}={expected} restored={actual} "
                         f"(tolerance {COUNT_TOLERANCE})"
                     )
                 # The live source must not have lost rows the backup captured.
@@ -478,9 +479,14 @@ def validate_restored(
                         f"{table}: source has fewer rows than the backup captured "
                         f"(source={source_expected} captured={expected})"
                     )
+                counts = (
+                    f"captured={expected:>7} source={source_expected:>7}"
+                    if captured is not None
+                    else f"source={expected:>7}"
+                )
                 print(
-                    f"    {table:<18} {label}={expected:>7} source={source_expected:>7} "
-                    f"restored={actual:>7} {'OK' if ok else 'MISMATCH'}"
+                    f"    {table:<18} {counts} restored={actual:>7} "
+                    f"{'OK' if ok else 'MISMATCH'}"
                 )
             else:
                 ok = expected == actual
