@@ -260,6 +260,36 @@ def test_queue_processing_is_skipped_while_upload_is_in_progress(rollback_db):
     assert runner._process_queue(db, config) == 0
 
 
+def test_stale_in_progress_upload_is_recovered_after_crash(rollback_db):
+    db, branch, tmp = rollback_db["db"], rollback_db["branch"], rollback_db["tmp"]
+    point = _point(db, branch.id, tmp)
+    row = _queue(db, point, branch.id)
+    row.status = "IN_PROGRESS"
+    row.updated_at = datetime.now(timezone.utc) - timedelta(minutes=20)
+    db.commit()
+    runner = scheduled.ScheduledBackupRunner(session_factory=rollback_db["factory"], cfg=settings)
+    assert runner._recover_stale_uploads(db) == 1
+    db.refresh(row)
+    assert row.status == "PENDING"
+    assert row.next_attempt_at is not None
+
+
+def test_unverified_backup_point_is_never_uploaded(rollback_db):
+    db, branch, tmp = rollback_db["db"], rollback_db["branch"], rollback_db["tmp"]
+    config = _config(db, branch.id, gdrive_enabled=True)
+    point = _point(db, branch.id, tmp)
+    point.state = "FAILED"
+    db.commit()
+    row = _queue(db, point, branch.id)
+    runner = scheduled.ScheduledBackupRunner(session_factory=rollback_db["factory"], cfg=settings)
+    with patch.object(scheduled, "upload_file") as upload:
+        assert runner._process_upload(db, row, config) is False
+    upload.assert_not_called()
+    db.refresh(row)
+    assert row.attempts == 1
+    assert "not verified" in row.last_error
+
+
 # --------------------------------------------------------------------------- backup job
 def test_backup_job_records_success_and_queues_drive_upload(rollback_db, monkeypatch):
     db, branch, tmp = rollback_db["db"], rollback_db["branch"], rollback_db["tmp"]

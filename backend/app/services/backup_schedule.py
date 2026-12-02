@@ -46,10 +46,13 @@ def _now() -> datetime:
 
 
 def _zone(name: str):
-    """ZoneInfo with a safe UTC fallback (Windows may lack tzdata)."""
+    """ZoneInfo with a safe fallback (Windows may lack the IANA tzdata)."""
     try:
         return ZoneInfo(name)
     except (ZoneInfoNotFoundError, ValueError, KeyError):
+        if name == DEFAULT_TIMEZONE:
+            # Sri Lanka has no DST; a fixed offset is exactly correct.
+            return timezone(timedelta(hours=5, minutes=30), name=DEFAULT_TIMEZONE)
         return timezone.utc
 
 
@@ -76,6 +79,8 @@ def validate_timezone(value: str) -> str:
     try:
         ZoneInfo(value)
     except (ZoneInfoNotFoundError, ValueError, KeyError):
+        if value == DEFAULT_TIMEZONE:
+            return value  # fixed-offset fallback is exact for Asia/Colombo
         raise BackupScheduleError(f"Unknown timezone: {value}") from None
     return value
 

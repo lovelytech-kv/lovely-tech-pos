@@ -24,7 +24,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -51,6 +51,9 @@ UPLOAD_BACKOFF_MINUTES = [5, 15, 30, 60, 120, 240, 480, 960, 1440, 1440]
 MAX_UPLOAD_ATTEMPTS = 10
 QUEUE_BATCH_SIZE = 3
 TICK_SECONDS = 60
+# A process killed mid-upload leaves IN_PROGRESS rows behind. After this long,
+# they are put back to PENDING so a power cut can never strand an upload.
+STALE_UPLOAD_MINUTES = 15
 
 
 class BackupAlreadyRunning(RuntimeError):
@@ -156,6 +159,8 @@ class ScheduledBackupRunner:
                     log.info('{"event":"backup_tick_skipped","reason":"no_config","error":"%s"}',
                              _describe(exc))
                     return
+
+                self._recover_stale_uploads(db)
 
                 now_utc = _now()
                 try:
@@ -285,6 +290,24 @@ class ScheduledBackupRunner:
             raise
 
     # ----------------------------------------------------------------- upload
+    def _recover_stale_uploads(self, db: Session) -> int:
+        """Reset uploads abandoned by a crash so they retry after restart."""
+        now = _now()
+        cutoff = now - timedelta(minutes=STALE_UPLOAD_MINUTES)
+        result = db.execute(
+            update(BackupUploadQueue)
+            .where(
+                BackupUploadQueue.status == "IN_PROGRESS",
+                BackupUploadQueue.updated_at < cutoff,
+            )
+            .values(status="PENDING", next_attempt_at=now, updated_at=now)
+        )
+        db.commit()
+        count = int(result.rowcount or 0)
+        if count:
+            log.info('{"event":"backup_upload_queue_recovered","rows":%d}', count)
+        return count
+
     def _process_queue(self, db: Session, config: BackupScheduleConfig,
                        limit: int = QUEUE_BATCH_SIZE) -> int:
         now = _now()
@@ -324,6 +347,8 @@ class ScheduledBackupRunner:
 
         if point is None:
             error = "Backup point no longer exists"
+        elif point.state != "VERIFIED":
+            error = f"Backup point is not verified (state={point.state}); upload refused"
         else:
             path = Path(point.storage_target) / point.filename
             try:
@@ -425,14 +450,16 @@ def run_backup_now(db: Session, *, user, branch_id=None) -> dict:
         if not acquired:
             raise BackupAlreadyRunning("A backup is already running; try again shortly")
         config = get_config(db, branch_id=branch_id or user.branch_id)
+        config_id = config.id
+        config_branch_id = config.branch_id
         runner = ScheduledBackupRunner(session_factory=lambda: db, cfg=default_settings)
 
         db.add(AuditLog(
-            branch_id=config.branch_id,
+            branch_id=config_branch_id,
             actor_user_id=user.id,
             action_type="BACKUP_MANUAL_RUN",
             entity_type="BACKUP_SCHEDULE",
-            entity_id=config.id,
+            entity_id=config_id,
             timestamp=_now(),
             after_json={"status": "STARTED"},
         ))
@@ -445,11 +472,11 @@ def run_backup_now(db: Session, *, user, branch_id=None) -> dict:
             db.rollback()
             try:
                 db.add(AuditLog(
-                    branch_id=config.branch_id,
+                    branch_id=config_branch_id,
                     actor_user_id=user.id,
                     action_type="BACKUP_MANUAL_RUN",
                     entity_type="BACKUP_SCHEDULE",
-                    entity_id=config.id,
+                    entity_id=config_id,
                     timestamp=_now(),
                     after_json={"status": "FAILED", "error": _describe(exc)},
                 ))
@@ -458,6 +485,7 @@ def run_backup_now(db: Session, *, user, branch_id=None) -> dict:
                 db.rollback()
             raise
 
+        config = db.scalar(select(BackupScheduleConfig).where(BackupScheduleConfig.id == config_id)) or config
         upload_ok = None
         remote_path = None
         if config.gdrive_enabled:
@@ -469,7 +497,7 @@ def run_backup_now(db: Session, *, user, branch_id=None) -> dict:
                 remote_path = row.remote_path
 
         db.add(AuditLog(
-            branch_id=config.branch_id,
+            branch_id=config_branch_id,
             actor_user_id=user.id,
             action_type="BACKUP_MANUAL_RUN",
             entity_type="BACKUP_POINT",
