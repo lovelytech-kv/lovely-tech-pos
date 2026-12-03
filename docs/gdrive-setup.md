@@ -6,6 +6,9 @@ rclone owns those in its own config file (`rclone.conf`). The POS database only
 stores the remote name (for example `gdrive`) and the folder name (for example
 `Lovely Tech`).
 
+> A copy of this guide is bundled at `frontend/public/docs/gdrive-setup.md` so
+> the in-app **Setup guide** button can open it offline. Keep both files in sync.
+>
 > A local backup and a Google Drive copy are two different things.
 > "Local: Verified" means the encrypted file exists on this computer.
 > "Google Drive: Synced" means the off-site copy was uploaded **and** downloaded
