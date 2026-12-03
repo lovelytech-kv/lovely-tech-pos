@@ -167,6 +167,21 @@ def _use_http_db():
     return engine, factory, db, branch, admin, cashier
 
 
+def test_drill_interpreter_never_launches_the_packaged_app_exe(monkeypatch):
+    monkeypatch.setattr(backup_routes.sys, "executable", r"C:\Python313\python.exe")
+    assert backup_routes._drill_interpreter() == r"C:\Python313\python.exe"
+
+    monkeypatch.setattr(backup_routes.sys, "executable", r"C:\App\lovely-tech-backend.exe")
+    monkeypatch.setattr(
+        backup_routes.shutil, "which",
+        lambda name: r"C:\Python313\python.exe" if name == "python" else None,
+    )
+    assert backup_routes._drill_interpreter() == r"C:\Python313\python.exe"
+
+    monkeypatch.setattr(backup_routes.shutil, "which", lambda _name: None)
+    assert backup_routes._drill_interpreter() is None
+
+
 def test_run_drill_endpoint_guards_and_success(monkeypatch):
     from app.api.deps import issue_session
 

@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 import sys
 import time
@@ -202,6 +203,25 @@ def _safe_audit_manual_drill(db: Session, **kwargs) -> None:
         db.rollback()
 
 
+def _drill_interpreter() -> str | None:
+    """A real Python interpreter for the drill script.
+
+    ``sys.executable`` is the app EXE in a PyInstaller build. Launching that
+    with a script path would recursively start the POS backend, so only accept
+    it when it looks like Python and otherwise fall back to PATH.
+    """
+    candidate = (sys.executable or "").strip()
+    if candidate:
+        stem = Path(candidate).name.lower()
+        if stem.startswith("python") or stem.startswith("py"):
+            return candidate
+    for name in ("python", "python3", "py"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
 @router.post('/run-drill', response_model=RestoreDrillRunOut)
 def run_restore_drill(admin_password: str | None = None,
                       user: User = Depends(require_permission('BACKUP_MANAGE')),
@@ -217,12 +237,19 @@ def run_restore_drill(admin_password: str | None = None,
     _require_server_role(db)
     if not DRILL_SCRIPT.is_file():
         raise HTTPException(500, 'Restore drill script is missing on the server')
+    interpreter = _drill_interpreter()
+    if interpreter is None:
+        raise HTTPException(
+            503,
+            'Restore drill needs Python on the server. Run '
+            'scripts\\restore_drill.py --force manually (see docs/restore-drill.md).',
+        )
 
     started = time.perf_counter()
     returncode: int | None = None
     try:
         completed = subprocess.run(
-            [sys.executable, str(DRILL_SCRIPT), '--force'],
+            [interpreter, str(DRILL_SCRIPT), '--force'],
             cwd=str(REPO_ROOT),
             capture_output=True,
             text=True,
