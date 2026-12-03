@@ -7,6 +7,7 @@ import { MachineSettings } from './MachineSettings';
 import { AccentPicker } from './AccentPicker';
 import { SessionTimeoutSettings } from './SessionTimeoutSettings';
 import { RecoveryCodesPanel } from '../users/RecoveryCodesPanel';
+import { BackupSettings } from '../backup/BackupSettings';
 import { AboutCard } from './AboutCard';
 import { useTheme, type Theme } from '../../theme/ThemeProvider';
 import { Icon } from '../../components/Icon';
@@ -64,6 +65,7 @@ export function SettingsPanel({ isAdmin }: { isAdmin: boolean }) {
 
     <div className="settings-grid">
       <ShopProfile isAdmin={isAdmin} />
+      {isAdmin && <BackupSettings />}
       {isAdmin && <InvoiceTemplatesCard isAdmin={isAdmin} />}
       <MachineSettings isAdmin={isAdmin} />
       <AccentPicker />
