@@ -88,3 +88,13 @@ class BackupUploadRetryOut(BaseModel):
 class BackupUploadRetryBulkOut(BaseModel):
     count_reset: int
     queue_ids: list[UUID]
+
+
+class RestoreDrillRunOut(BaseModel):
+    """Result of an admin-triggered restore drill (POST /backup/run-drill)."""
+
+    ok: bool
+    status: str  # PASS | FAIL
+    elapsed_seconds: float
+    log_excerpt: str
+    failure_reason: str | None = None

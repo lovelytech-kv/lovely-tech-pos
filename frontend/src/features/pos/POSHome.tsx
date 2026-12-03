@@ -21,7 +21,8 @@ import { restorePopupToasts, trackPopup } from '../../ui/popupToast';
 import { useModal } from '../../ui/modals';
 import { useShopProfile } from '../settings/ShopContext';
 import { buildReceiptHTML, DEFAULT_TEMPLATES, loadDefaultTemplate, readCachedTemplate, type ReceiptTemplate } from '../receipt/receiptTemplate';
-import { PitrRestoreDialog } from './PitrRestoreDialog';
+import { BackupTab } from './BackupTab';
+import { isBackupSettingsDirty, setBackupSettingsDirty } from '../backup/dirtyGuard';
 import { CustomerPickerModal, type PickerCustomer } from './CustomerPickerModal';
 import { NavIcon } from '../../components/NavIcon';
 import { Icon } from '../../components/Icon';
@@ -102,14 +103,47 @@ export function POSHome({user,onLogout}:{user:User,onLogout:()=>void}) {
   const [tab,setTab]=useState('Dashboard'); const [error,setError]=useState('');
   const [purchasesNavStatus,setPurchasesNavStatus]=useState<'ALL'|'PENDING'>('ALL');
   const isAdmin=user.role.toUpperCase()==='ADMIN';
-  function navigate(key:string,options?:{purchasesStatus?:'PENDING'}){
+  const modal=useModal();
+  function applyNavigate(key:string,options?:{purchasesStatus?:'PENDING'}){
     setPurchasesNavStatus(key==='Purchases'&&options?.purchasesStatus==='PENDING'?'PENDING':'ALL');
     setTab(key);
     setError('');
   }
-  return <DashboardLayout user={user} activeKey={tab} onNavigate={navigate} onLogout={()=>{serverLogout().finally(onLogout)}} headerActions={tab!=='Sales'&&<button type="button" className="app-header-action" onClick={()=>{setTab('Sales');setError('')}}>+ New Sale</button>}>
+  function navigate(key:string,options?:{purchasesStatus?:'PENDING'}){
+    if(key!==tab&&isBackupSettingsDirty()){
+      void modal.confirm({
+        title:'Unsaved backup settings',
+        message:'You have unsaved backup settings. Leave this page and discard them?',
+        confirmText:'Discard changes',
+        cancelText:'Keep editing',
+      }).then(ok=>{
+        if(!ok)return;
+        setBackupSettingsDirty(false);
+        applyNavigate(key,options);
+      });
+      return;
+    }
+    applyNavigate(key,options);
+  }
+  function doLogout(){
+    if(isBackupSettingsDirty()){
+      void modal.confirm({
+        title:'Unsaved backup settings',
+        message:'You have unsaved backup settings. Log out and discard them?',
+        confirmText:'Log out',
+        cancelText:'Keep editing',
+      }).then(ok=>{
+        if(!ok)return;
+        setBackupSettingsDirty(false);
+        serverLogout().finally(onLogout);
+      });
+      return;
+    }
+    serverLogout().finally(onLogout);
+  }
+  return <DashboardLayout user={user} activeKey={tab} onNavigate={navigate} onLogout={doLogout} headerActions={tab!=='Sales'&&<button type="button" className="app-header-action" onClick={()=>navigate('Sales')}>+ New Sale</button>}>
     {error&&<div className="error-banner" role="alert"><span>{error}</span><button className="error-dismiss" aria-label="Dismiss error" onClick={()=>setError('')}><Icon name="close-x" size={16} /></button></div>}
-    {tab==='Dashboard'&&<HomeDashboard user={user} onNavigate={navigate}/>} {tab==='Customers'&&<CustomersTab onError={setError}/>} {tab==='Items'&&<ItemsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Sales'&&<SalesTab isAdmin={isAdmin} onError={setError} onNavigate={setTab}/>} {tab==='SalesHistory'&&<SalesHistory isAdmin={isAdmin} onError={setError} onNavigate={setTab} user={user}/>} {tab==='Returns'&&<ReturnsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Repairs'&&<><RepairForm onError={setError} /><RepairWorkspace isAdmin={isAdmin} onError={setError}/></>} {tab==='Warranty'&&<WarrantyWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Stock'&&<StockTab/>} {tab==='Purchases'&&<Purchases isAdmin={isAdmin} onError={setError} initialStatusFilter={purchasesNavStatus}/>} {tab==='Expenses'&&<ExpensesTab onError={setError}/>} {tab==='Cash/Day'&&<DayEnd isAdmin={isAdmin} onError={setError}/>} {tab==='Reports'&&<ReportsTab isAdmin={isAdmin} onError={setError}/>} {tab==='Documents'&&<DocumentsTab onError={setError}/>} {tab==='Settings'&&<SettingsPanel isAdmin={isAdmin}/>} {tab==='Admin'&&isAdmin&&<AdminTab onError={setError}/>} {tab==='Users'&&isAdmin&&<UserManagement isAdmin={isAdmin} onError={setError}/>} {tab==='Backup'&&isAdmin&&<BackupTab onError={setError}/>}
+    {tab==='Dashboard'&&<HomeDashboard user={user} onNavigate={navigate}/>} {tab==='Customers'&&<CustomersTab onError={setError}/>} {tab==='Items'&&<ItemsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Sales'&&<SalesTab isAdmin={isAdmin} onError={setError} onNavigate={setTab}/>} {tab==='SalesHistory'&&<SalesHistory isAdmin={isAdmin} onError={setError} onNavigate={setTab} user={user}/>} {tab==='Returns'&&<ReturnsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Repairs'&&<><RepairForm onError={setError} /><RepairWorkspace isAdmin={isAdmin} onError={setError}/></>} {tab==='Warranty'&&<WarrantyWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Stock'&&<StockTab/>} {tab==='Purchases'&&<Purchases isAdmin={isAdmin} onError={setError} initialStatusFilter={purchasesNavStatus}/>} {tab==='Expenses'&&<ExpensesTab onError={setError}/>} {tab==='Cash/Day'&&<DayEnd isAdmin={isAdmin} onError={setError}/>} {tab==='Reports'&&<ReportsTab isAdmin={isAdmin} onError={setError}/>} {tab==='Documents'&&<DocumentsTab onError={setError}/>} {tab==='Settings'&&<SettingsPanel isAdmin={isAdmin}/>} {tab==='Admin'&&isAdmin&&<AdminTab onError={setError}/>} {tab==='Users'&&isAdmin&&<UserManagement isAdmin={isAdmin} onError={setError}/>} {tab==='Backup'&&isAdmin&&<BackupTab onError={setError} onNavigate={navigate}/>}
   </DashboardLayout>;
 }
 
@@ -1269,109 +1303,6 @@ function RoleEditor({role,perms,onSave}:{role:any,perms:any[],onSave:(r:any)=>vo
 
 function PasswordResetPanel({users,onError}:{users:any[],onError:(x:string)=>void}){const [uid,setUid]=useState(''),[adminPass,setAdminPass]=useState(''),[newPass,setNewPass]=useState('');async function reset(){try{await api('/admin/users/reset-password',{method:'POST',body:JSON.stringify({user_id:uid,admin_password:adminPass,new_password:newPass})});setAdminPass('');setNewPass('');toast.success('Password reset. Cashier must change password on next login.')}catch(e){onError((e as Error).message)}}return <div className="form-grid compact"><select value={uid} onChange={e=>setUid(e.target.value)}><option value="">Select cashier</option>{users.map(u=><option key={u.user_id} value={u.user_id}>{u.username} · {u.display_name}</option>)}</select><input type="password" placeholder="Admin password" value={adminPass} onChange={e=>setAdminPass(e.target.value)}/><input type="password" placeholder="Temporary new password" value={newPass} onChange={e=>setNewPass(e.target.value)}/><button disabled={!uid||!adminPass||!newPass} onClick={reset}>Reset Cashier Password</button></div>}
 
-function relativeBackupTime(value?: string | null) {
-  if (!value) return '—';
-  const then = new Date(value).getTime();
-  if (!Number.isFinite(then)) return '—';
-  const diffSeconds = Math.round((then - Date.now()) / 1000);
-  const abs = Math.abs(diffSeconds);
-  const suffix = diffSeconds < 0 ? 'ago' : 'from now';
-  if (abs < 60) return 'just now';
-  if (abs < 3600) return `${Math.round(abs / 60)} min ${suffix}`;
-  if (abs < 86400) return `${Math.round(abs / 3600)} hr ${suffix}`;
-  if (abs < 86400 * 30) return `${Math.round(abs / 86400)} day ${suffix}`;
-  return new Date(value).toLocaleDateString();
-}
-
-type DrillStatus = {
-  status: 'PASS' | 'FAIL' | 'NEVER';
-  timestamp?: string | null;
-  duration_seconds?: number | null;
-  backup_filename?: string | null;
-  failure_reason?: string | null;
-};
-
-function BackupTab({onError}:{onError:(x:string)=>void}){
-  const [rows,setRows]=useState<any[]>([]);
-  const [busy,setBusy]=useState(false);
-  const [importBusy,setImportBusy]=useState(false);
-  const [showPitr,setShowPitr]=useState(false);
-  const [loading,setLoading]=useState(true);
-  const [lastDrill,setLastDrill]=useState<DrillStatus|null>(null);
-  const [drillError,setDrillError]=useState(false);
-  const fileRef=useRef<HTMLInputElement>(null);
-
-  async function load(){
-    setLoading(true);
-    const [pointsResult, drillResult] = await Promise.allSettled([
-      api<any[]>('/backup/points'),
-      api<DrillStatus>('/backup/last-drill'),
-    ]);
-    if (pointsResult.status === 'fulfilled') setRows(pointsResult.value);
-    else onError((pointsResult.reason as Error).message);
-    if (drillResult.status === 'fulfilled') { setLastDrill(drillResult.value); setDrillError(false); }
-    else { setLastDrill(null); setDrillError(true); }
-    setLoading(false);
-  }
-  useEffect(()=>{load()},[]);
-
-  async function importFile(f:File){
-    const upload=()=>{const form=new FormData();form.append('file',f);return api('/backup/import-file',{method:'POST',body:form,timeoutMs:120000})};
-    try{setImportBusy(true);try{await upload()}catch(e){const m=(e as Error).message||'';const transient=m.startsWith('Cannot reach the POS server')||m.startsWith('Request timed out')||/^HTTP 5\d\d/.test(m);if(!transient)throw e;await new Promise(r=>setTimeout(r,800));await upload()}await load();toast.success('Backup imported. Verify to restore.')}catch(e){onError((e as Error).message)}finally{setImportBusy(false)}
-  }
-  async function create(){try{setBusy(true);await api('/backup/create',{method:'POST',body:JSON.stringify({filename:`lovely-tech-${Date.now()}.ltbak`})});await load();toast.success('Encrypted PostgreSQL backup created and verified.')}catch(e){onError((e as Error).message)}finally{setBusy(false)}}
-  async function verify(id:string){try{await api(`/backup/verify/${id}`,{method:'POST'});await load()}catch(e){onError((e as Error).message)}}
-  async function sync(id:string){try{await api(`/backup/sync/${id}`,{method:'POST'});await load()}catch(e){onError((e as Error).message)}}
-
-  const drillPending = loading && !lastDrill && !drillError;
-  const drillAgeMs = lastDrill?.timestamp ? Date.now() - new Date(lastDrill.timestamp).getTime() : Infinity;
-  const drillOverdue = !drillError && !drillPending && (!Number.isFinite(drillAgeMs) || drillAgeMs > 30 * 24 * 60 * 60 * 1000);
-  const drillLabel = lastDrill && lastDrill.status !== 'NEVER' && lastDrill.timestamp
-    ? `${new Date(lastDrill.timestamp).toLocaleString()} — ${lastDrill.status}${lastDrill.duration_seconds != null ? ` (${Number(lastDrill.duration_seconds).toFixed(1)}s)` : ''}`
-    : 'Never run';
-  const drillTone = drillError || drillOverdue || lastDrill?.status === 'FAIL' ? 'warn' : drillPending ? '' : 'ok';
-
-  return <section className="glass panel">
-    <h2>Backup / Restore</h2>
-    <p className="muted">Only VERIFIED backups are valid restore points. Google Drive sync is optional and shown separately.</p>
-    <div className={`backup-drill-status ${drillTone}`}>
-      {drillPending
-        ? <span><b>Last restore drill:</b> checking…</span>
-        : drillError
-        ? <span className="backup-drill-warning">Restore drill status: could not load — check backend</span>
-        : <>
-            <span><b>Last restore drill:</b> {drillLabel}</span>
-            {lastDrill?.backup_filename && <span className="muted"> · {lastDrill.backup_filename}</span>}
-            {lastDrill?.failure_reason && <div className="backup-drill-detail">{lastDrill.failure_reason}</div>}
-            {drillOverdue && <div className="backup-drill-warning">Restore drill overdue — run <code>python scripts\restore_drill.py</code></div>}
-          </>}
-    </div>
-    <div className="button-row backup-toolbar">
-      <button className="btn-primary" disabled={busy} onClick={create}>{busy?'Creating verified backup…':'Create Verified PostgreSQL Backup'}</button>
-      <button className="btn-secondary" disabled={importBusy} onClick={()=>fileRef.current?.click()}>{importBusy?'Importing…':<><Icon name="folder" size={15} /> Import .ltbak File</>}</button>
-      <input ref={fileRef} type="file" accept=".ltbak" style={{display:'none'}} onChange={(e)=>{const f=e.target.files?.[0];if(f)importFile(f);e.target.value='';}}/>
-      <button className="btn-danger" onClick={()=>setShowPitr(true)}><Icon name="hourglass" size={15} /> Restore from Point-in-Time</button>
-      <button className="btn-ghost btn-sm" onClick={load}>Refresh</button>
-    </div>
-    {loading && rows.length===0 && <p className="muted"><span className="spinner" /> Loading backups…</p>}
-    {rows.map(r=><div className="claim-row backup-row" key={r.backup_id}>
-      <span className="backup-row-name">
-        <b className="backup-file-name" title={r.filename}>{r.filename}</b>
-        <span className="backup-row-meta" title={r.sha256 ? `SHA-256: ${r.sha256}` : undefined}>{r.state} · {r.sync_state||'—'}</span>
-        <span className="backup-row-time" title={r.verified_at ? new Date(r.verified_at).toLocaleString() : r.created_at ? new Date(r.created_at).toLocaleString() : ''}>
-          {' · '}{r.verified_at ? `Verified ${relativeBackupTime(r.verified_at)}` : r.created_at ? `Created ${relativeBackupTime(r.created_at)}` : 'No timestamp'}
-        </span>
-      </span>
-      <span className="backup-row-actions">
-        <button className="btn-secondary btn-sm" onClick={()=>verify(r.backup_id)}>Verify</button>
-        {r.state==='VERIFIED'&&r.sync_state!=='SYNCED'&&<button className="btn-secondary btn-sm" onClick={()=>sync(r.backup_id)}>Sync Google Drive</button>}
-        {r.state==='VERIFIED'&&<button className="btn-danger btn-sm" onClick={async()=>{if(!window.confirm('Restore this verified backup? Current database will be replaced after a safety backup.'))return;const pw=window.prompt('Admin password')||'';try{await api(`/backup/restore/${r.backup_id}?confirm=true&admin_password=${encodeURIComponent(pw)}`,{method:'POST'});toast.success('Restore completed. Please log in again if the server session was reset.')}catch(e){onError((e as Error).message)}}}>Restore</button>}
-      </span>
-    </div>)}
-    {!loading && rows.length===0 && <p className="muted">No backups yet. Create one to enable restore points.</p>}
-    {showPitr&&<PitrRestoreDialog onClose={()=>setShowPitr(false)}/>}
-  </section>
-}
 
 function DamageRestockPanel({onError}:{onError:(x:string)=>void}){
   const [rows,setRows]=useState<any[]>([]),[search,setSearch]=useState(''),[items,setItems]=useState<any[]>([]),[item,setItem]=useState(''),[qty,setQty]=useState('1'),[kind,setKind]=useState('DAMAGE'),[reason,setReason]=useState(''),[units,setUnits]=useState<any[]>([]),[picked,setPicked]=useState<string[]>([]),[busy,setBusy]=useState(false);

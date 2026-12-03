@@ -314,6 +314,14 @@ class BackupOut(BaseModel):
     verified_at: datetime | None
     sync_state: str = "LOCAL_ONLY"
     remote_path: str | None = None
+    # Chunk 18b — Google Drive upload queue state for the per-row retry UI.
+    # Independent from `state`/`sync_state`: a local VERIFIED backup is not the
+    # same thing as a successfully uploaded Google Drive copy.
+    queue_id: UUID | None = None
+    upload_status: str | None = None
+    upload_attempts: int | None = None
+    upload_error: str | None = None
+    upload_next_attempt_at: datetime | None = None
 
 class DrillStatusOut(BaseModel):
     status: str  # PASS | FAIL | NEVER

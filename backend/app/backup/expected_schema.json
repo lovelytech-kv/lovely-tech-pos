@@ -832,6 +832,12 @@
         },
         {
           "default": null,
+          "name": "last_scheduled_slot_at",
+          "nullable": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
           "name": "last_upload_at",
           "nullable": true,
           "type": "timestamp with time zone"

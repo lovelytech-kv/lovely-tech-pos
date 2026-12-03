@@ -1,3 +1,6 @@
+import asyncio
+import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 import re
@@ -6,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from app.api.deps import db_session, require_permission, current_user
 from app.backup.auto import create_verified_backup
+from app.backup.drill import run_restore_drill as _run_drill_service
 from app.backup.gdrive import rclone_installed, test_connection as gdrive_test_connection
 from app.backup.scheduled import BackupAlreadyRunning, run_backup_now
 from app.backup.service import create_postgres_dump, decrypt_backup_file, restore_postgres_backup, sync_backup_to_google_drive, BackupError
@@ -25,6 +29,7 @@ from app.schemas.backup import (
     BackupUploadRetryOut,
     GDriveStatusOut,
     GDriveTestOut,
+    RestoreDrillRunOut,
     UploadQueueCounts,
 )
 from app.services.backup_schedule import BackupScheduleError, get_config, update_config
@@ -32,6 +37,8 @@ from app.services.backup_schedule import BackupScheduleError, get_config, update
 router=APIRouter(prefix='/backup',tags=['backup'])
 
 DRILL_ACTION_TYPES = ('RESTORE_DRILL_PASS', 'RESTORE_DRILL_FAIL')
+DRILL_TIMEOUT_SECONDS = 60
+DRILL_LOG_LIMIT = 4000
 
 
 def _require_admin(user: User) -> None:
@@ -88,6 +95,61 @@ def _drill_payload(row: AuditLog | None) -> dict:
         'failure_reason': data.get('failure_reason'),
     }
 
+
+def _upload_queue_for_points(db: Session, point_ids) -> dict:
+    """Queue rows keyed by backup_point_id (one row per point by UNIQUE)."""
+    ids = list(point_ids)
+    if not ids:
+        return {}
+    rows = db.scalars(
+        select(BackupUploadQueue).where(BackupUploadQueue.backup_point_id.in_(ids))
+    ).all()
+    return {row.backup_point_id: row for row in rows}
+
+
+def _backup_out(point: BackupPoint, queue: BackupUploadQueue | None) -> BackupOut:
+    return BackupOut(
+        backup_id=point.id,
+        state=point.state,
+        filename=point.filename,
+        sha256=point.sha256,
+        created_at=point.created_at,
+        verified_at=point.verified_at,
+        sync_state=point.sync_state,
+        remote_path=point.remote_path,
+        queue_id=queue.id if queue else None,
+        upload_status=queue.status if queue else None,
+        upload_attempts=queue.attempts if queue else None,
+        upload_error=queue.last_error if queue else None,
+        upload_next_attempt_at=queue.next_attempt_at if queue else None,
+    )
+
+
+def _drill_failure_reason(logs: str) -> str | None:
+    """Last actionable error line from the drill log (never the whole log)."""
+    for line in reversed([line.strip() for line in logs.splitlines()]):
+        if line.startswith('ERROR:') or line.startswith('- '):
+            return line[:2000]
+    return None
+
+
+def _audit_manual_drill(db: Session, *, user: User, ok: bool,
+                        elapsed_seconds: float, returncode: int | None) -> None:
+    db.add(AuditLog(
+        branch_id=user.branch_id,
+        actor_user_id=user.id,
+        action_type='RESTORE_DRILL_MANUAL_RUN',
+        entity_type='BACKUP_POINT',
+        entity_id=None,
+        timestamp=datetime.now(timezone.utc),
+        after_json={
+            'ok': ok,
+            'elapsed_seconds': round(elapsed_seconds, 2),
+            'returncode': returncode,
+        },
+    ))
+    db.commit()
+
 @router.post('/create',response_model=BackupOut)
 def create(payload:BackupCreateIn,user:User=Depends(require_permission('BACKUP_MANAGE')),db:Session=Depends(db_session)):
     try:
@@ -113,12 +175,143 @@ def backup_status(user:User=Depends(current_user),db:Session=Depends(db_session)
 @router.get('/points',response_model=list[BackupOut])
 def points(user:User=Depends(require_permission('BACKUP_MANAGE')),db:Session=Depends(db_session)):
     rows=db.scalars(select(BackupPoint).where((BackupPoint.branch_id==user.branch_id)|(BackupPoint.branch_id.is_(None))).order_by(BackupPoint.verified_at.desc().nullslast()).limit(100)).all()
-    return [BackupOut(backup_id=x.id,state=x.state,filename=x.filename,sha256=x.sha256,created_at=x.created_at,verified_at=x.verified_at,sync_state=x.sync_state,remote_path=x.remote_path) for x in rows]
+    queues = _upload_queue_for_points(db, (x.id for x in rows))
+    return [_backup_out(x, queues.get(x.id)) for x in rows]
 
 @router.get('/last-drill',response_model=DrillStatusOut)
 def last_drill(user:User=Depends(current_user),db:Session=Depends(db_session)):
     """Latest restore-drill result. Read-only; also available to cashiers."""
     return DrillStatusOut(**_drill_payload(_latest_drill_row(db, user.branch_id)))
+
+def _safe_audit_manual_drill(db: Session, **kwargs) -> None:
+    try:
+        _audit_manual_drill(db, **kwargs)
+    except Exception:
+        # The drill result is the important output; a failed audit write must
+        # not turn a real PASS/FAIL into an unexplained HTTP 500.
+        db.rollback()
+
+
+def _create_fresh_backup_for_drill(db: Session, user: User):
+    """Create + verify a new backup immediately before a drill.
+
+    The drill compares a restored backup with the live source. A backup taken
+    hours ago will look "stale" as soon as a sale is recorded, so the UI offers
+    this option. The backup is a normal verified point (BACKUP_VERIFIED is
+    written by ``create_verified_backup``); a BACKUP_CREATED audit row records
+    that it was requested by the drill flow.
+    """
+    filename = (
+        'drill-fresh-'
+        + datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')
+        + '-'
+        + uuid.uuid4().hex[:6]
+        + '.ltbak'
+    )
+    point = create_verified_backup(db, branch_id=user.branch_id,
+                                   user_id=user.id, filename=filename)
+    try:
+        db.add(AuditLog(
+            branch_id=user.branch_id,
+            actor_user_id=user.id,
+            action_type='BACKUP_CREATED',
+            entity_type='BACKUP_POINT',
+            entity_id=point.id,
+            timestamp=datetime.now(timezone.utc),
+            after_json={
+                'filename': point.filename,
+                'sha256': point.sha256,
+                'manual': True,
+                'fresh_before_drill': True,
+            },
+            source_transaction_id=point.id,
+        ))
+        db.commit()
+    except Exception:
+        # The verified backup already exists; an audit failure must not make
+        # the drill look like it failed to prepare.
+        db.rollback()
+    return point
+
+
+@router.post('/run-drill', response_model=RestoreDrillRunOut)
+async def run_restore_drill(admin_password: str | None = None,
+                            create_fresh_backup_before: bool = False,
+                            user: User = Depends(require_permission('BACKUP_MANAGE')),
+                            db: Session = Depends(db_session)):
+    """Run the restore drill from the UI (admin, re-auth, SERVER only).
+
+    The drill is imported from ``app.backup.drill`` and called directly. This
+    works in development and in the packaged EXE: unlike the old implementation
+    it never launches ``sys.executable`` with a ``scripts/`` path (in a
+    PyInstaller build that is the POS application itself).
+
+    ``create_fresh_backup_before`` is optional and defaults to False for
+    backwards compatibility. When true a fresh verified backup is created
+    first; if that fails the drill is not attempted.
+    """
+    require_admin_reauth(user=user, password=admin_password, db=db,
+                         action='restore drill')
+    _require_server_role(db)
+
+    started = time.perf_counter()
+    fresh_note = ''
+    if create_fresh_backup_before:
+        try:
+            point = _create_fresh_backup_for_drill(db, user)
+            fresh_note = f'Created fresh verified backup {point.filename}.\n'
+        except Exception as exc:
+            elapsed = round(time.perf_counter() - started, 2)
+            reason = f'Fresh backup before the drill failed: {str(exc)[:1500]}'
+            _safe_audit_manual_drill(db, user=user, ok=False,
+                                     elapsed_seconds=elapsed, returncode=None)
+            return RestoreDrillRunOut(
+                ok=False,
+                status='FAIL',
+                elapsed_seconds=elapsed,
+                log_excerpt=(fresh_note + reason)[-DRILL_LOG_LIMIT:],
+                failure_reason=reason,
+            )
+
+    try:
+        result = await asyncio.wait_for(
+            asyncio.to_thread(_run_drill_service, None, True),
+            timeout=DRILL_TIMEOUT_SECONDS,
+        )
+    except asyncio.TimeoutError:
+        elapsed = round(time.perf_counter() - started, 2)
+        reason = f'Restore drill timed out after {DRILL_TIMEOUT_SECONDS} seconds'
+        logs = fresh_note + reason
+        _safe_audit_manual_drill(db, user=user, ok=False,
+                                 elapsed_seconds=elapsed, returncode=None)
+        return RestoreDrillRunOut(ok=False, status='FAIL', elapsed_seconds=elapsed,
+                                  log_excerpt=logs[-DRILL_LOG_LIMIT:],
+                                  failure_reason=reason)
+    except Exception as exc:
+        elapsed = round(time.perf_counter() - started, 2)
+        _safe_audit_manual_drill(db, user=user, ok=False,
+                                 elapsed_seconds=elapsed, returncode=None)
+        raise HTTPException(500, f'Could not run the restore drill: {exc}')
+
+    elapsed = round(time.perf_counter() - started, 2)
+    logs = fresh_note + result.log_text
+    ok = bool(result.ok)
+    reason = None
+    if not ok:
+        reason = (
+            _drill_failure_reason(result.log_text)
+            or (result.validation_issues[0] if result.validation_issues else None)
+            or f'Restore drill ended with status {result.status}'
+        )
+    _safe_audit_manual_drill(db, user=user, ok=ok, elapsed_seconds=elapsed,
+                             returncode=0 if ok else 1)
+    return RestoreDrillRunOut(
+        ok=ok,
+        status='PASS' if ok else 'FAIL',
+        elapsed_seconds=elapsed,
+        log_excerpt=logs[-DRILL_LOG_LIMIT:],
+        failure_reason=reason,
+    )
 
 @router.post('/verify/{backup_id}')
 def verify(backup_id:str,user:User=Depends(require_permission('BACKUP_MANAGE')),db:Session=Depends(db_session)):
@@ -367,6 +560,13 @@ def backup_status_plus(user: User = Depends(current_user), db: Session = Depends
             'upload_pending': counts.pending + counts.in_progress,
             'upload_problem': counts.abandoned > 0,
             'healthy': config.enabled and config.last_backup_error is None,
+            # Chunk 18b — safe read-only dashboard fields for cashiers. No local
+            # paths, remote names or raw error text are exposed.
+            'auto_enabled': config.enabled,
+            'gdrive_configured': bool(config.gdrive_enabled and (config.gdrive_remote or '').strip()),
+            'last_upload_success_at': config.last_upload_success_at,
+            'upload_failed': counts.failed,
+            'upload_abandoned': counts.abandoned,
         }
     if is_admin:
         out['sync_state'] = latest.sync_state if latest else None

@@ -1,61 +1,23 @@
-"""Shared safety guard for scripts that write to the database.
+"""Backwards-compatible import for the shared database safety guard.
 
-A seed/bootstrap/cleanup script must never silently target a production-like
-database. The guard is deliberately conservative:
-
-* a database whose name contains ``test`` is allowed;
-* ``lovely_tech_pos`` (production-like) always requires
-  ``LTPOS_ALLOW_NON_TEST_DB=1``;
-* any other non-test / empty / unparseable database name also requires the flag.
-
-Exit code 2 is used for a refused run, matching the other operator scripts.
+The implementation moved to ``backend/app/backup/safety.py`` so the packaged
+application (and the restore drill) does not depend on the repository's
+``scripts/`` folder. Existing operator scripts keep importing this module.
 """
 from __future__ import annotations
 
-import os
 import sys
+from pathlib import Path
 
-from sqlalchemy.engine.url import make_url
+_BACKEND_DIR = Path(__file__).resolve().parents[1] / "backend"
+if str(_BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(_BACKEND_DIR))
 
-ALLOW_ENV = "LTPOS_ALLOW_NON_TEST_DB"
+from app.backup.safety import (  # noqa: E402,F401
+    ALLOW_ENV,
+    assert_safe_target,
+    database_name,
+    print_target,
+)
 
-
-def database_name(database_url: str) -> str:
-    """Best-effort database name for operator-facing output."""
-    raw = (database_url or "").strip()
-    if not raw:
-        return "(empty)"
-    try:
-        return make_url(raw).database or "(empty)"
-    except Exception:
-        return "(unparseable)"
-
-
-def print_target(script_name: str, database_url: str) -> str:
-    """Show which database the process will touch before it touches anything."""
-    name = database_name(database_url)
-    print(f"{script_name} - target DB: {name}")
-    return name
-
-
-def assert_safe_target(
-    database_url: str,
-    *,
-    allow_non_test: bool | None = None,
-    script_name: str = "script",
-) -> None:
-    """Refuse to continue against a non-test DB without explicit approval."""
-    name = database_name(database_url)
-    allow_flag = os.environ.get(ALLOW_ENV) == "1"
-    allow = allow_flag or allow_non_test is True
-    is_test_db = "test" in name.lower()
-    is_production_db = "lovely_tech_pos" in name.lower() or (not is_test_db and not allow)
-
-    if is_production_db and not allow:
-        print(f"ERROR: Refusing to run against non-test DB: {name}")
-        print(f"{script_name} writes data and MUST NOT run against a production")
-        print("database without explicit approval.")
-        print("")
-        print(f"If this is INTENTIONAL, set {ALLOW_ENV}=1 and re-run.")
-        print("For testing, use lovely_tech_test* databases only.")
-        sys.exit(2)
+__all__ = ["ALLOW_ENV", "assert_safe_target", "database_name", "print_target"]
