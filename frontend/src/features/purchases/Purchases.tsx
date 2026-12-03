@@ -447,7 +447,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
     setHistoryLoading(true);
     try {
       const query = (term ?? serverQuery).trim();
-      const rows = await api<PurchaseSummary[]>(`/purchases${query ? `?q=${encodeURIComponent(query)}` : ''}`);
+      const rows = await api<PurchaseSummary[]>('/purchases' + (query ? `?q=${encodeURIComponent(query)}` : ''));
       if (requestId !== historyReqRef.current) return;
       setHistory(rows);
       setHistoryLoaded(true);

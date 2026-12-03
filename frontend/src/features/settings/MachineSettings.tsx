@@ -36,7 +36,7 @@ async function verifyAdmin(serverUrl: string, username: string, password: string
   }
 }
 
-export function MachineSettings({ isAdmin }: { isAdmin: boolean }) {
+export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boolean; onConfigureServer?: () => void }) {
   const [identity, setIdentity] = useState<MachineIdentity | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -358,7 +358,7 @@ export function MachineSettings({ isAdmin }: { isAdmin: boolean }) {
   if (loading) {
     return (
       <div className="glass-panel settings-card" style={{ gridColumn: '1 / -1' }}>
-        <div className="settings-card-title"><div><h3>Machine Role &amp; Connection</h3><p className="muted">Loading…</p></div><span className="settings-symbol"><Icon name="monitor" size={20} /></span></div>
+        <div className="settings-card-title"><div><h3>This Machine</h3><p className="muted">Loading…</p></div><span className="settings-symbol"><Icon name="monitor" size={20} /></span></div>
         <div style={{ textAlign: 'center', padding: '1rem' }}><span className="spinner" /></div>
       </div>
     );
@@ -366,7 +366,7 @@ export function MachineSettings({ isAdmin }: { isAdmin: boolean }) {
   if (loadError || !identity) {
     return (
       <div className="glass-panel settings-card" style={{ gridColumn: '1 / -1' }}>
-        <div className="settings-card-title"><div><h3>Machine Role &amp; Connection</h3><p className="muted">Could not load machine identity.</p></div><span className="settings-symbol"><Icon name="monitor" size={20} /></span></div>
+        <div className="settings-card-title"><div><h3>This Machine</h3><p className="muted">Could not load machine identity.</p></div><span className="settings-symbol"><Icon name="monitor" size={20} /></span></div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
           <p className="muted" style={{ margin: 0, fontSize: '0.8rem' }}>{loadError ?? 'Machine identity not available'}</p>
           <button type="button" className="btn-secondary" onClick={() => void load()}>Retry</button>
@@ -381,7 +381,10 @@ export function MachineSettings({ isAdmin }: { isAdmin: boolean }) {
     <>
       <div className="glass-panel settings-card" style={{ gridColumn: '1 / -1' }}>
         <div className="settings-card-title">
-          <div><h3>Machine Role &amp; Connection</h3><p className="muted">This laptop's role on the shop network. Role changes require reboot.</p></div>
+          <div>
+            <h3>This Machine</h3>
+            <p className="muted">SERVER: stores all shop data. CLIENT: connects to a SERVER laptop over the LAN.</p>
+          </div>
           <span className="settings-symbol"><Icon name="monitor" size={20} /></span>
         </div>
         <div style={{ display: 'grid', gap: '0.85rem' }}>
@@ -414,6 +417,30 @@ export function MachineSettings({ isAdmin }: { isAdmin: boolean }) {
             <div className={`connection-status ${connResult.ok ? 'ok' : 'fail'}`}>
               {connResult.ok ? <Icon name="success-check" size={14} /> : <Icon name="close-x" size={14} />} {connResult.message}{connResult.shopName && ` — ${connResult.shopName}`}
             </div>
+          )}
+
+          {!isServer && (
+            <>
+              <div className="settings-section-divider" />
+              <div style={{ display: 'grid', gap: '0.5rem' }}>
+                <div>
+                  <small className="muted" style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em' }}>Server Discovery</small>
+                  <p className="muted" style={{ margin: '0.25rem 0 0', fontSize: '0.78rem' }}>
+                    Automatic LAN discovery is the default. Manual override is a fallback for Admins when discovery fails.
+                  </p>
+                </div>
+                {isAdmin && onConfigureServer && (
+                  <div>
+                    <button type="button" className="btn-secondary" onClick={onConfigureServer}>Configure server manually</button>
+                  </div>
+                )}
+                {!isAdmin && (
+                  <p className="muted" style={{ margin: 0, fontSize: '0.72rem' }}>
+                    Ask an administrator to configure or rediscover the server.
+                  </p>
+                )}
+              </div>
+            </>
           )}
 
           <div className="setup-form-row" style={{ marginTop: '0.25rem' }}>
