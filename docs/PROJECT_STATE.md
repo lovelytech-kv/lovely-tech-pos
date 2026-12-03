@@ -1,8 +1,8 @@
 # LOVELY TECH POS — MASTER PROJECT STATE
 
-**Last Updated:** 2026-11-30 (after Chunk 16 fully closed — World Standards + post-regression fixes)
-**Version:** Backend 0.6.0 | Migration: `0052_invoice_show_balance` (head)
-**Status:** Chunk 16 CLOSED (16 + 16b + 16c + 16d + merge-fix; Test Worker 31 PASS / 3 non-blocking test-spec artifacts / 0 BLOCKED; User smoke 8/8 PASS). Main = `2bb0a86`. Next: Chunk 17 (Double-entry ledger + restore drill).
+**Last Updated:** 2026-12-03 (Chunk 18 series CLOSED — auto backup + GDrive + backup UI + packaged-safe drill)
+**Version:** Backend 0.6.0 | Migration: `0057_backup_schedule_slot` (head)
+**Status:** Chunk 18 series CLOSED (18a → 18b-fix). Main = `1ae60e0`. Next: Chunk 18c (Backup management — cleanup + GDrive account change), then Chunk 19 (Windows startup + update checker).
 **System NOT live** — shop using manual method. No real customer data. Production DB `lovely_tech_pos` = test data (352 users, mostly TEST_* prefixed).
 
 ---
@@ -32,14 +32,14 @@
 
 ## 3. GIT STATE
 
-**main = `2bb0a86`** — Chunk 16 fully merged (16 + 16b + 16c + 16d + merge-fix + snapshot regeneration)
-**Branches (recent):**
-- `main` (production) — at `2bb0a86`
-- `chunk-16-standards` — merged (`36b781d`)
-- `chunk-16b-small-fixes` — merged (`d4931d8`, merge commit `c605c56`, snapshot regen `2bb0a86`)
-- Historical: `security-session-1`, `purchases-redesign-3b5`, `deep-polish-3d4a`, `deep-polish-3d4b` (all merged)
+**main = `1ae60e0`** — Chunk 18 series fully merged (18a + 18a-fix + 18b + 18b-fix)
 
-**Next branch:** `chunk-17-ledger` (create from `2bb0a86`)
+**Branches (recent):**
+- `main` (production) — at `1ae60e0`
+- Merged: `chunk-18a-auto-backup`, `chunk-18b-backup-ui`
+- Historical: `chunk-17a-ledger`, `chunk-17b-reports`, `chunk-17c-restore-drill`, `chunk-17d-drill-fix`, `chunk-17e-cleanup`, `chunk-16-*` (all merged)
+
+**Next branch:** `chunk-18c-backup-mgmt` (create from `1ae60e0`)
 
 ---
 
@@ -141,6 +141,100 @@ Glass-lite cards + layered shadows, accent glow on active nav icons, header cloc
 **Merge-fix (~30 min):** Resolved 3 conflicts (`.env.example`, `config.py`, `styles.css` — union strategy); regenerated stale snapshot
 ---
 
+### Chunk 17a — Movement Ledger + Backfill (2026-12-01)
+**Merged to main:** `c006b65`. Test Worker 51 PASS / 2 non-blocking / 0 BLOCKED. User smoke 5/5. Reconcile CLEAN.
+
+**Scope (~5 hrs, backend-only):**
+- Migration `0053_ledger_entries`: append-only ledger table (17 columns, CHECK constraints, unique expression index preventing double-post)
+- `services/ledger.py` (732 lines): 12 movement builders + `post_ledger_entries()` (INSERT ON CONFLICT DO NOTHING, never commits — atomic with source)
+- Hooks: sales, void, returns, expenses (approval), other_income, credit_settlements, repair_payments, repair_delivered, repair_cancelled, damage_loss, day_end_reload, other_cash_in, purchase_cost_completed
+- `scripts/backfill_ledger.py`: idempotent historical backfill (204 initial rows)
+- `scripts/reconcile_ledger.py`: read-only verification against operational tables
+- `GET /api/v1/ledger/summary`: admin-only, read-only
+- Regenerated `scripts/expected_schema.json` to 69 tables
+
+### Chunk 17b — 4 Report UIs + entry_date fix (2026-12-01)
+**Merged to main:** `c006b65`. Test Worker 51 PASS / 2 non-blocking / 0 BLOCKED.
+- Migration `0054_ledger_entry_date_local` — entry_date = Asia/Colombo local date
+- `/ledger/summary` extended: cash_flow (Cash/Card/Online/Total × In/Out/Net), profit.by_day, cash_in_hands.by_day
+- 4 report UIs (Profit replaced + Cash Flow + Cash In Hands + Cash Drawer) — dropdown pattern, admin-only
+- Backend tests: 17 new ledger tests (all pass)
+- Legacy `ReportService.sales_summary` deprecated, kept for Home dashboard + comparison
+- Q5=A (replace Profit UI calculation with ledger), Q6=A (all reports admin-only), Q8=A (backfill migration 0054)
+
+### Chunk 17b-fix — Production safety guard (2026-12-01)
+**Same merge as 17b.** `scripts/_db_safety.py` with `assert_safe_target()`. `bootstrap_security.py` + `cleanup_test_users.py` gated. Read-only scripts print target DB. Triggered by 17b incident (worker ran bootstrap_security without LTPOS_ENV_FILE → targeted pos DB → 2 users created, cleaned up immediately).
+
+### Chunk 17c — Restore drill + env hardening + test fix (2026-12-02)
+**Merged to main:** `9dff2ee` (with 17c-fix). Test Worker 44 PASS / 2 FAIL (P1 drill audit_log bug, P4 mobile nav break).
+- `scripts/restore_drill.py` — automated restore into `lovely_tech_restore_test`, row-count + 5 spot-check + alembic + schema drift + elapsed
+- `docs/restore-drill.md` (Sinhala + English), `docs/release-checklist.md`
+- `test_purchase_contract.py` fixed (stale hasattr assertion → service contract test)
+- Triggered by 17c incident (test run from repo root → config fallback → pos DB → 3 login_events audit rows, append-only, cannot delete — documented artifacts)
+
+### Chunk 17c-fix — CWD-independent config (2026-12-02)
+**Same merge as 17c.** Root cause closed:
+- `config.py`: `.env` resolved relative to `backend/` (CWD-independent), `database_url` required (no default), refuse if no `.env`
+- Root `conftest.py` + `backend/conftest.py` shim — refuse non-test DBs
+- `backend/.env.example` safety header
+- 10 cases verified (from any CWD, no env, LTPOS_ENV_FILE override, prod refusal)
+
+### Chunk 17d — Drill audit_log fix + key rotation + nav (2026-12-02)
+**Merged to main:** `adfcb07`. Test Worker 45 PASS / 1 FAIL (stale test assertion, fixed in 17e).
+- `audit_log` + `login_events` capture-at-dump-start (tolerance 5) — drill PASS on fresh backup, FAIL on stale
+- `POS_EMERGENCY_KEY` rotated; `.env.example` = CHANGE_ME placeholder (old key in git history b917757, dead)
+- Mobile "More" nav toggle at ≤900px — all 18 screens accessible
+- Backup page: relative timestamps, last drill status, >30-day overdue warning, `/backup/last-drill` endpoint
+- RESTORE_DRILL_PASS/FAIL audit rows
+
+### Chunk 17e — Test fix + drill retry + UX polish (2026-12-02)
+**Merged to main:** `3e7478c`. User smoke 12/12 PASS.
+- `test_cashier_backup_status_shows_only_status_and_time` assertion updated for `last_drill` field
+- Drill `dropdb` retry: 3 attempts (0.5s, 1.0s backoff), tested 3 scenarios
+- `backend/.env.backup` deleted (old key copy)
+- Backup page: fetch error distinct from never-run, warning contrast AA both themes, clean row format
+- `/health` includes `"build": "<git-sha>"` — verify restart took effect
+
+**Worker judgment calls (all approved):**
+1. Damaged return: COGS_REVERSAL + LOSS (nets to zero — original cost once)
+2. Refund cash per ReturnPayment (not completion) — supports partial refunds
+3. Damage restock reversal via EXPENSE_REVERSAL
+4. Repair revenue = Repair.final_amount (matches existing report)
+5. Reconciliation formula corrected (my spec oversimplified — worker built true formula)
+6. Historical voided sales backfilled as sale + reversal pair
+7. entry_date UTC — flagged for 17b fix (Sri Lanka local date)
+
+**17b follow-ups:**
+- entry_date UTC → Sri Lanka local (16b class bug)
+- Existing Cash In Hands includes reloads (wrong per §11) — align to ledger semantics
+- 4 report UIs (Profit, Cash Flow, Cash In Hands, Cash Drawer)
+- Restore drill procedure
+- test_purchase_contract investigation
+- Add backend tests for ledger_entries (currently manual QA only)
+
+### Chunk 18a + 18a-fix — Auto Scheduled Backup + GDrive Upload (2026-12-02)
+**Merged to main:** `96f9e0d`. Test Worker 47 PASS / 3 FAIL (A3 snapshot drift, I2 drill false-fail, J5 test15 pollution — A3+I2 fixed in 18b Phase 0).
+- Migrations: `0055_backup_schedule`, `0056_backup_upload_queue`, `0057_backup_schedule_slot`
+- Services: `backup_schedule.py` (validation + catch-up slot logic), `scheduled.py` (runner + advisory lock 77018), `gdrive.py` (rclone wrapper, download-back verify, error mapping)
+- API: `/backup/schedule` GET+PUT, `/backup/gdrive/test-connection`, `/backup/gdrive/status`, `/backup/status/plus`, `/backup/run-now`, `/backup/upload/retry/{id}`, `/backup/upload/retry-all-abandoned`
+- **T1-T5 hardening (18a-fix):** SERVER role gate, always-download SHA verify (no rclone sha256sum), manual retry endpoints, orphan backup reconciliation, slot-based missed-run detection
+- Scheduler: advisory lock 77018, 60s tick, catch-up with cooldown, orphan reconciliation, 10-attempt backoff (5m→24h), ABANDONED after 10 fails
+- **Q9=In-App Guided Setup (rclone manual once + UI status), Q10=configurable schedule via DB, Q11=ShopName/YYYY/MM folders, Q12=banner + dashboard alerts**
+
+### Chunk 18b + 18b-fix — Backup UI + Packaged-Safe Drill (2026-12-03)
+**Merged to main:** `1ae60e0`. User smoke 14/15 PASS (2 N/A for retry — no failed rows).
+- **Phase 0:** `expected_schema.json` regenerated for 0057 (moved to `backend/app/backup/` for packaged-mode)
+- **Settings UI:** GDrive connection card (Not Connected/Connected/Failed states — no false positive), Test Connection with real backend error, remote/folder inputs, schedule enable toggle + 24-hour time picker + "Sri Lanka Time (Asia/Colombo)", confirm-on-discard guard
+- **Backup page:** dual Local/Google Drive status columns (never conflated), summary cards, Retry Upload (single + bulk), Restore Drill button (UI-driven, packaged-safe), fresh-backup-before-drill prompt (>6h stale), existing create/restore/PITR preserved
+- **Dashboard:** Backup Status widget (local <24h green / 24-48h amber / >48h red; GDrive separate row; disabled = neutral gray; Cashier read-only)
+- **18b-fix:** drill extracted to `backend/app/backup/drill.py` (importable, no Python subprocess in packaged EXE), `expected_schema.json` moved to package, CLI thin wrapper, fresh-backup UX
+- **Docs:** `docs/gdrive-setup.md` (bilingual, no credentials) + `frontend/public/docs/` mirror
+- **Tests:** 83 backup tests pass, 121 frontend (2 pre-existing startup-discovery fails), drill CLI unchanged
+
+### Chunk 18c — Backup Management (in progress — next session)
+- Delete backup (single + bulk by age) — local + GDrive cascade + soft-delete DB + audit
+- GDrive account change UI instructions
+
 ## 5. LOCKED DECISIONS (30 items — DO NOT CHANGE)
 
 ### Original (1-12)
@@ -181,7 +275,16 @@ Glass-lite cards + layered shadows, accent glow on active nav icons, header cloc
 33. **Receipt format (locked)** — `TOTAL AMOUNT` / `Cash` / `Card` / `Online Transfer` / `Balance` (Sri Lankan standard). Cash = amount customer handed over (not bill total). Balance = paid − bill (shows even if 0). Two independent editor toggles (`show_tendered` = payment breakdown, `show_balance` = balance line). Old `show_payment_method` summary suppressed when `show_tendered` is ON.
 34. **JSON structured logging (locked)** — every backend log line is JSON with `request_id` + optional `user_id`; tokens/passwords/PII redacted. `X-Request-ID` header echoed on responses.
 35. **NTP time sync (locked)** — measure-only, never auto-adjust OS clock. `/api/v1/system/time` exposes offset. Frontend `todayLocal()` uses server time; drift banner when > 5 min.
-
+36. **Movement ledger (locked)** — `ledger_entries` append-only table (0053). Every financial event posts ledger rows atomically with source transaction. `post_ledger_entries()` uses INSERT ON CONFLICT DO NOTHING; no UPDATE/DELETE paths. Ledger is source of truth for profit/cash reports.
+37. **Ledger reports (locked)** — Profit / Cash Flow / Cash In Hands / Cash Drawer (admin-only). Dropdown selector (existing Reports tab pattern); simultaneous panels = Phase 5 backlog. Cash In Hands excludes reloads (per §11); reloads only in Cash Drawer.
+38. **entry_date = Sri Lanka local (locked)** — ledger `entry_date` uses Asia/Colombo date (0054 migration). Matches `today_local()` from 16b.
+39. **Restore drill (locked)** — `scripts/restore_drill.py` into `lovely_tech_restore_test` only. Q2 manual drill (row-count + 5 spot-check + elapsed). Auto-scheduled drill = Phase 5. `DROP DATABASE` retries 3×.
+40. **Env resolution (locked)** — `.env` resolved relative to `backend/` (CWD-independent). `database_url` required (no default). Test DBs must contain "test" in name (root `conftest.py`). Seed/cleanup scripts gated by `assert_safe_target()`.
+41. **Backup schedule (locked)** — migration 0055, one config per branch, `enabled=false` default (user must opt in), `schedule_time=23:00` default (Sri Lanka), configurable via Settings UI (admin+reauth). Slot-based missed-run catch-up (migration 0057 `last_scheduled_slot_at`).
+42. **GDrive upload queue (locked)** — migration 0056, 10-attempt backoff (5m→24h), ABANDONED after 10 fails, manual retry endpoints, orphan reconciliation each tick (30d window, 5/tick).
+43. **Advisory lock 77018 (locked)** — single session holds lock throughout scheduled+manual backup. Manual + scheduled use same lock. Exception-safe release in finally.
+44. **SERVER-only scheduler (locked)** — `_machine_role()` gate in main.py lifespan. CLIENT returns 503 on `/backup/schedule`, `/backup/gdrive/*`, `/backup/run-now`, `/backup/upload/retry*`.
+45. **Packaged-safe drill (locked)** — `backend/app/backup/drill.py` (importable). `scripts/restore_drill.py` = thin CLI wrapper. No `sys.executable` subprocess to self. `expected_schema.json` lives in `backend/app/backup/` (must be in PyInstaller bundle).
 ---
 
 ## 6. 12 QUALITY GATES (MANDATORY)
@@ -234,18 +337,22 @@ G1 validation | G2 client+server sync | G3 modal safety | G4 loading state | G5 
 
 ---
 
-## 10. NEXT IMMEDIATE ACTION — Chunk 17 (Double-entry ledger + restore drill)
+## 10. NEXT IMMEDIATE ACTION — Chunk 18 (Auto scheduled backup + Google Drive)
 
-**~4 hrs. Branch `chunk-17-ledger` (create from `2bb0a86`).**
+**~5-6 hrs. Branch `chunk-18-auto-backup` (create from `3e7478c`).**
 
-**Scope (spec to be locked by manager before worker prompt):**
-1. Ledger table — append-only immutable financial movement table (every sale/purchase/expense/return/payment/repair creates ledger rows)
-2. Separation: Profit (P&L) vs Cash In Hands (all approved flows) vs Cash Drawer (physical cash)
-3. Reconciliation script: verify ledger totals match operational tables
-4. Restore drill procedure: documented PowerShell + test script (validates backup is restorable)
-5. Accounting reports: Profit statement, Cash Flow (by method), Cash In Hands, Cash Drawer
+**Scope (spec confirm before prompt):**
+1. Windows Task Scheduler registration (nightly backup at configurable time)
+2. rclone Google Drive sync — uploaded verified backups to shop's GDrive
+3. Queued backup retry on network failure (per §15)
+4. Backup verification + alerting on failure
+5. Reuse 17c-fix `assert_safe_target()` pattern for any new scripts
 
-**Prerequisite:** User confirms 4 clarifying questions (in chat) before prompt is written.
+**Q1-Q4 clarify before prompt:**
+- Q1: rclone config — manual setup by user once, or guided wizard?
+- Q2: Schedule — fixed nightly time, or configurable via Settings UI?
+- Q3: GDrive folder structure — flat, dated subfolders, or by shop UUID?
+- Q4: Failure alerting — backup page banner, OS toast, or both?
 
 ---
 
@@ -254,16 +361,18 @@ G1 validation | G2 client+server sync | G3 modal safety | G4 loading state | G5 
 | Chunk | Scope | Est. |
 |---|---|---|
 | **16** | ~~World Standards: NTP + JSON logging + FK audit + graceful degradation + schema drift check script~~ **DONE 2026-11-30** (`0050`, `0051`, `0052`) | ✅ |
-| **17** | Double-entry ledger (Cash vs Profit) + restore drills | ~4 hrs |
-| **18** | Auto scheduled backup (cron) + **Google Drive sync + import** (rclone) | ~5-6 hrs |
+| **17** | **Chunk 17 series — DONE 2026-12-02** | ✅ |
+| **17a–17e** | ~~Movement ledger (0053/0054) + 4 reports + restore drill + safety hardening + UX polish~~ **DONE** (`3e7478c`) | ✅ |
+| **18** | **Chunk 18 series — DONE 2026-12-03** | ✅ |
+| **18a–18b-fix** | ~~Auto backup + GDrive + 4 UI screens + packaged-safe drill~~ **DONE** (`1ae60e0`) | ✅ |
+| **18c** | Backup management — delete old backups (single + bulk), GDrive account change UI | ~2 hrs |
 | **19** | Windows startup (autostart) + GitHub releases update checker | ~3 hrs |
 | **20** | Auto error logging (frontend + backend) + crash report | ~2 hrs |
-| **22** | Hardware testing 1: power-cut test, LAN 2-laptop concurrent test | ~4 hrs |
-| **23** | Hardware testing 2: ESC/POS thermal printer + USB barcode scanner | ~4 hrs |
-| **24** | Full installer: PyInstaller + PostgreSQL bundled + NSIS + **rebuild dist from latest source** + npm audit fix (dev vulns) | ~6 hrs |
-| **25** | Documentation 1: Deployment + DR guide (Sinhala + English) | ~4 hrs |
-| **26** | Documentation 2: User + admin manuals | ~4 hrs |
-| **Total** | | **~40-45 hrs** |
+| **22** | Hardware testing 1: power-cut test, LAN concurrent | ~4 hrs |
+| **23** | Hardware testing 2: ESC/POS printer, barcode scanner | ~4 hrs |
+| **24** | Full installer + npm audit fix + Tauri bundling | ~6 hrs |
+| **25** | Docs: Deployment + DR guide (Sinhala + English) | ~4 hrs |
+| **26** | Docs: User + admin manuals | ~4 hrs |
 
 **Deferred to post-v1.0:**
 - Image upload + `.ltbak` V3 (image backup)
@@ -276,6 +385,10 @@ G1 validation | G2 client+server sync | G3 modal safety | G4 loading state | G5 
 - Pagination for `GET /items/admin-list` (200-row cap)
 - Full variant migration of remaining legacy buttons (purchases flow)
 
+### Post-17 backlog (dedicated sessions):
+- ITEM_EDIT drift fix (test15 cashier role missing permission) + test DB cleanup (865→931 e2e users) + startup-discovery.test.tsx fix + 6 non-ITEM_EDIT suite failures — one session before Chunk 24
+- Reports UI simultaneous panels (dropdown → 4 panels) — Phase 5
+- UI polish batch: Reports toolbar 800px, mobile nav vertical space, Cash/Day overflow, POS POS label, etc. — Phase 5
 ---
 
 ## 12. RESUME INSTRUCTIONS — New Manager Chat
@@ -324,5 +437,30 @@ G1 validation | G2 client+server sync | G3 modal safety | G4 loading state | G5 
 - **Schema drift check** — `python scripts/check_schema_drift.py` must return `RESULT: CLEAN` before every merge
 - **NTP measure-only** — never auto-adjust OS clock
 - **Merge conflict pattern** — when main moved (Chunk 16) before branch merge (16b), `config.py` / `.env.example` / `styles.css` conflict. Resolution = union strategy. Always run `git diff --stat main..branch` before merge command.
+
+### Chunk 17 series facts (2026-12-02)
+- **Migration head = `0054_ledger_entry_date_local`** — 0053 ledger_entries, 0054 entry_date local
+- **Ledger is append-only** — never UPDATE/DELETE application code. Migration 0054 is the only backfill exception
+- **Reports tab = dropdown selector** (Profit/Cash Flow/Cash In Hands/Cash Drawer) — 4 simultaneous panels deferred Phase 5
+- **`/health` includes `build` field** (git sha) — verify restart took effect; use when debugging "stale backend" issues
+- **Restore drill** = `python scripts\restore_drill.py --force` — PASS in ~6s on fresh backup, FAIL on stale. Drill writes RESTORE_DRILL_PASS/FAIL audit rows
+- **Config hardening** — `database_url` required, no default. Test DBs must contain "test" (root + backend conftest)
+- **Safety guard pattern** — `scripts/_db_safety.py::assert_safe_target()` — reuse for any new seed/bootstrap script
+- **Production incidents documented (system NOT live, zero real impact):**
+  - 2026-12-01: 3 LOGIN_FAILED audit rows in `lovely_tech_pos.login_events` from e2e_admin_* attempts (append-only, cannot delete, harmless)
+  - 2026-12-01: 2 test users created in `lovely_tech_pos.users` by bootstrap_security.py without LTPOS_ENV_FILE (deleted, 352 users restored)
+- **POS_EMERGENCY_KEY rotated 2026-12-02** — old key in git history commit b917757 (dead, safe). Rotate again on deploy if git repo ever shared
+- **Stale backend detection** — kill orphaned uvicorn workers before restart: `Get-Process | Where-Object {$_.ProcessName -eq 'python'}`. `/health.build` confirms which sha is running
+- **Full backend suite baseline** — `test15` has ~350 e2e users (pollution from repeated tests). Not blocking, cleanup session planned before Chunk 24
+
+### Chunk 18 series facts (2026-12-03)
+- **Migration head = `0057_backup_schedule_slot`** — 0055 schedule config, 0056 upload queue, 0057 slot tracking
+- **Backup schedule default OFF** — `enabled=false` on seed. Admin must enable in Settings. Never auto-enables.
+- **rclone is external** — not bundled in code. User installs once (`winget install Rclone.Rclone`) + `rclone config`. Documented in `docs/gdrive-setup.md`. Chunk 24 installer will add wizard wrapper.
+- **Drill service** = `backend/app/backup/drill.py::run_restore_drill()`. Importable. CLI `scripts/restore_drill.py` is a wrapper. Endpoint `POST /backup/run-drill?create_fresh_backup_before=bool`. UI button in Backup page.
+- **`expected_schema.json` location = `backend/app/backup/expected_schema.json`** — NOT `scripts/`. Updated all references. Must be in PyInstaller bundle (Chunk 24).
+- **Local backup ≠ GDrive upload** — two independent statuses in UI. Never conflate. "Local VERIFIED + Drive NOT_QUEUED" is a valid state that means "safe locally, not synced to cloud".
+- **Auto-backup disabled** = neutral gray in UI (NOT red). User chose it.
+- **Backup Management (18c, in progress)** — delete old backups, GDrive account change. Currently: no UI for these. Chunk 24 installer will wrap GDrive reconnect wizard.
 
 END OF PROJECT STATE
