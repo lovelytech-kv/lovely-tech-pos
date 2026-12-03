@@ -220,7 +220,8 @@ def setup_status(db: Session = Depends(db_session)):
         from app.models.backup import BackupPoint
         available_local_backups = int(db.scalar(
             select(func.count()).select_from(BackupPoint).where(
-                BackupPoint.state.in_(['VERIFIED', 'IMPORTED'])
+                BackupPoint.state.in_(['VERIFIED', 'IMPORTED']),
+                BackupPoint.deleted_at.is_(None),
             )
         ) or 0)
     except Exception:

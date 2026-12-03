@@ -98,3 +98,56 @@ class RestoreDrillRunOut(BaseModel):
     elapsed_seconds: float
     log_excerpt: str
     failure_reason: str | None = None
+
+
+# ---------------------------------------------------------------------------
+# Chunk 18c - backup management (single delete + age-based cleanup)
+# ---------------------------------------------------------------------------
+class BackupDeleteOut(BaseModel):
+    ok: bool
+    backup_id: UUID
+    filename: str
+    local_deleted: bool
+    local_error: str | None = None
+    # ``remote_deleted`` is only meaningful when ``remote_attempted`` is true.
+    # A point that was never uploaded is local-only, not a remote failure.
+    remote_attempted: bool = False
+    remote_deleted: bool = False
+    remote_error: str | None = None
+
+
+class BackupCleanupPreviewIn(BaseModel):
+    older_than_days: int = Field(default=30, ge=7, le=365)
+    keep_latest_verified: bool = True
+
+
+class BackupCleanupCandidate(BaseModel):
+    backup_id: UUID
+    filename: str
+    created_at: datetime
+    size_bytes: int | None = None
+    remote_queued: bool = False
+
+
+class BackupCleanupPreviewOut(BaseModel):
+    candidates: list[BackupCleanupCandidate]
+    count: int
+    total_size_bytes: int
+    will_keep_latest_verified: bool
+
+
+class BackupCleanupExecuteIn(BackupCleanupPreviewIn):
+    admin_password: str
+
+
+class BackupCleanupFailure(BaseModel):
+    backup_id: UUID
+    error: str
+
+
+class BackupCleanupExecuteOut(BaseModel):
+    deleted_count: int
+    failed: list[BackupCleanupFailure]
+    remote_deleted_count: int
+    local_deleted_count: int
+    more_remaining: int = 0

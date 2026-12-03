@@ -24,6 +24,9 @@ class BackupPoint(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     imported_by: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey('users.id', ondelete='RESTRICT'))
     source_filename: Mapped[str | None] = mapped_column(String(300))
     source_metadata: Mapped[dict | None] = mapped_column(JSONB)
+    # Chunk 18c — soft delete. Restore events and audit rows still point at the
+    # backup, so the row stays; every active query filters deleted_at IS NULL.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     __table_args__ = (Index('ix_backup_points_state', 'state', 'verified_at'), Index('ix_backup_points_sync_state','branch_id','sync_state','verified_at'),)
 
 class RestoreEvent(UUIDPrimaryKeyMixin, TimestampMixin, Base):

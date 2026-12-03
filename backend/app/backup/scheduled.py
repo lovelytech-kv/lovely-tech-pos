@@ -353,6 +353,7 @@ class ScheduledBackupRunner:
                 BackupPoint.state == "VERIFIED",
                 BackupPoint.created_at >= oldest,
                 BackupPoint.created_at < newest,
+                BackupPoint.deleted_at.is_(None),
                 ~BackupPoint.id.in_(queued),
             )
             .order_by(BackupPoint.created_at)
@@ -428,6 +429,11 @@ class ScheduledBackupRunner:
 
     def _process_upload(self, db: Session, row: BackupUploadQueue,
                         config: BackupScheduleConfig | None = None) -> bool:
+        # The queue only selects PENDING rows, but ``process_new_backup_upload``
+        # can be handed a row directly. Never revive a CANCELLED/terminal row
+        # (e.g. one cancelled because its backup was deleted).
+        if row.status not in ("PENDING", "IN_PROGRESS"):
+            return False
         now = _now()
         row.status = "IN_PROGRESS"
         row.updated_at = now
@@ -441,6 +447,9 @@ class ScheduledBackupRunner:
 
         if point is None:
             error = "Backup point no longer exists"
+        elif point.deleted_at is not None:
+            # A delete that raced a queued upload must never upload the file.
+            error = "Backup was deleted; upload refused"
         elif point.state != "VERIFIED":
             error = f"Backup point is not verified (state={point.state}); upload refused"
         else:
