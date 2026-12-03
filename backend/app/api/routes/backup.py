@@ -1,7 +1,6 @@
-import shutil
-import subprocess
-import sys
+import asyncio
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 import re
@@ -10,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from app.api.deps import db_session, require_permission, current_user
 from app.backup.auto import create_verified_backup
+from app.backup.drill import run_restore_drill as _run_drill_service
 from app.backup.gdrive import rclone_installed, test_connection as gdrive_test_connection
 from app.backup.scheduled import BackupAlreadyRunning, run_backup_now
 from app.backup.service import create_postgres_dump, decrypt_backup_file, restore_postgres_backup, sync_backup_to_google_drive, BackupError
@@ -37,9 +37,6 @@ from app.services.backup_schedule import BackupScheduleError, get_config, update
 router=APIRouter(prefix='/backup',tags=['backup'])
 
 DRILL_ACTION_TYPES = ('RESTORE_DRILL_PASS', 'RESTORE_DRILL_FAIL')
-# backend/app/api/routes/backup.py -> repo root
-REPO_ROOT = Path(__file__).resolve().parents[4]
-DRILL_SCRIPT = REPO_ROOT / 'scripts' / 'restore_drill.py'
 DRILL_TIMEOUT_SECONDS = 60
 DRILL_LOG_LIMIT = 4000
 
@@ -186,14 +183,6 @@ def last_drill(user:User=Depends(current_user),db:Session=Depends(db_session)):
     """Latest restore-drill result. Read-only; also available to cashiers."""
     return DrillStatusOut(**_drill_payload(_latest_drill_row(db, user.branch_id)))
 
-def _as_text(value) -> str:
-    if value is None:
-        return ''
-    if isinstance(value, bytes):
-        return value.decode('utf-8', errors='replace')
-    return str(value)
-
-
 def _safe_audit_manual_drill(db: Session, **kwargs) -> None:
     try:
         _audit_manual_drill(db, **kwargs)
@@ -203,82 +192,119 @@ def _safe_audit_manual_drill(db: Session, **kwargs) -> None:
         db.rollback()
 
 
-def _drill_interpreter() -> str | None:
-    """A real Python interpreter for the drill script.
+def _create_fresh_backup_for_drill(db: Session, user: User):
+    """Create + verify a new backup immediately before a drill.
 
-    ``sys.executable`` is the app EXE in a PyInstaller build. Launching that
-    with a script path would recursively start the POS backend, so only accept
-    it when it looks like Python and otherwise fall back to PATH.
+    The drill compares a restored backup with the live source. A backup taken
+    hours ago will look "stale" as soon as a sale is recorded, so the UI offers
+    this option. The backup is a normal verified point (BACKUP_VERIFIED is
+    written by ``create_verified_backup``); a BACKUP_CREATED audit row records
+    that it was requested by the drill flow.
     """
-    candidate = (sys.executable or "").strip()
-    if candidate:
-        stem = Path(candidate).name.lower()
-        if stem.startswith("python") or stem.startswith("py"):
-            return candidate
-    for name in ("python", "python3", "py"):
-        found = shutil.which(name)
-        if found:
-            return found
-    return None
+    filename = (
+        'drill-fresh-'
+        + datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')
+        + '-'
+        + uuid.uuid4().hex[:6]
+        + '.ltbak'
+    )
+    point = create_verified_backup(db, branch_id=user.branch_id,
+                                   user_id=user.id, filename=filename)
+    try:
+        db.add(AuditLog(
+            branch_id=user.branch_id,
+            actor_user_id=user.id,
+            action_type='BACKUP_CREATED',
+            entity_type='BACKUP_POINT',
+            entity_id=point.id,
+            timestamp=datetime.now(timezone.utc),
+            after_json={
+                'filename': point.filename,
+                'sha256': point.sha256,
+                'manual': True,
+                'fresh_before_drill': True,
+            },
+            source_transaction_id=point.id,
+        ))
+        db.commit()
+    except Exception:
+        # The verified backup already exists; an audit failure must not make
+        # the drill look like it failed to prepare.
+        db.rollback()
+    return point
 
 
 @router.post('/run-drill', response_model=RestoreDrillRunOut)
-def run_restore_drill(admin_password: str | None = None,
-                      user: User = Depends(require_permission('BACKUP_MANAGE')),
-                      db: Session = Depends(db_session)):
+async def run_restore_drill(admin_password: str | None = None,
+                            create_fresh_backup_before: bool = False,
+                            user: User = Depends(require_permission('BACKUP_MANAGE')),
+                            db: Session = Depends(db_session)):
     """Run the restore drill from the UI (admin, re-auth, SERVER only).
 
-    Uses the existing, tested ``scripts/restore_drill.py`` instead of
-    duplicating restore logic. The script validates the newest verified backup
-    in a throw-away database; the live database is only read.
+    The drill is imported from ``app.backup.drill`` and called directly. This
+    works in development and in the packaged EXE: unlike the old implementation
+    it never launches ``sys.executable`` with a ``scripts/`` path (in a
+    PyInstaller build that is the POS application itself).
+
+    ``create_fresh_backup_before`` is optional and defaults to False for
+    backwards compatibility. When true a fresh verified backup is created
+    first; if that fails the drill is not attempted.
     """
     require_admin_reauth(user=user, password=admin_password, db=db,
                          action='restore drill')
     _require_server_role(db)
-    if not DRILL_SCRIPT.is_file():
-        raise HTTPException(500, 'Restore drill script is missing on the server')
-    interpreter = _drill_interpreter()
-    if interpreter is None:
-        raise HTTPException(
-            503,
-            'Restore drill needs Python on the server. Run '
-            'scripts\\restore_drill.py --force manually (see docs/restore-drill.md).',
-        )
 
     started = time.perf_counter()
-    returncode: int | None = None
+    fresh_note = ''
+    if create_fresh_backup_before:
+        try:
+            point = _create_fresh_backup_for_drill(db, user)
+            fresh_note = f'Created fresh verified backup {point.filename}.\n'
+        except Exception as exc:
+            elapsed = round(time.perf_counter() - started, 2)
+            reason = f'Fresh backup before the drill failed: {str(exc)[:1500]}'
+            _safe_audit_manual_drill(db, user=user, ok=False,
+                                     elapsed_seconds=elapsed, returncode=None)
+            return RestoreDrillRunOut(
+                ok=False,
+                status='FAIL',
+                elapsed_seconds=elapsed,
+                log_excerpt=(fresh_note + reason)[-DRILL_LOG_LIMIT:],
+                failure_reason=reason,
+            )
+
     try:
-        completed = subprocess.run(
-            [interpreter, str(DRILL_SCRIPT), '--force'],
-            cwd=str(REPO_ROOT),
-            capture_output=True,
-            text=True,
-            encoding='utf-8',
-            errors='replace',
+        result = await asyncio.wait_for(
+            asyncio.to_thread(_run_drill_service, None, True),
             timeout=DRILL_TIMEOUT_SECONDS,
         )
-        returncode = completed.returncode
-        logs = _as_text(completed.stdout) + _as_text(completed.stderr)
-    except subprocess.TimeoutExpired as exc:
-        logs = _as_text(exc.stdout) + _as_text(exc.stderr)
+    except asyncio.TimeoutError:
         elapsed = round(time.perf_counter() - started, 2)
         reason = f'Restore drill timed out after {DRILL_TIMEOUT_SECONDS} seconds'
+        logs = fresh_note + reason
         _safe_audit_manual_drill(db, user=user, ok=False,
                                  elapsed_seconds=elapsed, returncode=None)
         return RestoreDrillRunOut(ok=False, status='FAIL', elapsed_seconds=elapsed,
                                   log_excerpt=logs[-DRILL_LOG_LIMIT:],
                                   failure_reason=reason)
-    except OSError as exc:
+    except Exception as exc:
         elapsed = round(time.perf_counter() - started, 2)
         _safe_audit_manual_drill(db, user=user, ok=False,
                                  elapsed_seconds=elapsed, returncode=None)
-        raise HTTPException(500, f'Could not start the restore drill: {exc}')
+        raise HTTPException(500, f'Could not run the restore drill: {exc}')
 
     elapsed = round(time.perf_counter() - started, 2)
-    ok = returncode == 0
-    reason = None if ok else _drill_failure_reason(logs)
+    logs = fresh_note + result.log_text
+    ok = bool(result.ok)
+    reason = None
+    if not ok:
+        reason = (
+            _drill_failure_reason(result.log_text)
+            or (result.validation_issues[0] if result.validation_issues else None)
+            or f'Restore drill ended with status {result.status}'
+        )
     _safe_audit_manual_drill(db, user=user, ok=ok, elapsed_seconds=elapsed,
-                             returncode=returncode)
+                             returncode=0 if ok else 1)
     return RestoreDrillRunOut(
         ok=ok,
         status='PASS' if ok else 'FAIL',

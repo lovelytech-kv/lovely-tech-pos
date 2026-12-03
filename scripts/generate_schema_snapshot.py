@@ -1,7 +1,7 @@
 """Generate a deterministic schema snapshot for drift detection.
 
 Usage:
-    python scripts/generate_schema_snapshot.py [--output scripts/expected_schema.json]
+    python scripts/generate_schema_snapshot.py [--output backend/app/backup/expected_schema.json]
                                                [--database-url postgresql://...]
 
 The snapshot is intentionally *semantic* (tables, columns, indexes, constraints,
@@ -29,7 +29,9 @@ except ImportError:  # pragma: no cover - operator-facing message
     raise SystemExit(2)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_OUTPUT = REPO_ROOT / "scripts" / "expected_schema.json"
+# The snapshot now lives inside the backend package so packaged builds and the
+# restore drill do not depend on the repository's scripts/ folder at runtime.
+DEFAULT_OUTPUT = REPO_ROOT / "backend" / "app" / "backup" / "expected_schema.json"
 DEFAULT_ENV_FILE = REPO_ROOT / "backend" / ".env"
 
 SCHEMA_VERSION = 1

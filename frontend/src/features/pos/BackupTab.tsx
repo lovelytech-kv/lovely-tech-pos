@@ -32,6 +32,7 @@ export function BackupTab({ onError, onNavigate }: {
   const [lastDrill, setLastDrill] = useState<DrillStatus | null>(null);
   const [drillError, setDrillError] = useState(false);
   const [drillRunning, setDrillRunning] = useState(false);
+  const [drillPhase, setDrillPhase] = useState<'idle' | 'backup' | 'drill'>('idle');
   const [drillRunMessage, setDrillRunMessage] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null);
   const [retrying, setRetrying] = useState<Set<string>>(new Set());
   const [bulkRetrying, setBulkRetrying] = useState(false);
@@ -207,6 +208,31 @@ export function BackupTab({ onError, onNavigate }: {
       confirmText: 'Run Drill',
     });
     if (!confirmed) return;
+
+    // The drill compares the backup with the live database, so a backup taken
+    // hours ago can look "wrong" after a busy day. Offer a fresh backup first.
+    const latestTime = latestVerified
+      ? new Date(latestVerified.verified_at || latestVerified.created_at || 0).getTime()
+      : Number.NaN;
+    const ageHours = Number.isFinite(latestTime)
+      ? Math.max(0, (Date.now() - latestTime) / 3_600_000)
+      : Number.POSITIVE_INFINITY;
+    const stale = !latestVerified || ageHours > 6;
+    let createFresh = false;
+    if (stale) {
+      const ageLabel = !latestVerified
+        ? 'There is no verified backup yet.'
+        : ageHours < 1
+        ? `The latest verified backup is ${Math.max(1, Math.round(ageHours * 60))} minutes old.`
+        : `The latest verified backup is ${ageHours.toFixed(1)} hours old.`;
+      createFresh = await modal.confirm({
+        title: 'Create a fresh backup first?',
+        message: `${ageLabel} The drill compares the backup with the current database, so a fresh backup gives accurate results. Create a fresh backup before running the drill?`,
+        confirmText: 'Create Backup & Run',
+        cancelText: 'Use Existing Backup',
+      });
+    }
+
     const password = await modal.prompt({
       title: 'Admin re-authentication',
       message: 'Enter the admin password to run the restore drill.',
@@ -216,17 +242,25 @@ export function BackupTab({ onError, onNavigate }: {
     });
     if (!password) return;
     setDrillRunning(true);
+    setDrillPhase(createFresh ? 'backup' : 'drill');
     setDrillRunMessage(null);
+    let phaseTimer: number | undefined;
+    if (createFresh) {
+      // The server creates the backup and starts the drill in one request; this
+      // keeps the button label honest while that first phase runs.
+      phaseTimer = window.setTimeout(() => setDrillPhase('drill'), 4000);
+    }
     try {
+      const freshParam = createFresh ? '&create_fresh_backup_before=true' : '';
       const result = await api<{
         ok: boolean;
         status: string;
         elapsed_seconds: number;
         log_excerpt: string;
         failure_reason?: string | null;
-      }>(`/backup/run-drill?admin_password=${encodeURIComponent(password)}`, {
+      }>(`/backup/run-drill?admin_password=${encodeURIComponent(password)}${freshParam}`, {
         method: 'POST',
-        timeoutMs: 70000,
+        timeoutMs: createFresh ? 120000 : 70000,
       });
       if (result.ok) {
         const text = `Drill PASSED in ${Number(result.elapsed_seconds).toFixed(1)}s`;
@@ -242,6 +276,8 @@ export function BackupTab({ onError, onNavigate }: {
     } catch (exc) {
       onError((exc as Error).message);
     } finally {
+      if (phaseTimer !== undefined) window.clearTimeout(phaseTimer);
+      setDrillPhase('idle');
       setDrillRunning(false);
     }
   }
@@ -378,7 +414,9 @@ export function BackupTab({ onError, onNavigate }: {
         disabled={drillRunning}
         onClick={runDrill}
       >
-        {drillRunning ? <><span className="spinner" /> Running drill…</> : <><Icon name="shield-check" size={15} /> Run Restore Drill</>}
+        {drillRunning
+          ? <><span className="spinner" /> {drillPhase === 'backup' ? 'Creating fresh backup…' : 'Running drill…'}</>
+          : <><Icon name="shield-check" size={15} /> Run Restore Drill</>}
       </button>
       <button className="btn-secondary" disabled={importBusy} onClick={() => fileRef.current?.click()}>
         {importBusy ? 'Importing…' : <><Icon name="folder" size={15} /> Import .ltbak File</>}

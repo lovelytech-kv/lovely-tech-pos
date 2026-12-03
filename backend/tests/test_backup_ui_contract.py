@@ -4,16 +4,15 @@ These tests lock the fields the frontend depends on:
   * ``GET /backup/points`` exposes the upload queue id/status per backup so the
     retry button can target a queue row;
   * ``GET /backup/status/plus`` returns safe read-only GDrive fields to cashiers;
-  * ``POST /backup/run-drill`` is admin-only, needs re-auth and never runs the
-    real drill in tests (subprocess is mocked).
+  * ``POST /backup/run-drill`` is admin-only, needs re-auth, imports the drill
+    service directly (never ``sys.executable``) and never runs the real drill
+    in tests (the service call is mocked).
 """
 from __future__ import annotations
 
-import subprocess
 import uuid
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -21,6 +20,7 @@ from sqlalchemy import create_engine, delete, select, text
 from sqlalchemy.orm import sessionmaker
 
 from app.api.routes import backup as backup_routes
+from app.backup.drill import DrillResult
 from app.core.config import settings
 from app.main import app
 from app.models.auth import UserSession
@@ -167,19 +167,23 @@ def _use_http_db():
     return engine, factory, db, branch, admin, cashier
 
 
-def test_drill_interpreter_never_launches_the_packaged_app_exe(monkeypatch):
-    monkeypatch.setattr(backup_routes.sys, "executable", r"C:\Python313\python.exe")
-    assert backup_routes._drill_interpreter() == r"C:\Python313\python.exe"
+def test_drill_is_an_importable_service_not_a_python_subprocess(monkeypatch):
+    """The endpoint must never launch sys.executable (the app EXE when packaged)."""
+    from app.backup import drill as drill_service
 
-    monkeypatch.setattr(backup_routes.sys, "executable", r"C:\App\lovely-tech-backend.exe")
-    monkeypatch.setattr(
-        backup_routes.shutil, "which",
-        lambda name: r"C:\Python313\python.exe" if name == "python" else None,
-    )
-    assert backup_routes._drill_interpreter() == r"C:\Python313\python.exe"
+    # The interpreter/script helpers from the old implementation are gone.
+    assert not hasattr(backup_routes, "_drill_interpreter")
+    assert not hasattr(backup_routes, "DRILL_SCRIPT")
 
-    monkeypatch.setattr(backup_routes.shutil, "which", lambda _name: None)
-    assert backup_routes._drill_interpreter() is None
+    # Importing the service does not observe sys.executable at all. Point it at
+    # the packaged app EXE and prove the service remains a plain Python module
+    # (no reload/subprocess needed).
+    import sys
+
+    monkeypatch.setattr(sys, "executable", r"C:\App\lovely-tech-backend.exe")
+    assert callable(drill_service.run_restore_drill)
+    assert drill_service.RESTORE_DB_NAME == "lovely_tech_restore_test"
+    assert not hasattr(drill_service, "_drill_interpreter")
 
 
 def test_run_drill_endpoint_guards_and_success(monkeypatch):
@@ -191,9 +195,13 @@ def test_run_drill_endpoint_guards_and_success(monkeypatch):
     db.commit()
     monkeypatch.setattr(settings, "critical_reauth_required", True)
     monkeypatch.setattr(backup_routes, "_require_server_role", lambda _db: None)
-    completed = subprocess.CompletedProcess(
-        [], 0, "DRILL PASS in 1.20s\n", "")
-    monkeypatch.setattr(backup_routes.subprocess, "run", lambda *a, **k: completed)
+    monkeypatch.setattr(
+        backup_routes, "_run_drill_service",
+        lambda *a, **k: DrillResult(
+            ok=True, status="PASS", elapsed_seconds=1.2,
+            log_lines=["DRILL PASS in 1.20s"],
+        ),
+    )
 
     client = TestClient(app)
     url = "/api/v1/backup/run-drill"
@@ -234,9 +242,14 @@ def test_run_drill_endpoint_reports_failure_without_500(monkeypatch):
     db.commit()
     monkeypatch.setattr(settings, "critical_reauth_required", True)
     monkeypatch.setattr(backup_routes, "_require_server_role", lambda _db: None)
-    failed = subprocess.CompletedProcess(
-        [], 1, "VALIDATION FAILED:\n - sales: source=2 restored=1\n", "")
-    monkeypatch.setattr(backup_routes.subprocess, "run", lambda *a, **k: failed)
+    monkeypatch.setattr(
+        backup_routes, "_run_drill_service",
+        lambda *a, **k: DrillResult(
+            ok=False, status="FAIL", elapsed_seconds=1.4,
+            validation_issues=["sales: source=2 restored=1"],
+            log_lines=["VALIDATION FAILED:", " - sales: source=2 restored=1"],
+        ),
+    )
 
     client = TestClient(app)
     try:
@@ -247,6 +260,97 @@ def test_run_drill_endpoint_reports_failure_without_500(monkeypatch):
         assert body["ok"] is False and body["status"] == "FAIL"
         assert "VALIDATION FAILED" in body["log_excerpt"]
         assert body["failure_reason"]
+    finally:
+        db.rollback()
+        db.execute(delete(UserSession).where(UserSession.user_id.in_([admin.id, cashier.id])))
+        db.execute(delete(BackupScheduleConfig).where(BackupScheduleConfig.branch_id == branch.id))
+        db.commit()
+        db.close()
+        engine.dispose()
+
+
+def test_run_drill_can_create_a_fresh_backup_first(monkeypatch):
+    from app.api.deps import issue_session
+
+    engine, factory, db, branch, admin, cashier = _use_http_db()
+    headers = {"Authorization": f"Bearer {issue_session(db, admin)[0]}"}
+    db.commit()
+    point = SimpleNamespace(id=uuid.uuid4(), filename="drill-fresh-1.ltbak",
+                            sha256="b" * 64, state="VERIFIED")
+    created = []
+
+    def fake_backup(_db, *, branch_id, user_id, filename):
+        created.append(filename)
+        return point
+
+    monkeypatch.setattr(settings, "critical_reauth_required", True)
+    monkeypatch.setattr(backup_routes, "_require_server_role", lambda _db: None)
+    monkeypatch.setattr(backup_routes, "create_verified_backup", fake_backup)
+    monkeypatch.setattr(
+        backup_routes, "_run_drill_service",
+        lambda *a, **k: DrillResult(ok=True, status="PASS", elapsed_seconds=2.0,
+                                    log_lines=["DRILL PASS in 2.00s"]),
+    )
+
+    client = TestClient(app)
+    try:
+        response = client.post(
+            "/api/v1/backup/run-drill", headers=headers,
+            params={"admin_password": "AdminPass123!",
+                    "create_fresh_backup_before": True},
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["ok"] is True
+        assert "Created fresh verified backup drill-fresh-1.ltbak" in body["log_excerpt"]
+        assert len(created) == 1
+
+        db.expire_all()
+        audit = db.scalar(select(AuditLog).where(
+            AuditLog.action_type == "BACKUP_CREATED",
+            AuditLog.actor_user_id == admin.id))
+        assert audit is not None
+        assert audit.after_json["fresh_before_drill"] is True
+    finally:
+        db.rollback()
+        db.execute(delete(UserSession).where(UserSession.user_id.in_([admin.id, cashier.id])))
+        db.execute(delete(BackupScheduleConfig).where(BackupScheduleConfig.branch_id == branch.id))
+        db.commit()
+        db.close()
+        engine.dispose()
+
+
+def test_run_drill_is_not_attempted_when_the_fresh_backup_fails(monkeypatch):
+    from app.api.deps import issue_session
+
+    engine, factory, db, branch, admin, cashier = _use_http_db()
+    headers = {"Authorization": f"Bearer {issue_session(db, admin)[0]}"}
+    db.commit()
+    drill_calls = []
+
+    def failing_backup(_db, *, branch_id, user_id, filename):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(settings, "critical_reauth_required", True)
+    monkeypatch.setattr(backup_routes, "_require_server_role", lambda _db: None)
+    monkeypatch.setattr(backup_routes, "create_verified_backup", failing_backup)
+    monkeypatch.setattr(
+        backup_routes, "_run_drill_service",
+        lambda *a, **k: drill_calls.append(True),
+    )
+
+    client = TestClient(app)
+    try:
+        response = client.post(
+            "/api/v1/backup/run-drill", headers=headers,
+            params={"admin_password": "AdminPass123!",
+                    "create_fresh_backup_before": True},
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["ok"] is False and body["status"] == "FAIL"
+        assert "disk full" in body["failure_reason"]
+        assert drill_calls == []
     finally:
         db.rollback()
         db.execute(delete(UserSession).where(UserSession.user_id.in_([admin.id, cashier.id])))

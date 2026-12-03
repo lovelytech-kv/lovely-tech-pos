@@ -105,6 +105,21 @@ rclone lsd gdrive:
 - Support එකට කවදාවත් `rclone.conf`, Google password, හෝ OAuth credential
   එවන්න එපා. ඒවා ඔබේ machine එකේ පමණයි තියෙන්න ඕනේ.
 
+### Restore Drill (backup එක restore වෙනවද කියලා පරීක්ෂා කිරීම)
+
+- **Backup** page එකේ **Run Restore Drill** button එක ඔබන්න. Admin password එක අහයි.
+- එය අලුත්ම backup එක තාවකාලික පරීක්ෂණ database එකකට restore කරලා row counts,
+  random sales/ledger entries, alembic version සහ schema එක පරීක්ෂා කරනවා. ඔබේ
+  ඇත්ත දත්තවලට කිසිම වෙනසක් කරන්නේ නැහැ. සාමාන්‍යයෙන් තත්පර 5-10ක් ගන්නවා.
+- සතියකට වරක් run කරන්න.
+- අන්තිම verified backup එක පැය 6කට වඩා පරණ නම් POS එක **fresh backup එකක්
+  හදන්නද?** කියලා අහනවා. **Create Backup & Run** තෝරන්න — එතකොට drill එක
+  නිවැරදිව compare වෙනවා. **Use Existing Backup** තෝරනවා නම් පරණ backup එකෙන්ම
+  drill කරයි; ඊට පස්සේ sales වෙලා තිබුණොත් FAIL වෙන්න පුළුවන්.
+- **PASS** = backup එක හරියට restore වෙනවා. **FAIL** නම් Backup page එකේ last
+  drill status එක සහ log excerpt එකේ අන්තිම error line එක බලලා, build version
+  එකත් එකට support එකට යවන්න.
+
 ---
 
 ## English — IT / developer guide
@@ -198,6 +213,26 @@ The **local** backup is never deleted, even after repeated upload failures.
 Retries use exponential backoff (5 min → 24 h); after 10 failed attempts the
 queue row becomes `ABANDONED` and the Backup page offers **Retry Upload** (one
 row) and **Retry All Abandoned**. Both require admin re-authentication.
+
+### Restore drill (prove the backup can be restored)
+
+Run it from **Backup → Run Restore Drill** (admin re-authentication required):
+
+- The drill restores the newest `.ltbak` into a throw-away database
+  (`lovely_tech_restore_test`), validates row counts, five random sales and
+  ledger entries, the alembic version and the schema snapshot, then drops the
+  test database. The live database is only read; `lovely_tech_pos` is never a
+  restore target.
+- It takes about 5–10 seconds.
+- Run it weekly. It also works in the packaged desktop build — no Python,
+  terminal or `scripts\` folder is needed.
+- If the latest verified backup is more than 6 hours old, the Backup page
+  offers **Create Backup & Run**. Accept it for an accurate drill; choosing
+  **Use Existing Backup** runs against the older file, which can fail if sales
+  were recorded since that backup.
+- **PASS** means the backup restored correctly. On **FAIL**, check the last
+  drill status and log excerpt on the Backup page and send that excerpt (plus
+  the build version from Settings → About) to support.
 
 ### Manual restore from Drive (disaster recovery)
 

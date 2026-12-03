@@ -158,6 +158,79 @@ describe('BackupTab', () => {
     await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith('Drill PASSED in 6.5s'));
   });
 
+  it('shows a drill FAIL with the actionable reason', async () => {
+    const original = apiMock.getMockImplementation();
+    expect(original).toBeTruthy();
+    apiMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path.startsWith('/backup/run-drill')) {
+        return {
+          ok: false, status: 'FAIL', elapsed_seconds: 4.2,
+          log_excerpt: 'VALIDATION FAILED:\n - sales: source=2 restored=1',
+          failure_reason: 'sales: source=2 restored=1',
+        };
+      }
+      return original!(path, init);
+    });
+    renderTab();
+    await screen.findByText('local-synced.ltbak');
+    fireEvent.click(screen.getByRole('button', { name: /Run Restore Drill/i }));
+
+    const confirmDialog = await screen.findByRole('dialog');
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Run Drill' }));
+    await submitPassword('Run Drill');
+
+    expect(await screen.findByText('Drill FAILED — sales: source=2 restored=1')).toBeInTheDocument();
+  });
+
+  it('offers a fresh backup when the latest verified backup is stale', async () => {
+    mockApi(rows.map((row) => ({ ...row, verified_at: iso(-8 * HOUR), created_at: iso(-8 * HOUR) })));
+    renderTab();
+    await screen.findByText('local-synced.ltbak');
+    fireEvent.click(screen.getByRole('button', { name: /Run Restore Drill/i }));
+
+    const confirmDialog = await screen.findByRole('dialog');
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Run Drill' }));
+
+    const freshDialog = await screen.findByRole('dialog');
+    expect(within(freshDialog).getByText(/latest verified backup is 8\.0 hours old/i)).toBeInTheDocument();
+    fireEvent.click(within(freshDialog).getByRole('button', { name: 'Create Backup & Run' }));
+
+    await submitPassword('Run Drill');
+    await waitFor(() => {
+      expect(apiMock).toHaveBeenCalledWith(
+        expect.stringContaining('/backup/run-drill?admin_password='),
+        expect.objectContaining({ method: 'POST', timeoutMs: 120000 }),
+      );
+    });
+    expect(apiMock).toHaveBeenCalledWith(
+      expect.stringContaining('create_fresh_backup_before=true'),
+      expect.anything(),
+    );
+  });
+
+  it('runs with the existing backup when the user declines the fresh backup', async () => {
+    mockApi(rows.map((row) => ({ ...row, verified_at: iso(-8 * HOUR), created_at: iso(-8 * HOUR) })));
+    renderTab();
+    await screen.findByText('local-synced.ltbak');
+    fireEvent.click(screen.getByRole('button', { name: /Run Restore Drill/i }));
+
+    const confirmDialog = await screen.findByRole('dialog');
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Run Drill' }));
+
+    const freshDialog = await screen.findByRole('dialog');
+    fireEvent.click(within(freshDialog).getByRole('button', { name: 'Use Existing Backup' }));
+
+    await submitPassword('Run Drill');
+    await waitFor(() => {
+      expect(apiMock).toHaveBeenCalledWith(
+        expect.stringContaining('/backup/run-drill?admin_password='),
+        expect.objectContaining({ method: 'POST', timeoutMs: 70000 }),
+      );
+    });
+    const drillCall = apiMock.mock.calls.find(([path]) => String(path).includes('/backup/run-drill'));
+    expect(String(drillCall?.[0])).not.toContain('create_fresh_backup_before=true');
+  });
+
   it('handles an empty backup list without pretending a backup exists', async () => {
     mockApi([]);
     renderTab();
