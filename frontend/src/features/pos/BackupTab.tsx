@@ -359,7 +359,7 @@ export function BackupTab({ onError, onNavigate, isAdmin = false }: {
       }
       if (moreRemaining > 0) {
         setManageError(
-          `${moreRemaining} backup${moreRemaining === 1 ? '' : 's'} could not be deleted${lastError ? `: ${lastError}` : '.'}`,
+          `${moreRemaining} backup${moreRemaining === 1 ? '' : 's'} still remain${lastError ? ` (${lastError})` : ''}. Run the cleanup again to continue.`,
         );
       }
       await load();
