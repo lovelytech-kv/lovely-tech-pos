@@ -65,11 +65,51 @@ export type BackupPointRow = {
   verified_at: string | null;
   sync_state: string;
   remote_path?: string | null;
+  deleted_at?: string | null;
   queue_id?: string | null;
   upload_status?: string | null;
   upload_attempts?: number | null;
   upload_error?: string | null;
   upload_next_attempt_at?: string | null;
+};
+
+export type BackupDeleteResult = {
+  ok: boolean;
+  backup_id: string;
+  filename: string;
+  local_deleted: boolean;
+  local_error: string | null;
+  remote_attempted: boolean;
+  remote_deleted: boolean;
+  remote_error: string | null;
+};
+
+export type BackupCleanupCandidate = {
+  backup_id: string;
+  filename: string;
+  created_at: string;
+  size_bytes: number | null;
+  remote_queued: boolean;
+};
+
+export type BackupCleanupPreview = {
+  candidates: BackupCleanupCandidate[];
+  count: number;
+  total_size_bytes: number;
+  will_keep_latest_verified: boolean;
+};
+
+export type BackupCleanupFailure = {
+  backup_id: string;
+  error: string;
+};
+
+export type BackupCleanupResult = {
+  deleted_count: number;
+  failed: BackupCleanupFailure[];
+  remote_deleted_count: number;
+  local_deleted_count: number;
+  more_remaining: number;
 };
 
 export type BackupStatusPlus = {
@@ -349,6 +389,8 @@ export function gdriveBadge(status?: string | null): { tone: BackupTone; label: 
       return { tone: 'danger', label: 'Failed' };
     case 'ABANDONED':
       return { tone: 'danger', label: 'Abandoned' };
+    case 'CANCELLED':
+      return { tone: 'neutral', label: 'Cancelled' };
     default:
       return { tone: 'neutral', label: 'Not queued' };
   }

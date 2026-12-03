@@ -88,6 +88,14 @@ function renderTab() {
   );
 }
 
+function renderAdminTab() {
+  return render(
+    <ModalProvider>
+      <BackupTab isAdmin onError={vi.fn()} onNavigate={vi.fn()} />
+    </ModalProvider>,
+  );
+}
+
 async function submitPassword(confirmText: string, password = 'AdminPass1!') {
   const dialog = await screen.findByRole('dialog');
   fireEvent.change(within(dialog).getByPlaceholderText('Admin password'), {
@@ -236,5 +244,146 @@ describe('BackupTab', () => {
     renderTab();
     expect(await screen.findByText(/No backups yet/)).toBeInTheDocument();
     expect(screen.queryByText('Synced')).not.toBeInTheDocument();
+  });
+
+  it('hides destructive backup management from non-admins', async () => {
+    renderTab();
+    await screen.findByText('local-synced.ltbak');
+    expect(screen.queryByText('Cleanup Old Backups')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Delete$/ })).not.toBeInTheDocument();
+  });
+
+  it('warns before deleting the latest backup and confirms it explicitly', async () => {
+    const original = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path.startsWith('/backup/points/p1') && init?.method === 'DELETE') {
+        return {
+          ok: true, backup_id: 'p1', filename: 'local-synced.ltbak',
+          local_deleted: true, remote_attempted: true, remote_deleted: true, remote_error: null,
+        };
+      }
+      return original(path, init);
+    });
+    renderAdminTab();
+    const row = (await screen.findByText('local-synced.ltbak')).closest('.backup-data-row') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: /Delete/ }));
+
+    const confirmDialog = await screen.findByRole('dialog');
+    expect(within(confirmDialog).getByText(/removes the local file AND the Google Drive copy/i)).toBeInTheDocument();
+    expect(within(confirmDialog).getByText(/This is your latest backup/i)).toBeInTheDocument();
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Delete Backup' }));
+
+    await submitPassword('Delete Backup');
+    await waitFor(() => {
+      expect(apiMock).toHaveBeenCalledWith(
+        expect.stringMatching(/\/backup\/points\/p1\?admin_password=.*&confirm_latest=true/),
+        expect.objectContaining({ method: 'DELETE' }),
+      );
+    });
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith('Backup deleted (local + remote)'));
+  });
+
+  it('deletes a non-latest backup and reports a failed remote cleanup honestly', async () => {
+    const original = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path.startsWith('/backup/points/p3') && init?.method === 'DELETE') {
+        return {
+          ok: true, backup_id: 'p3', filename: 'local-only.ltbak',
+          local_deleted: true, remote_attempted: true, remote_deleted: false,
+          remote_error: 'Google Drive delete timed out; the remote copy may still exist',
+        };
+      }
+      return original(path, init);
+    });
+    renderAdminTab();
+    const row = (await screen.findByText('local-only.ltbak')).closest('.backup-data-row') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: /Delete/ }));
+
+    const confirmDialog = await screen.findByRole('dialog');
+    expect(within(confirmDialog).queryByText(/This is your latest backup/i)).not.toBeInTheDocument();
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Delete Backup' }));
+    await submitPassword('Delete Backup');
+
+    await waitFor(() => {
+      const call = apiMock.mock.calls.find(([path]) => String(path).startsWith('/backup/points/p3'));
+      expect(String(call?.[0])).not.toContain('confirm_latest=true');
+    });
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith(
+      'Backup deleted (local only — remote cleanup failed)',
+    ));
+  });
+
+  it('shows the specific backend reason when a delete is refused', async () => {
+    const original = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path.startsWith('/backup/points/p2') && init?.method === 'DELETE') {
+        throw new Error('Backup is currently uploading; wait for the upload to finish or fail, then retry');
+      }
+      return original(path, init);
+    });
+    renderAdminTab();
+    const row = (await screen.findByText('local-abandoned.ltbak')).closest('.backup-data-row') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: /Delete/ }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete Backup' }));
+    await submitPassword('Delete Backup');
+
+    expect(await screen.findByText(/Backup is currently uploading/)).toBeInTheDocument();
+  });
+
+  it('validates the cleanup age before calling the preview endpoint', async () => {
+    mockApi();
+    renderAdminTab();
+    await screen.findByText('local-synced.ltbak');
+    fireEvent.click(screen.getByText('Cleanup Old Backups'));
+    const days = screen.getByLabelText('Delete backups older than days');
+    fireEvent.change(days, { target: { value: '6' } });
+    fireEvent.click(screen.getByRole('button', { name: /Preview/i }));
+
+    expect(await screen.findByText(/between 7 and 365/)).toBeInTheDocument();
+    expect(apiMock).not.toHaveBeenCalledWith('/backup/cleanup/preview', expect.anything());
+  });
+
+  it('previews and deletes old backups across multiple server batches', async () => {
+    const preview = {
+      candidates: [
+        { backup_id: 'old-1', filename: 'old-1.ltbak', created_at: iso(-40 * 24 * HOUR), size_bytes: 1024 * 1024, remote_queued: true },
+        { backup_id: 'old-2', filename: 'old-2.ltbak', created_at: iso(-30 * 24 * HOUR), size_bytes: 1024 * 1024, remote_queued: false },
+        { backup_id: 'old-3', filename: 'old-3.ltbak', created_at: iso(-20 * 24 * HOUR), size_bytes: 1024 * 1024, remote_queued: true },
+      ],
+      count: 3,
+      total_size_bytes: 3 * 1024 * 1024,
+      will_keep_latest_verified: true,
+    };
+    let executeCalls = 0;
+    const original = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === '/backup/cleanup/preview') return preview;
+      if (path === '/backup/cleanup/execute') {
+        executeCalls += 1;
+        return executeCalls === 1
+          ? { deleted_count: 2, failed: [], remote_deleted_count: 2, local_deleted_count: 2, more_remaining: 1 }
+          : { deleted_count: 1, failed: [], remote_deleted_count: 0, local_deleted_count: 1, more_remaining: 0 };
+      }
+      return original(path, init);
+    });
+
+    renderAdminTab();
+    await screen.findByText('local-synced.ltbak');
+    fireEvent.click(screen.getByText('Cleanup Old Backups'));
+    fireEvent.click(screen.getByRole('button', { name: /Preview/i }));
+    expect(await screen.findByText('old-1.ltbak')).toBeInTheDocument();
+    expect(screen.getByText(/latest verified backup will be kept/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Delete 3 backups/ }));
+    const confirmDialog = await screen.findByRole('dialog');
+    expect(within(confirmDialog).getByText(/older than 30 days/i)).toBeInTheDocument();
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Delete 3 Backups' }));
+    await submitPassword('Delete Backups');
+
+    await waitFor(() => expect(executeCalls).toBe(2));
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith('3 backups deleted, 0 failed'));
+    const executeCall = apiMock.mock.calls.find(([path]) => path === '/backup/cleanup/execute');
+    const body = JSON.parse(String((executeCall?.[1] as RequestInit).body));
+    expect(body).toMatchObject({ older_than_days: 30, keep_latest_verified: true, admin_password: 'AdminPass1!' });
   });
 });

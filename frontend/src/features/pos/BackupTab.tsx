@@ -10,15 +10,27 @@ import {
   isRetryableUpload,
   localBadge,
   relativeTime,
+  type BackupCleanupPreview,
+  type BackupCleanupResult,
+  type BackupDeleteResult,
   type BackupPointRow,
   type BackupStatusPlus,
   type DrillStatus,
   type GDriveStatusOut,
 } from '../backup/backupStatus';
 
-export function BackupTab({ onError, onNavigate }: {
+function formatBytes(value?: number | null): string {
+  if (value == null) return '—';
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+  if (value < 1024 * 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(value / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+export function BackupTab({ onError, onNavigate, isAdmin = false }: {
   onError: (message: string) => void;
   onNavigate?: (key: string) => void;
+  isAdmin?: boolean;
 }) {
   const modal = useModal();
   const [rows, setRows] = useState<BackupPointRow[]>([]);
@@ -36,6 +48,15 @@ export function BackupTab({ onError, onNavigate }: {
   const [drillRunMessage, setDrillRunMessage] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null);
   const [retrying, setRetrying] = useState<Set<string>>(new Set());
   const [bulkRetrying, setBulkRetrying] = useState(false);
+  const [deleteBusyId, setDeleteBusyId] = useState<string | null>(null);
+  const [manageError, setManageError] = useState('');
+  const [cleanupDays, setCleanupDays] = useState('30');
+  const [cleanupKeepLatest, setCleanupKeepLatest] = useState(true);
+  const [cleanupPreview, setCleanupPreview] = useState<BackupCleanupPreview | null>(null);
+  const [cleanupPreviewing, setCleanupPreviewing] = useState(false);
+  const [cleanupBusy, setCleanupBusy] = useState(false);
+  const [cleanupProgress, setCleanupProgress] = useState('');
+  const [cleanupError, setCleanupError] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
   async function load() {
@@ -197,6 +218,156 @@ export function BackupTab({ onError, onNavigate }: {
       onError((exc as Error).message);
     } finally {
       setBulkRetrying(false);
+    }
+  }
+
+  async function deleteBackup(row: BackupPointRow) {
+    if (!isAdmin || deleteBusyId || cleanupBusy) return;
+    setManageError('');
+    const isLatest = latestVerified?.backup_id === row.backup_id;
+    const latestWarning = isLatest
+      ? ' This is your latest backup. Deleting it means your next backup will not restore to the most recent state.'
+      : '';
+    const confirmed = await modal.confirm({
+      title: 'Delete backup?',
+      message: `Delete backup ${row.filename}? This removes the local file AND the Google Drive copy. This cannot be undone.${latestWarning}`,
+      confirmText: 'Delete Backup',
+    });
+    if (!confirmed) return;
+    const password = await modal.prompt({
+      title: 'Admin re-authentication',
+      message: 'Enter the admin password to delete this backup.',
+      placeholder: 'Admin password',
+      confirmText: 'Delete Backup',
+      type: 'password',
+    });
+    if (!password) return;
+    setDeleteBusyId(row.backup_id);
+    try {
+      const confirmParam = isLatest ? '&confirm_latest=true' : '';
+      const result = await api<BackupDeleteResult>(
+        `/backup/points/${row.backup_id}?admin_password=${encodeURIComponent(password)}${confirmParam}`,
+        { method: 'DELETE', timeoutMs: 60000 },
+      );
+      if (!result.local_deleted) {
+        setManageError(
+          `The backup record was removed, but the local file could not be deleted${result.local_error ? `: ${result.local_error}` : '.'}`,
+        );
+      } else if (result.remote_deleted) {
+        toast.success('Backup deleted (local + remote)');
+      } else if (result.remote_attempted) {
+        toast.success('Backup deleted (local only — remote cleanup failed)');
+      } else {
+        toast.success('Backup deleted (local only — no remote copy)');
+      }
+    } catch (exc) {
+      setManageError((exc as Error).message);
+    } finally {
+      setDeleteBusyId(null);
+      await load();
+    }
+  }
+
+  function cleanupDayValue(): number | null {
+    const value = Number(cleanupDays);
+    if (!Number.isInteger(value) || value < 7 || value > 365) {
+      setCleanupError('Enter a whole number of days between 7 and 365.');
+      return null;
+    }
+    setCleanupError('');
+    return value;
+  }
+
+  async function previewCleanup() {
+    if (!isAdmin || cleanupPreviewing || cleanupBusy) return;
+    const days = cleanupDayValue();
+    if (days === null) return;
+    setCleanupPreviewing(true);
+    setCleanupPreview(null);
+    try {
+      const preview = await api<BackupCleanupPreview>('/backup/cleanup/preview', {
+        method: 'POST',
+        body: JSON.stringify({
+          older_than_days: days,
+          keep_latest_verified: cleanupKeepLatest,
+        }),
+      });
+      setCleanupPreview(preview);
+      if (preview.count === 0) {
+        setCleanupError('');
+      }
+    } catch (exc) {
+      setCleanupError((exc as Error).message);
+    } finally {
+      setCleanupPreviewing(false);
+    }
+  }
+
+  async function executeCleanup() {
+    if (!isAdmin || cleanupBusy || !cleanupPreview || cleanupPreview.count === 0) return;
+    const days = cleanupDayValue();
+    if (days === null) return;
+    const total = cleanupPreview.count;
+    const confirmed = await modal.confirm({
+      title: 'Delete old backups?',
+      message: `Delete ${total} backup${total === 1 ? '' : 's'} older than ${days} days? This removes the local ${total === 1 ? 'file' : 'files'} AND the Google Drive ${total === 1 ? 'copy' : 'copies'}. ${cleanupKeepLatest ? 'The latest verified backup will be kept. ' : ''}This cannot be undone.`,
+      confirmText: `Delete ${total} Backup${total === 1 ? '' : 's'}`,
+    });
+    if (!confirmed) return;
+    const password = await modal.prompt({
+      title: 'Admin re-authentication',
+      message: 'Enter the admin password to delete old backups.',
+      placeholder: 'Admin password',
+      confirmText: 'Delete Backups',
+      type: 'password',
+    });
+    if (!password) return;
+
+    setCleanupBusy(true);
+    setCleanupError('');
+    setCleanupProgress(`Deleting 1/${total}…`);
+    let deleted = 0;
+    let failed = 0;
+    let moreRemaining = total;
+    let lastError = '';
+    try {
+      // The server processes at most 50 per call. Stop when a call deletes
+      // nothing (for example a backup is uploading and was skipped), so an
+      // unremovable candidate can never cause an infinite loop.
+      for (let guard = 0; guard < 20 && moreRemaining > 0; guard += 1) {
+        const result = await api<BackupCleanupResult>('/backup/cleanup/execute', {
+          method: 'POST',
+          body: JSON.stringify({
+            older_than_days: days,
+            keep_latest_verified: cleanupKeepLatest,
+            admin_password: password,
+          }),
+          timeoutMs: 120000,
+        });
+        deleted += result.deleted_count;
+        failed += result.failed.length;
+        moreRemaining = result.more_remaining;
+        if (result.failed.length > 0) lastError = result.failed[0].error;
+        setCleanupProgress(`Deleting ${Math.min(deleted + (moreRemaining > 0 ? 1 : 0), total)}/${total}…`);
+        if (result.deleted_count === 0) break;
+      }
+      if (deleted > 0) {
+        toast.success(`${deleted} backup${deleted === 1 ? '' : 's'} deleted, ${failed} failed`);
+        setCleanupPreview(null);
+      } else {
+        setCleanupError(lastError || 'No backups were deleted.');
+      }
+      if (moreRemaining > 0) {
+        setManageError(
+          `${moreRemaining} backup${moreRemaining === 1 ? '' : 's'} could not be deleted${lastError ? `: ${lastError}` : '.'}`,
+        );
+      }
+      await load();
+    } catch (exc) {
+      setCleanupError((exc as Error).message);
+    } finally {
+      setCleanupBusy(false);
+      setCleanupProgress('');
     }
   }
 
@@ -438,6 +609,14 @@ export function BackupTab({ onError, onNavigate }: {
     </div>
 
     {loading && rows.length === 0 && <p className="muted"><span className="spinner" /> Loading backups…</p>}
+    {manageError && (
+      <div className="error-banner" role="alert">
+        <span>{manageError}</span>
+        <button type="button" className="error-dismiss" aria-label="Dismiss error" onClick={() => setManageError('')}>
+          <Icon name="close-x" size={16} />
+        </button>
+      </div>
+    )}
     {rows.map((row) => {
       const local = localBadge(row.state);
       const drive = gdriveBadge(row.upload_status);
@@ -476,6 +655,18 @@ export function BackupTab({ onError, onNavigate }: {
 
           <div className="backup-row-actions">
             <button className="btn-secondary btn-sm" onClick={() => verify(row.backup_id)}>Verify</button>
+            {isAdmin && (
+              <button
+                type="button"
+                className="btn-ghost btn-sm backup-delete-btn"
+                disabled={!!deleteBusyId || cleanupBusy}
+                onClick={() => deleteBackup(row)}
+              >
+                {deleteBusyId === row.backup_id
+                  ? <><span className="spinner" /> Deleting…</>
+                  : <><Icon name="trash" size={14} /> Delete</>}
+              </button>
+            )}
             {isRetryableUpload(row.upload_status) && row.queue_id && (
               <button
                 type="button"
@@ -521,6 +712,121 @@ export function BackupTab({ onError, onNavigate }: {
       );
     })}
     {!loading && rows.length === 0 && <p className="muted">No backups yet. Create one to enable restore points.</p>}
+
+    {isAdmin && (
+      <details className="backup-cleanup">
+        <summary>
+          <span><Icon name="trash" size={16} /> Cleanup Old Backups</span>
+          <small className="muted">Remove old local files and their Google Drive copies.</small>
+        </summary>
+        <div className="backup-cleanup-body">
+          <div className="backup-cleanup-controls">
+            <label>
+              <span>Delete backups older than</span>
+              <span className="backup-cleanup-days">
+                <input
+                  type="number"
+                  min={7}
+                  max={365}
+                  step={1}
+                  value={cleanupDays}
+                  onChange={(event) => {
+                    setCleanupDays(event.target.value);
+                    setCleanupPreview(null);
+                    setCleanupError('');
+                  }}
+                  aria-label="Delete backups older than days"
+                  disabled={cleanupBusy}
+                />
+                <span>days</span>
+              </span>
+            </label>
+            <label className="backup-cleanup-check">
+              <input
+                type="checkbox"
+                checked={cleanupKeepLatest}
+                onChange={(event) => {
+                  setCleanupKeepLatest(event.target.checked);
+                  setCleanupPreview(null);
+                  setCleanupError('');
+                }}
+                disabled={cleanupBusy}
+              />
+              <span>Always keep the latest verified backup</span>
+            </label>
+          </div>
+          <p className="muted backup-hint">
+            Allowed range: 7–365 days. Backups that are currently uploading are skipped.
+          </p>
+
+          {cleanupError && <div className="error-banner" role="alert"><span>{cleanupError}</span></div>}
+
+          <div className="button-row backup-cleanup-actions">
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={cleanupPreviewing || cleanupBusy}
+              onClick={previewCleanup}
+            >
+              {cleanupPreviewing
+                ? <><span className="spinner" /> Checking…</>
+                : <><Icon name="search" size={15} /> Preview</>}
+            </button>
+            {cleanupPreview && cleanupPreview.count > 0 && (
+              <button
+                type="button"
+                className="btn-danger"
+                disabled={cleanupBusy || cleanupPreviewing}
+                onClick={executeCleanup}
+              >
+                {cleanupBusy
+                  ? <><span className="spinner" /> {cleanupProgress || 'Deleting…'}</>
+                  : <><Icon name="trash" size={15} /> Delete {cleanupPreview.count} backup{cleanupPreview.count === 1 ? '' : 's'} ({formatBytes(cleanupPreview.total_size_bytes)})</>}
+              </button>
+            )}
+          </div>
+
+          {cleanupBusy && cleanupProgress && (
+            <p className="backup-cleanup-progress" role="status">
+              <span className="spinner" /> {cleanupProgress}
+            </p>
+          )}
+
+          {cleanupPreview && (
+            cleanupPreview.count === 0
+              ? <p className="muted">No backups older than {cleanupDays} days.</p>
+              : <div className="backup-cleanup-preview">
+                  <p>
+                    <b>{cleanupPreview.count}</b> backup{cleanupPreview.count === 1 ? '' : 's'} selected
+                    {' · '}<b>{formatBytes(cleanupPreview.total_size_bytes)}</b> total
+                    {cleanupPreview.will_keep_latest_verified && <span className="muted"> · latest verified backup will be kept</span>}
+                  </p>
+                  <table className="report-table backup-cleanup-table">
+                    <thead>
+                      <tr>
+                        <th>Backup file</th>
+                        <th>Created</th>
+                        <th>Size</th>
+                        <th>Google Drive</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {cleanupPreview.candidates.map((candidate) => (
+                        <tr key={candidate.backup_id}>
+                          <td title={candidate.filename}>{candidate.filename}</td>
+                          <td>{formatZonedDateTime(candidate.created_at)}</td>
+                          <td>{formatBytes(candidate.size_bytes)}</td>
+                          <td>{candidate.remote_queued ? 'Queued / uploaded' : 'Local only'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+          )}
+        </div>
+      </details>
+    )}
+
     {showPitr && <PitrRestoreDialog onClose={() => setShowPitr(false)} />}
   </section>;
 }
