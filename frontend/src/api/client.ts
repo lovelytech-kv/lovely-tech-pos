@@ -345,9 +345,8 @@ export type LoginResponse = {
 
 export type ApiOptions = RequestInit & { timeoutMs?: number; skipAuthLogout?: boolean };
 
-export async function api<T = any>(path: string, options: ApiOptions = {}): Promise<T> {
+async function requestAtBase<T>(baseUrl: string, path: string, options: ApiOptions): Promise<T> {
   const { timeoutMs = REQUEST_TIMEOUT_MS, skipAuthLogout = false, ...fetchOptions } = options;
-  const baseUrl = await resolveBaseUrlForPath(path);
   assertServerConfigured(baseUrl);
   const headers = buildRequestHeaders(fetchOptions);
   const abortScope = createAbortScope(timeoutMs, fetchOptions.signal);
@@ -381,6 +380,21 @@ export async function api<T = any>(path: string, options: ApiOptions = {}): Prom
   } finally {
     abortScope.cleanup();
   }
+}
+
+export async function api<T = any>(path: string, options: ApiOptions = {}): Promise<T> {
+  const baseUrl = await resolveBaseUrlForPath(path);
+  return requestAtBase<T>(baseUrl, path, options);
+}
+
+/**
+ * Always talks to the backend running on this machine, never to the remote
+ * SERVER. Used by per-machine settings such as Windows autostart: a CLIENT
+ * laptop must configure its own registry, not the server's.
+ */
+export async function apiLocal<T = any>(path: string, options: ApiOptions = {}): Promise<T> {
+  const baseUrl = await resolveBaseUrl();
+  return requestAtBase<T>(baseUrl, path, options);
 }
 
 // H15 — binary responses (report exports) must use CLIENT-aware routing too.
