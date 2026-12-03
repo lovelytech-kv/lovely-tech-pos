@@ -125,7 +125,23 @@ export function POSHome({user,onLogout}:{user:User,onLogout:()=>void}) {
     }
     applyNavigate(key,options);
   }
-  return <DashboardLayout user={user} activeKey={tab} onNavigate={navigate} onLogout={()=>{serverLogout().finally(onLogout)}} headerActions={tab!=='Sales'&&<button type="button" className="app-header-action" onClick={()=>{setTab('Sales');setError('')}}>+ New Sale</button>}>
+  function doLogout(){
+    if(isBackupSettingsDirty()){
+      void modal.confirm({
+        title:'Unsaved backup settings',
+        message:'You have unsaved backup settings. Log out and discard them?',
+        confirmText:'Log out',
+        cancelText:'Keep editing',
+      }).then(ok=>{
+        if(!ok)return;
+        setBackupSettingsDirty(false);
+        serverLogout().finally(onLogout);
+      });
+      return;
+    }
+    serverLogout().finally(onLogout);
+  }
+  return <DashboardLayout user={user} activeKey={tab} onNavigate={navigate} onLogout={doLogout} headerActions={tab!=='Sales'&&<button type="button" className="app-header-action" onClick={()=>navigate('Sales')}>+ New Sale</button>}>
     {error&&<div className="error-banner" role="alert"><span>{error}</span><button className="error-dismiss" aria-label="Dismiss error" onClick={()=>setError('')}><Icon name="close-x" size={16} /></button></div>}
     {tab==='Dashboard'&&<HomeDashboard user={user} onNavigate={navigate}/>} {tab==='Customers'&&<CustomersTab onError={setError}/>} {tab==='Items'&&<ItemsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Sales'&&<SalesTab isAdmin={isAdmin} onError={setError} onNavigate={setTab}/>} {tab==='SalesHistory'&&<SalesHistory isAdmin={isAdmin} onError={setError} onNavigate={setTab} user={user}/>} {tab==='Returns'&&<ReturnsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Repairs'&&<><RepairForm onError={setError} /><RepairWorkspace isAdmin={isAdmin} onError={setError}/></>} {tab==='Warranty'&&<WarrantyWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Stock'&&<StockTab/>} {tab==='Purchases'&&<Purchases isAdmin={isAdmin} onError={setError} initialStatusFilter={purchasesNavStatus}/>} {tab==='Expenses'&&<ExpensesTab onError={setError}/>} {tab==='Cash/Day'&&<DayEnd isAdmin={isAdmin} onError={setError}/>} {tab==='Reports'&&<ReportsTab isAdmin={isAdmin} onError={setError}/>} {tab==='Documents'&&<DocumentsTab onError={setError}/>} {tab==='Settings'&&<SettingsPanel isAdmin={isAdmin}/>} {tab==='Admin'&&isAdmin&&<AdminTab onError={setError}/>} {tab==='Users'&&isAdmin&&<UserManagement isAdmin={isAdmin} onError={setError}/>} {tab==='Backup'&&isAdmin&&<BackupTab onError={setError} onNavigate={navigate}/>}
   </DashboardLayout>;
