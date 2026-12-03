@@ -83,6 +83,8 @@ export function BackupSettings() {
   const [testState, setTestState] = useState<TestState>({ state: 'idle' });
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [showAccountHelp, setShowAccountHelp] = useState(false);
+  const [commandCopied, setCommandCopied] = useState(false);
 
   const dirty = !!schedule && (
     form.enabled !== schedule.enabled ||
@@ -293,6 +295,34 @@ export function BackupSettings() {
     return { tone: 'neutral', icon: 'cloud' as const, title: 'Not tested', detail: 'Press Test Connection to verify the saved remote.' };
   })();
 
+  const reconnectRemote = (form.gdrive_remote || 'gdrive').trim().replace(/:$/, '') || 'gdrive';
+  const reconnectCommand = `rclone config reconnect ${reconnectRemote}:`;
+  const accountStepsSinhala = [
+    'POS server එකේ Terminal (PowerShell) විවෘත කරන්න.',
+    `පහත command එක ධාවනය කරන්න: ${reconnectCommand}`,
+    'විවෘත වන browser එකේ නව Google account එකෙන් sign in වී Allow කරන්න.',
+    'Terminal එකට නැවත පැමිණ rclone විසින් නව token එක save කළ බව තහවුරු කරන්න.',
+    'මෙම Settings page එකට නැවත පැමිණ Test Connection ඔබන්න.',
+  ];
+  const accountStepsEnglish = [
+    'Open a terminal (PowerShell) on the POS server.',
+    `Run: ${reconnectCommand}`,
+    'In the browser window, sign in with the Google account you want to use and click Allow.',
+    'Return to the terminal and confirm rclone saved the new token.',
+    'Come back to this Settings page and click Test Connection.',
+  ];
+
+  async function copyReconnectCommand() {
+    try {
+      await navigator.clipboard.writeText(reconnectCommand);
+      setCommandCopied(true);
+      window.setTimeout(() => setCommandCopied(false), 2000);
+      toast.success('Reconnect command copied');
+    } catch {
+      toast.error('Could not copy the command — select it and copy manually.');
+    }
+  }
+
   return (
     <div className="glass-panel settings-card backup-settings-card">
       <div className="settings-card-title">
@@ -402,6 +432,13 @@ export function BackupSettings() {
               </button>
             </div>
             <p className="muted backup-hint">Guide file: docs/gdrive-setup.md</p>
+            <button
+              type="button"
+              className="btn-ghost btn-sm backup-account-link"
+              onClick={() => setShowAccountHelp(true)}
+            >
+              <Icon name="key" size={14} /> Change Google Drive Account
+            </button>
           </section>
 
           <section className="backup-settings-section" aria-label="Backup schedule">
@@ -478,6 +515,70 @@ export function BackupSettings() {
             </div>
           </section>
         </>
+      )}
+
+      {showAccountHelp && (
+        <div
+          className="backup-account-modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="backup-account-title"
+          onClick={() => setShowAccountHelp(false)}
+        >
+          <div className="backup-account-modal" onClick={(event) => event.stopPropagation()}>
+            <div className="backup-account-modal-head">
+              <div>
+                <h3 id="backup-account-title">Change Google Drive Account</h3>
+                <p className="muted">
+                  This changes which Google account receives the off-site backups. Your local backups are not affected.
+                  The POS does not run these commands for you — an administrator must complete them on the server.
+                </p>
+              </div>
+              <button type="button" className="btn-ghost btn-sm" aria-label="Close account help" onClick={() => setShowAccountHelp(false)}>
+                <Icon name="close-x" size={16} />
+              </button>
+            </div>
+
+            <div className="backup-account-command">
+              <code>{reconnectCommand}</code>
+              <button type="button" className="btn-secondary btn-sm" onClick={copyReconnectCommand}>
+                <Icon name="copy" size={14} /> {commandCopied ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+
+            <div className="backup-account-section">
+              <h4><Icon name="key" size={14} /> සිංහල</h4>
+              <ol>
+                {accountStepsSinhala.map((step) => <li key={step}>{step}</li>)}
+              </ol>
+            </div>
+
+            <div className="backup-account-section">
+              <h4><Icon name="key" size={14} /> English</h4>
+              <ol>
+                {accountStepsEnglish.map((step) => <li key={step}>{step}</li>)}
+              </ol>
+            </div>
+
+            <p className="backup-account-reminder">
+              After reconnect, click <b>Test Connection</b> below. The next scheduled backup will upload to the new account;
+              existing files remain in the old account until you remove them there.
+            </p>
+
+            <div className="backup-account-modal-actions">
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                onClick={() => window.open('/docs/gdrive-setup.md#account-change', '_blank', 'noopener,noreferrer')}
+              >
+                <Icon name="external-link" size={14} /> Open setup guide
+              </button>
+              <button type="button" className="btn-primary" onClick={() => setShowAccountHelp(false)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -254,6 +254,45 @@ rclone config reconnect gdrive:
 
 Then press **Test Connection** again in Settings.
 
+### Account change
+
+Switch to a different Google account. The rclone remote name can stay
+`gdrive`; reconnecting replaces the saved OAuth token with a token for the new
+account. The POS database is not changed.
+
+1. On the POS **server**, open PowerShell.
+2. Run:
+
+   ```powershell
+   rclone config reconnect gdrive:
+   ```
+
+3. A browser window opens. Sign in with the **new** Google account and click
+   **Allow**.
+4. Return to the terminal and check that rclone saved the new token:
+
+   ```powershell
+   rclone lsd gdrive:
+   ```
+
+5. In the POS go to **Settings → Automatic backup & Google Drive** and click
+   **Test Connection**.
+
+Notes:
+
+- Backups already uploaded stay in the **old** account. Remove them there if
+  you no longer need them; the POS cannot delete files from an account it is no
+  longer connected to.
+- The next scheduled or manual backup uploads to the new account using the same
+  folder name.
+- If the remote name in the POS is not `gdrive`, use that name in the command
+  (for example `rclone config reconnect mydrive:`).
+
+**සිංහල:** POS server එකේ PowerShell විවෘත කර `rclone config reconnect gdrive:`
+ධාවනය කරන්න. විවෘත වන browser එකේ නව Google account එකෙන් sign in වී Allow කරන්න.
+පසුව Settings → **Test Connection** ඔබන්න. පැරණි backups පැරණි account එකේම
+රැඳී තිබේ; ඒවා එතැනින් ඉවත් කළ යුතුය.
+
 ### Support information
 
 Include these when asking for help (never include credentials):
