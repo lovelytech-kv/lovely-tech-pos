@@ -20,6 +20,7 @@ from app.core.mdns import start_mdns_advertisement, stop_mdns_advertisement
 from app.core.schema_version import verify_alembic_version
 from app.core.time_sync import start_time_sync, stop_time_sync
 from app.core.db_health import ping_database
+from app.services.update_checker import run_update_check_loop
 from sqlalchemy import select
 
 validate_production_settings()
@@ -107,9 +108,13 @@ async def lifespan(app: FastAPI):
     # Only the SERVER owns the authoritative DB, so only the SERVER may schedule
     # backups and drain the upload queue. A CLIENT laptop that happens to run a
     # local API for mDNS/discovery must never start a second scheduler.
+    # Chunk 19 — GitHub release check (SERVER only). CLIENT requests are routed
+    # to the SERVER, so a second check on every laptop would be wasted traffic.
+    update_task = None
     backup_runner = None
     backup_task = None
     if _machine_role() == 'SERVER':
+        update_task = asyncio.create_task(run_update_check_loop())
         # The runner never blocks startup; a missing branch/config is a no-op.
         backup_runner = ScheduledBackupRunner()
         backup_task = asyncio.create_task(backup_runner.run())
@@ -132,6 +137,8 @@ async def lifespan(app: FastAPI):
                 pass
             except Exception:
                 pass
+        if update_task is not None and not update_task.done():
+            update_task.cancel()
         if schema_task is not None and not schema_task.done():
             schema_task.cancel()
         if sync_task is not None:

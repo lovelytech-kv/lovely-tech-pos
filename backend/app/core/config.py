@@ -145,6 +145,20 @@ class Settings(BaseSettings):
     protocol_version: str = "1.0.0"
     api_version: str = "1"
     branch_code: str = "MAIN"
+    # Chunk 19 — per-machine (never per-shop) preferences such as Windows autostart.
+    machine_prefs_file: str = "C:/ProgramData/LovelyTechPOS/machine_prefs.json"
+    autostart_registry_key: str = r"Software\Microsoft\Windows\CurrentVersion\Run"
+    autostart_client_value_name: str = "LovelyTechPOS"
+    autostart_backend_value_name: str = "LovelyTechPOSBackend"
+    # Optional absolute paths/commands for packaged or custom installs. When
+    # empty, the default install path / running interpreter is used.
+    autostart_client_exe: str = ""
+    autostart_backend_cmd: str = ""
+    # Chunk 19 — GitHub releases update check (public repo, no token).
+    update_check_enabled: bool = True
+    update_repo_url: str = "https://api.github.com/repos/lovelytech-kv/lovely-tech-pos/releases/latest"
+    update_check_interval_hours: int = 6
+    update_cache_ttl_hours: int = 6
     instance_id_file: str = "C:/ProgramData/LovelyTechPOS/server-data/instance.json"
     model_config = SettingsConfigDict(env_file=RESOLVED_ENV_FILE, extra="ignore")
 
