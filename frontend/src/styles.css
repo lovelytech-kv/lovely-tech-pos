@@ -3790,3 +3790,46 @@ button[aria-label*="close" i]:hover svg,
   .backup-data-statuses{gap:12px}
   .backup-row-actions{flex-wrap:wrap}
 }
+
+/* ============ CHUNK 18c - BACKUP DELETE + CLEANUP + ACCOUNT CHANGE ============ */
+.backup-delete-btn{color:var(--color-danger);border-color:rgba(220,38,38,.35)}
+.backup-delete-btn:hover:not(:disabled){background:var(--color-danger-bg);border-color:var(--color-danger);color:var(--color-danger)}
+.backup-cleanup{margin-top:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2)}
+.backup-cleanup>summary{list-style:none;cursor:pointer;padding:12px 14px;display:grid;gap:3px}
+.backup-cleanup>summary::-webkit-details-marker{display:none}
+.backup-cleanup>summary span{display:flex;align-items:center;gap:7px;font-weight:700;font-size:13px;color:var(--text)}
+.backup-cleanup>summary small{font-size:11px;line-height:1.35}
+.backup-cleanup>summary:hover span{color:var(--accent)}
+.backup-cleanup[open]>summary{border-bottom:1px solid var(--line)}
+.backup-cleanup-body{padding:12px 14px}
+.backup-cleanup-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px;align-items:end}
+.backup-cleanup-controls label{display:grid;gap:5px;font-size:11px;color:var(--muted)}
+.backup-cleanup-days{display:flex;align-items:center;gap:7px}
+.backup-cleanup-days input{width:92px;padding:8px 9px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--text);font-size:13px}
+.backup-cleanup-days input:focus{outline:2px solid rgba(var(--accent-rgb),.25);border-color:var(--accent)}
+.backup-cleanup-check{display:flex!important;flex-direction:row!important;align-items:center;gap:8px;color:var(--text)!important;font-size:12px!important;padding-bottom:8px;cursor:pointer}
+.backup-cleanup-check input{width:16px;height:16px;accent-color:var(--accent)}
+.backup-cleanup-actions{margin-top:12px;align-items:center;flex-wrap:wrap}
+.backup-cleanup-progress{display:flex;align-items:center;gap:7px;margin:10px 0 0;font-size:12px;font-weight:600;color:var(--text)}
+.backup-cleanup-preview{margin-top:12px}
+.backup-cleanup-preview>p{margin:0 0 8px;font-size:12px;line-height:1.45}
+.backup-cleanup-table{width:100%;font-size:11px}
+.backup-cleanup-table th{font-size:9px;text-transform:uppercase;letter-spacing:.05em}
+.backup-cleanup-table td:first-child{max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.backup-account-link{margin-top:8px;padding-left:0;color:var(--muted);font-weight:600}
+.backup-account-link:hover:not(:disabled){color:var(--accent)}
+.backup-account-modal-overlay{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:16px}
+.backup-account-modal{width:min(640px,100%);max-height:min(86vh,780px);overflow:auto;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:14px;padding:20px;box-shadow:0 20px 48px rgba(0,0,0,.3)}
+.backup-account-modal-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:10px}
+.backup-account-modal-head h3{margin:0;font-size:16px;letter-spacing:-.01em}
+.backup-account-modal-head p{margin:4px 0 0;font-size:12px;line-height:1.45}
+.backup-account-section{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.backup-account-section h4{margin:0 0 6px;font-size:13px;display:flex;align-items:center;gap:6px}
+.backup-account-section ol{margin:0;padding-left:20px;font-size:12px;line-height:1.6}
+.backup-account-section li{margin:2px 0}
+.backup-account-command{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface-2)}
+.backup-account-command code{flex:1 1 220px;font-size:12px;word-break:break-all;color:var(--text)}
+.backup-account-modal-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:16px}
+.backup-account-reminder{margin:10px 0 0;padding:8px 10px;border:1px solid rgba(230,168,0,.5);border-radius:9px;background:rgba(230,168,0,.08);font-size:11px;line-height:1.45;color:var(--color-warning)}
+:root[data-theme="dark"] .backup-account-reminder{background:rgba(234,179,8,.12)}
+:root[data-theme="dark"] .backup-delete-btn:hover:not(:disabled){background:rgba(220,38,38,.16)}

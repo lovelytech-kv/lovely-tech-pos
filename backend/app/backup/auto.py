@@ -230,6 +230,7 @@ def latest_fresh_backup(db: Session, branch_id, within_seconds: int) -> BackupPo
     return db.scalar(select(BackupPoint).where(
         BackupPoint.branch_id == branch_id, BackupPoint.state == "VERIFIED",
         BackupPoint.verified_at.is_not(None), BackupPoint.verified_at >= cutoff,
+        BackupPoint.deleted_at.is_(None),
     ).order_by(BackupPoint.verified_at.desc()).limit(1))
 
 
@@ -302,7 +303,7 @@ def sync_pending_backups(db: Session, *, cfg=None, sync_fn: Callable = sync_back
     cfg = cfg or default_settings
     if not cfg.google_drive_rclone_remote:
         return 0
-    points = db.scalars(select(BackupPoint).where(BackupPoint.state == "VERIFIED", BackupPoint.sync_state == "PENDING_SYNC")
+    points = db.scalars(select(BackupPoint).where(BackupPoint.state == "VERIFIED", BackupPoint.sync_state == "PENDING_SYNC", BackupPoint.deleted_at.is_(None))
                         .order_by(BackupPoint.verified_at).limit(limit)).all()
     done = 0
     for point in points:

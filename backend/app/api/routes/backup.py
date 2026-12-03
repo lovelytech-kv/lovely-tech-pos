@@ -22,6 +22,11 @@ from app.models.master import User
 from app.models.security import AuditLog
 from app.schemas.api import BackupCreateIn, BackupOut, DrillStatusOut
 from app.schemas.backup import (
+    BackupCleanupExecuteIn,
+    BackupCleanupExecuteOut,
+    BackupCleanupPreviewIn,
+    BackupCleanupPreviewOut,
+    BackupDeleteOut,
     BackupRunNowOut,
     BackupScheduleOut,
     BackupScheduleUpdateIn,
@@ -31,6 +36,12 @@ from app.schemas.backup import (
     GDriveTestOut,
     RestoreDrillRunOut,
     UploadQueueCounts,
+)
+from app.services.backup_management import (
+    BackupManagementError,
+    delete_backup_point as delete_backup_point_service,
+    execute_cleanup,
+    preview_cleanup,
 )
 from app.services.backup_schedule import BackupScheduleError, get_config, update_config
 
@@ -117,6 +128,7 @@ def _backup_out(point: BackupPoint, queue: BackupUploadQueue | None) -> BackupOu
         verified_at=point.verified_at,
         sync_state=point.sync_state,
         remote_path=point.remote_path,
+        deleted_at=point.deleted_at,
         queue_id=queue.id if queue else None,
         upload_status=queue.status if queue else None,
         upload_attempts=queue.attempts if queue else None,
@@ -161,7 +173,7 @@ def create(payload:BackupCreateIn,user:User=Depends(require_permission('BACKUP_M
 
 @router.get('/status')
 def backup_status(user:User=Depends(current_user),db:Session=Depends(db_session)):
-    latest=db.scalar(select(BackupPoint).where(BackupPoint.branch_id==user.branch_id,BackupPoint.state=='VERIFIED').order_by(BackupPoint.verified_at.desc()).limit(1))
+    latest=db.scalar(select(BackupPoint).where(BackupPoint.branch_id==user.branch_id,BackupPoint.state=='VERIFIED',BackupPoint.deleted_at.is_(None)).order_by(BackupPoint.verified_at.desc()).limit(1))
     out = {
         'status': 'VERIFIED' if latest else 'NO_VERIFIED_BACKUP',
         'last_backup_time': latest.verified_at if latest else None,
@@ -173,10 +185,88 @@ def backup_status(user:User=Depends(current_user),db:Session=Depends(db_session)
     return out
 
 @router.get('/points',response_model=list[BackupOut])
-def points(user:User=Depends(require_permission('BACKUP_MANAGE')),db:Session=Depends(db_session)):
-    rows=db.scalars(select(BackupPoint).where((BackupPoint.branch_id==user.branch_id)|(BackupPoint.branch_id.is_(None))).order_by(BackupPoint.verified_at.desc().nullslast()).limit(100)).all()
+def points(include_deleted: bool = False,
+           user:User=Depends(require_permission('BACKUP_MANAGE')),
+           db:Session=Depends(db_session)):
+    """Active backups by default. Admins may request deleted rows for audit."""
+    if include_deleted:
+        _require_admin(user)
+    statement = select(BackupPoint).where(
+        (BackupPoint.branch_id==user.branch_id)|(BackupPoint.branch_id.is_(None))
+    )
+    if not include_deleted:
+        statement = statement.where(BackupPoint.deleted_at.is_(None))
+    rows=db.scalars(statement.order_by(BackupPoint.verified_at.desc().nullslast()).limit(100)).all()
     queues = _upload_queue_for_points(db, (x.id for x in rows))
     return [_backup_out(x, queues.get(x.id)) for x in rows]
+
+
+@router.delete('/points/{backup_id}', response_model=BackupDeleteOut)
+def delete_backup_point(backup_id: uuid.UUID, confirm_latest: bool = False,
+                        admin_password: str | None = None,
+                        user: User = Depends(require_permission('BACKUP_MANAGE')),
+                        db: Session = Depends(db_session)):
+    """Delete a backup's local file and Google Drive copy (admin, SERVER only).
+
+    The row is soft-deleted so restore history and audit references survive.
+    The only VERIFIED backup can never be deleted; the latest VERIFIED backup
+    additionally requires ``confirm_latest=true``.
+    """
+    require_admin_reauth(user=user, password=admin_password, db=db,
+                         action='backup deletion')
+    _require_server_role(db)
+    try:
+        result = delete_backup_point_service(
+            db, backup_id=backup_id, user=user, confirm_latest=confirm_latest,
+        )
+    except BackupManagementError as exc:
+        raise HTTPException(exc.status_code, exc.message)
+    return BackupDeleteOut(
+        ok=True,
+        backup_id=result.backup_id,
+        filename=result.filename,
+        local_deleted=result.local_deleted,
+        local_error=result.local_error,
+        remote_attempted=result.remote_attempted,
+        remote_deleted=result.remote_deleted,
+        remote_error=result.remote_error,
+    )
+
+
+@router.post('/cleanup/preview', response_model=BackupCleanupPreviewOut)
+def cleanup_preview(payload: BackupCleanupPreviewIn,
+                    user: User = Depends(require_permission('BACKUP_MANAGE')),
+                    db: Session = Depends(db_session)):
+    """Read-only list of backups older than N days (admin, no re-auth)."""
+    _require_admin(user)
+    _require_server_role(db)
+    try:
+        result = preview_cleanup(
+            db, branch_id=user.branch_id,
+            older_than_days=payload.older_than_days,
+            keep_latest_verified=payload.keep_latest_verified,
+        )
+    except BackupManagementError as exc:
+        raise HTTPException(exc.status_code, exc.message)
+    return BackupCleanupPreviewOut(**result)
+
+
+@router.post('/cleanup/execute', response_model=BackupCleanupExecuteOut)
+def cleanup_execute(payload: BackupCleanupExecuteIn,
+                    user: User = Depends(require_permission('BACKUP_MANAGE')),
+                    db: Session = Depends(db_session)):
+    """Delete old backups in batches of 50 (admin re-auth, SERVER only)."""
+    require_admin_reauth(user=user, password=payload.admin_password, db=db,
+                         action='bulk backup cleanup')
+    _require_server_role(db)
+    try:
+        result = execute_cleanup(
+            db, user=user, older_than_days=payload.older_than_days,
+            keep_latest_verified=payload.keep_latest_verified,
+        )
+    except BackupManagementError as exc:
+        raise HTTPException(exc.status_code, exc.message)
+    return BackupCleanupExecuteOut(**result)
 
 @router.get('/last-drill',response_model=DrillStatusOut)
 def last_drill(user:User=Depends(current_user),db:Session=Depends(db_session)):
@@ -315,7 +405,7 @@ async def run_restore_drill(admin_password: str | None = None,
 
 @router.post('/verify/{backup_id}')
 def verify(backup_id:str,user:User=Depends(require_permission('BACKUP_MANAGE')),db:Session=Depends(db_session)):
-    point=db.scalar(select(BackupPoint).where(BackupPoint.id==backup_id,BackupPoint.branch_id==user.branch_id).with_for_update())
+    point=db.scalar(select(BackupPoint).where(BackupPoint.id==backup_id,BackupPoint.branch_id==user.branch_id,BackupPoint.deleted_at.is_(None)).with_for_update())
     if not point: raise HTTPException(404,'Backup point not found')
     path=Path(point.storage_target)/point.filename
     try:
@@ -395,7 +485,7 @@ def import_file(
 def restore(backup_id:str, confirm:bool=False, admin_password:str|None=None, user:User=Depends(require_permission('BACKUP_MANAGE')), db:Session=Depends(db_session)):
     require_admin_reauth(user=user,password=admin_password,db=db,action='database restore')
     if not confirm: raise HTTPException(400,'Restore requires explicit confirm=true')
-    point=db.scalar(select(BackupPoint).where(BackupPoint.id==backup_id,BackupPoint.branch_id==user.branch_id).with_for_update())
+    point=db.scalar(select(BackupPoint).where(BackupPoint.id==backup_id,BackupPoint.branch_id==user.branch_id,BackupPoint.deleted_at.is_(None)).with_for_update())
     if not point or point.state!='VERIFIED': raise HTTPException(400,'Only VERIFIED backup points can be restored')
     settings=__import__('app.core.config',fromlist=['settings']).settings
     event=RestoreEvent(branch_id=user.branch_id,backup_point_id=point.id,actor_user_id=user.id,status='STARTED',reason='Admin restore started')
@@ -418,7 +508,7 @@ def restore(backup_id:str, confirm:bool=False, admin_password:str|None=None, use
 def sync_backup(backup_id:str,user:User=Depends(require_permission('BACKUP_MANAGE')),db:Session=Depends(db_session)):
     settings=__import__('app.core.config',fromlist=['settings']).settings
     if not settings.google_drive_rclone_remote: raise HTTPException(400,'Google Drive sync is not configured')
-    point=db.scalar(select(BackupPoint).where(BackupPoint.id==backup_id,BackupPoint.branch_id==user.branch_id,BackupPoint.state=='VERIFIED').with_for_update())
+    point=db.scalar(select(BackupPoint).where(BackupPoint.id==backup_id,BackupPoint.branch_id==user.branch_id,BackupPoint.state=='VERIFIED',BackupPoint.deleted_at.is_(None)).with_for_update())
     if not point: raise HTTPException(404,'Verified backup point not found')
     try:
         remote=sync_backup_to_google_drive(rclone_bin=settings.rclone_bin,remote=settings.google_drive_rclone_remote,remote_path=settings.google_drive_backup_path,local_file=Path(point.storage_target)/point.filename)
@@ -517,7 +607,8 @@ def backup_status_plus(user: User = Depends(current_user), db: Session = Depends
     """
     latest = db.scalar(
         select(BackupPoint)
-        .where(BackupPoint.branch_id == user.branch_id, BackupPoint.state == 'VERIFIED')
+        .where(BackupPoint.branch_id == user.branch_id, BackupPoint.state == 'VERIFIED',
+               BackupPoint.deleted_at.is_(None))
         .order_by(BackupPoint.verified_at.desc())
         .limit(1)
     )

@@ -176,4 +176,24 @@ describe('BackupSettings', () => {
     view.unmount();
     expect(isBackupSettingsDirty()).toBe(false);
   });
+
+  it('opens bilingual account-change instructions without running anything', async () => {
+    renderSettings();
+    fireEvent.click(await screen.findByRole('button', { name: /Change Google Drive Account/i }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Change Google Drive Account')).toBeInTheDocument();
+    expect(within(dialog).getByText('rclone config reconnect gdrive:')).toBeInTheDocument();
+    expect(within(dialog).getByRole('heading', { name: /සිංහල/ })).toBeInTheDocument();
+    expect(within(dialog).getByRole('heading', { name: /English/ })).toBeInTheDocument();
+    expect(within(dialog).getByText(/After reconnect, click/i)).toBeInTheDocument();
+    // No API call: the operator runs the command in their own terminal.
+    expect(apiMock).not.toHaveBeenCalledWith(
+      expect.stringContaining('reconnect'),
+      expect.anything(),
+    );
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
 });

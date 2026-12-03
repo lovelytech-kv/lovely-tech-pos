@@ -128,11 +128,73 @@ def _local_sha256(path: Path) -> str:
     return hash_file_streaming(path)
 
 
-def _delete_remote(remote_path: str, rclone_bin: str) -> None:
+def delete_file(remote_path: str, rclone_bin: str = "rclone",
+                timeout: int = TEST_TIMEOUT_SECONDS) -> tuple[bool, str | None]:
+    """Delete one remote file with ``rclone deletefile``.
+
+    Returns ``(ok, friendly_error)``. An already-missing object counts as a
+    success: the requested end state (no remote copy) is already true. Never
+    raises; callers decide whether a remote failure blocks their operation.
+    """
+    path = (remote_path or "").strip()
+    if not path or ":" not in path:
+        return False, "Remote path is empty or invalid"
+    if "\n" in path or "\r" in path:
+        return False, "Remote path is invalid"
+    if not rclone_installed(rclone_bin):
+        return False, _missing_binary_message()
+    remote = path.split(":", 1)[0]
     try:
-        _run([rclone_bin, "deletefile", remote_path], timeout=TEST_TIMEOUT_SECONDS)
-    except Exception as exc:  # best effort; never hide the checksum failure
-        log.warning("Could not delete mismatched remote file %s: %s", remote_path, _short(str(exc)))
+        result = _run([rclone_bin, "deletefile", path], timeout=timeout)
+    except FileNotFoundError:
+        return False, _missing_binary_message()
+    except subprocess.TimeoutExpired:
+        return False, ("Google Drive delete timed out; the remote copy may still exist")
+    except OSError as exc:
+        return False, f"Could not start rclone: {_short(str(exc))}"
+    if result.returncode != 0:
+        stderr = (result.stderr or "").lower()
+        if ("object not found" in stderr or "couldn't find file" in stderr
+                or "directory not found" in stderr):
+            # The target state (no remote copy at this path) already holds.
+            return True, None
+        return False, friendly_error(result.stderr, remote)
+    return True, None
+
+
+def _delete_remote(remote_path: str, rclone_bin: str) -> None:
+    ok, error = delete_file(remote_path, rclone_bin, timeout=TEST_TIMEOUT_SECONDS)
+    if not ok:
+        log.warning("Could not delete mismatched remote file %s: %s", remote_path, error)
+
+
+def reconnect_instructions(remote: str = "gdrive") -> dict:
+    """Static account-change instructions for the Settings modal.
+
+    Pure data: the POS never runs ``rclone config reconnect`` itself, because
+    that command needs a browser and an interactive terminal session owned by
+    the operator. Keeping the text here means the UI and the docs cannot drift.
+    """
+    name = (remote or "").strip() or "gdrive"
+    command = f"rclone config reconnect {name}:"
+    return {
+        "command": command,
+        "steps_sinhala": [
+            "POS server එකේ Terminal (PowerShell) විවෘත කරන්න.",
+            f"පහත command එක ධාවනය කරන්න: {command}",
+            "විවෘත වන browser එකේ නව Google account එකෙන් sign in වී Allow කරන්න.",
+            "Terminal එකට නැවත පැමිණ rclone විසින් නව token එක save කළ බව තහවුරු කරන්න.",
+            "මෙම Settings page එකට නැවත පැමිණ Test Connection ඔබන්න.",
+        ],
+        "steps_english": [
+            "Open a terminal (PowerShell) on the POS server.",
+            f"Run: {command}",
+            "In the browser window, sign in with the Google account you want to use and click Allow.",
+            "Return to the terminal and confirm rclone saved the new token.",
+            "Come back to this Settings page and click Test Connection.",
+        ],
+        "doc_anchor": "#account-change",
+    }
 
 
 def _temp_download_path() -> Path:
