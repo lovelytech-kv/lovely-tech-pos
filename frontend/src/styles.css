@@ -3833,3 +3833,86 @@ button[aria-label*="close" i]:hover svg,
 .backup-account-reminder{margin:10px 0 0;padding:8px 10px;border:1px solid rgba(230,168,0,.5);border-radius:9px;background:rgba(230,168,0,.08);font-size:11px;line-height:1.45;color:var(--color-warning)}
 :root[data-theme="dark"] .backup-account-reminder{background:rgba(234,179,8,.12)}
 :root[data-theme="dark"] .backup-delete-btn:hover:not(:disabled){background:rgba(220,38,38,.16)}
+
+/* ============ CHUNK 19 - startup, updates, login button polish ============ */
+
+/* Login submit: same metrics as .btn-primary, accent token, AA contrast.
+   Text on the darkened accent is 6.5:1 (default), 6.0:1 (hover), 7.5:1 (active). */
+.login-submit{
+  min-height:40px;
+  padding:10px 20px;
+  border-radius:var(--radius-md);
+  background:color-mix(in srgb, var(--accent) 78%, black);
+  color:#fff;
+  font-size:var(--text-base);
+  font-weight:var(--fw-semibold);
+  line-height:1.2;
+  box-shadow:0 1px 2px rgba(var(--accent-rgb),.2),0 4px 12px rgba(var(--accent-rgb),.3),inset 0 1px 0 rgba(255,255,255,.2);
+  transition:background-color var(--transition-fast),box-shadow var(--transition-fast),transform var(--transition-fast),opacity var(--transition-fast);
+}
+.login-submit:hover:not(:disabled){
+  background:color-mix(in srgb, var(--accent) 82%, black);
+  transform:translateY(-1px);
+  box-shadow:0 1px 2px rgba(var(--accent-rgb),.25),0 6px 16px rgba(var(--accent-rgb),.4),inset 0 1px 0 rgba(255,255,255,.22);
+}
+.login-submit:active:not(:disabled){
+  background:color-mix(in srgb, var(--accent) 70%, black);
+  transform:translateY(0);
+  box-shadow:0 1px 2px rgba(var(--accent-rgb),.2),0 2px 6px rgba(var(--accent-rgb),.25),inset 0 1px 0 rgba(255,255,255,.15);
+}
+.login-submit:focus-visible{
+  outline:3px solid var(--accent);
+  outline-offset:2px;
+  box-shadow:0 0 0 3px rgba(var(--accent-rgb),.25),0 4px 14px rgba(var(--accent-rgb),.35);
+}
+.login-submit:disabled{opacity:.5;box-shadow:none;cursor:not-allowed}
+
+/* Settings consolidation divider (CLIENT: This Machine / Server Discovery). */
+.settings-section-divider{height:1px;background:var(--line);margin:.25rem 0}
+
+/* Update status in Settings -> About. */
+.update-status-card{
+  padding:.9rem;
+  border:1px solid var(--line);
+  border-radius:12px;
+  background:var(--surface-2);
+}
+.update-available-banner{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:1rem;
+  flex-wrap:wrap;
+  padding:.85rem;
+  border:1px solid color-mix(in srgb, var(--color-success) 45%, transparent);
+  border-radius:10px;
+  background:color-mix(in srgb, var(--color-success) 12%, var(--surface));
+}
+.update-available-banner b{
+  display:flex;
+  align-items:center;
+  gap:.35rem;
+  color:var(--color-success);
+  font-size:.85rem;
+}
+.update-available-banner p{margin:.3rem 0 0;font-size:.78rem;color:var(--text)}
+.update-available-banner .update-notes{color:var(--muted);font-size:.72rem}
+.update-available-banner a{text-decoration:none;white-space:nowrap}
+
+/* Dashboard update widget. */
+.update-available-widget{
+  padding:1rem;
+  border:1px solid color-mix(in srgb, var(--color-warning) 42%, var(--line));
+  background:color-mix(in srgb, var(--color-warning) 10%, var(--surface));
+}
+.update-available-icon{
+  width:30px;
+  height:30px;
+  display:grid;
+  place-items:center;
+  border-radius:9px;
+  background:color-mix(in srgb, var(--color-warning) 18%, transparent);
+  color:var(--color-warning);
+  flex:0 0 auto;
+}
+.update-available-widget .btn-secondary{margin-top:.15rem}

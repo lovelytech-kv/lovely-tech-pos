@@ -6,6 +6,7 @@ import { todayLocal } from '../../utils/date';
 import { nowServer } from '../../lib/time';
 import { useShopProfile } from '../settings/ShopContext';
 import { BackupStatusWidget } from '../backup/BackupStatusWidget';
+import { UpdateAvailableWidget } from './UpdateAvailableWidget';
 
 type HomeDashboardUser = { display_name: string; role: string; branch_id?: string };
 
@@ -320,6 +321,10 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
 
       {/* SECTION 4 — Widgets */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '0.75rem' }}>
+        {isAdmin && !hidden.includes('update-available') && (
+          <UpdateAvailableWidget isAdmin={isAdmin} onClose={() => closeWidget('update-available')} />
+        )}
+
         {!hidden.includes('backup-status') && (
           <BackupStatusWidget
             isAdmin={isAdmin}

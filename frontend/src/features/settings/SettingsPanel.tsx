@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AdminManualServerPanel } from '../../components/AdminManualServerPanel';
 import { PermissionMatrix } from './PermissionMatrix';
+import { StartupSettings } from './StartupSettings';
 import { ShopProfile } from './ShopProfile';
 import { InvoiceTemplatesCard } from './InvoiceTemplatesCard';
 import { MachineSettings } from './MachineSettings';
@@ -47,27 +48,12 @@ export function SettingsPanel({ isAdmin }: { isAdmin: boolean }) {
       <span className="feature-badge">{isAdmin ? 'ADMIN + DEVICE' : 'DEVICE'}</span>
     </div>
 
-    {isAdmin && (
-      <div className="glass-panel settings-card settings-about">
-        <div className="settings-card-title">
-          <div>
-            <h3>Server connection</h3>
-            <p className="muted">Automatic LAN discovery is the default. Manual override is a fallback for Admins when discovery fails.</p>
-          </div>
-          <span className="settings-symbol"><Icon name="settings" size={20} /></span>
-        </div>
-        <div className="settings-facts"><span><small>Manual override</small><b>Admin only</b></span></div>
-        <div className="button-row" style={{ marginTop: '0.5rem' }}>
-          <button className="btn-primary" onClick={() => setShowManualConfig(true)}>Configure server manually</button>
-        </div>
-      </div>
-    )}
-
     <div className="settings-grid">
       <ShopProfile isAdmin={isAdmin} />
       {isAdmin && <BackupSettings />}
       {isAdmin && <InvoiceTemplatesCard isAdmin={isAdmin} />}
-      <MachineSettings isAdmin={isAdmin} />
+      <MachineSettings isAdmin={isAdmin} onConfigureServer={() => setShowManualConfig(true)} />
+      <StartupSettings isAdmin={isAdmin} />
       <AccentPicker />
       <div className="glass-panel settings-card">
         <div className="settings-card-title">
@@ -141,7 +127,7 @@ export function SettingsPanel({ isAdmin }: { isAdmin: boolean }) {
       <PermissionMatrix />
       <SessionTimeoutSettings isAdmin={isAdmin} />
       <RecoveryCodesPanel isAdmin={isAdmin} />
-      <AboutCard />
+      <AboutCard isAdmin={isAdmin} />
     </div>
   </section>;
 }
