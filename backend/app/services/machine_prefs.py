@@ -220,7 +220,9 @@ def _snapshot(role: str) -> dict[str, Any]:
         except AutostartError as exc:
             registry_error = str(exc)
             supported = False
-    enabled = bool(prefs.get("autostart_enabled")) if supported else False
+    # Trust the registry, not just the preference file: if an administrator
+    # removes the Run entry with another tool, the UI must show Disabled.
+    enabled = (bool(prefs.get("autostart_enabled")) and client_present) if supported else False
     return {
         "enabled": enabled,
         "supported": supported,
