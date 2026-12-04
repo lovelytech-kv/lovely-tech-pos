@@ -27,6 +27,7 @@ import {
   type SetupState,
 } from './services/machine-config';
 import { logger } from './lib/logger';
+import { installErrorReporting, reportError } from './lib/errorReporter';
 import { startTimeSync } from './lib/time';
 import { ClockDriftBanner } from './components/ClockDriftBanner';
 import { ServerStatusBanner } from './components/ServerStatusBanner';
@@ -40,8 +41,13 @@ import './styles.css';
 class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
   static getDerivedStateFromError(error: Error) { return { error }; }
-  componentDidCatch(error: Error) {
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
     logger.error('unhandled render error', { error });
+    reportError({
+      severity: 'FATAL',
+      error,
+      context: { component_stack: (info.componentStack || '').slice(0, 2000) },
+    });
   }
   render() {
     if (!this.state.error) return this.props.children;
@@ -403,6 +409,8 @@ function App() {
     <Login onLogin={setUser} />
   );
 }
+
+installErrorReporting();
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

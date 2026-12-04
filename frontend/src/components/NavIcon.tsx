@@ -25,6 +25,7 @@ const NAV_ICON_NAMES: Record<string, IconName> = {
   Admin: 'sliders',
   Users: 'people',
   Backup: 'database-upload',
+  ErrorLogs: 'warning-triangle',
 };
 
 export function NavIcon({ name, className }: IconProps) {

@@ -3916,3 +3916,20 @@ button[aria-label*="close" i]:hover svg,
   flex:0 0 auto;
 }
 .update-available-widget .btn-secondary{margin-top:.15rem}
+
+/* ============ CHUNK 20 - ADMIN ERROR LOGS ============ */
+.error-logs-page .error-stats{grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin-top:0}
+.error-filter-bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;align-items:end;margin:4px 0 14px}
+.error-filter-bar label{display:grid;gap:5px;font-size:10px;color:var(--muted);font-weight:600}
+.error-filter-bar select,.error-filter-bar input{padding:9px 10px;border:1px solid var(--line);background:var(--surface-2);color:var(--text);border-radius:9px;font-size:11px;outline:none;min-width:0}
+.error-log-actions{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:2px 0 4px}
+.error-log-table td.error-message-cell{white-space:normal;max-width:420px;text-align:left!important;line-height:1.4}
+.error-log-table tbody tr{cursor:pointer}
+.error-row-resolved{opacity:.62}
+.error-detail-card{width:min(860px,100%)}
+.error-detail-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
+.error-detail-meta span{display:grid;gap:2px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);font-size:11px;word-break:break-word}
+.error-detail-meta b{font-size:9px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.error-pre{margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);color:var(--text);font-size:11px;line-height:1.5;white-space:pre-wrap;word-break:break-word;max-height:260px;overflow:auto}
+.error-stack{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;max-height:300px}
+@media(max-width:720px){.error-log-actions{align-items:flex-start;flex-direction:column}.error-log-table td.error-message-cell{max-width:220px}}

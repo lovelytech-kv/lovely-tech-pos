@@ -2380,6 +2380,211 @@
         }
       ]
     },
+    "error_logs": {
+      "columns": [
+        {
+          "default": null,
+          "name": "branch_id",
+          "nullable": true,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "context_json",
+          "nullable": true,
+          "type": "jsonb"
+        },
+        {
+          "default": null,
+          "name": "error_type",
+          "nullable": true,
+          "type": "character varying(128)"
+        },
+        {
+          "default": "gen_random_uuid()",
+          "name": "id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "message",
+          "nullable": false,
+          "type": "text"
+        },
+        {
+          "default": "now()",
+          "name": "occurred_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "request_id",
+          "nullable": true,
+          "type": "character varying(64)"
+        },
+        {
+          "default": null,
+          "name": "resolution_note",
+          "nullable": true,
+          "type": "text"
+        },
+        {
+          "default": "false",
+          "name": "resolved",
+          "nullable": false,
+          "type": "boolean"
+        },
+        {
+          "default": null,
+          "name": "resolved_at",
+          "nullable": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "resolved_by",
+          "nullable": true,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "severity",
+          "nullable": false,
+          "type": "character varying(16)"
+        },
+        {
+          "default": null,
+          "name": "source",
+          "nullable": false,
+          "type": "character varying(32)"
+        },
+        {
+          "default": null,
+          "name": "stack_trace",
+          "nullable": true,
+          "type": "text"
+        },
+        {
+          "default": null,
+          "name": "user_id",
+          "nullable": true,
+          "type": "uuid"
+        }
+      ],
+      "constraints": [
+        {
+          "columns": [
+            "branch_id"
+          ],
+          "definition": "FOREIGN KEY (branch_id) REFERENCES branches(id)",
+          "name": "error_logs_branch_id_fkey",
+          "on_delete": "NO ACTION",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "branches",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "definition": "PRIMARY KEY (id)",
+          "name": "error_logs_pkey",
+          "type": "primary_key"
+        },
+        {
+          "columns": [
+            "resolved_by"
+          ],
+          "definition": "FOREIGN KEY (resolved_by) REFERENCES users(id)",
+          "name": "error_logs_resolved_by_fkey",
+          "on_delete": "NO ACTION",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "users",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "severity"
+          ],
+          "definition": "CHECK (((severity)::text = ANY ((ARRAY['ERROR'::character varying, 'FATAL'::character varying, 'WARN'::character varying])::text[])))",
+          "name": "error_logs_severity_check",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "source"
+          ],
+          "definition": "CHECK (((source)::text = ANY ((ARRAY['FRONTEND'::character varying, 'BACKEND'::character varying])::text[])))",
+          "name": "error_logs_source_check",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "user_id"
+          ],
+          "definition": "FOREIGN KEY (user_id) REFERENCES users(id)",
+          "name": "error_logs_user_id_fkey",
+          "on_delete": "NO ACTION",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "users",
+          "type": "foreign_key"
+        }
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "id"
+          ],
+          "method": "btree",
+          "name": "error_logs_pkey",
+          "primary": true,
+          "unique": true,
+          "where": null
+        },
+        {
+          "columns": [
+            "occurred_at"
+          ],
+          "method": "btree",
+          "name": "ix_error_logs_occurred_at",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "resolved"
+          ],
+          "method": "btree",
+          "name": "ix_error_logs_resolved",
+          "primary": false,
+          "unique": false,
+          "where": "(resolved = false)"
+        },
+        {
+          "columns": [
+            "source",
+            "severity"
+          ],
+          "method": "btree",
+          "name": "ix_error_logs_source_severity",
+          "primary": false,
+          "unique": false,
+          "where": null
+        }
+      ]
+    },
     "exchanges": {
       "columns": [
         {

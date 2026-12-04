@@ -13,7 +13,8 @@ from app.core.config import settings
 from app.api.router import api_router
 from app.api.routes.discovery import router as discovery_router
 from app.core.config import log_resolved_settings, validate_production_settings
-from app.core.logging import RequestContextMiddleware, configure_logging
+from app.core.logging import RequestContextMiddleware, configure_logging, get_request_id
+from app.services.error_logging import record_backend_exception
 from app.backup.auto import run_pending_sync_once
 from app.backup.scheduled import ScheduledBackupRunner
 from app.core.mdns import start_mdns_advertisement, stop_mdns_advertisement
@@ -156,6 +157,7 @@ app = FastAPI(
     version=settings.app_version,
     lifespan=lifespan,
 )
+app.state.build_sha = BUILD_SHA
 
 # The desktop/Tauri client and the Vite development client are separate origins
 # from the LAN FastAPI server. Keep the allow-list explicit; never use `*` for
@@ -178,6 +180,26 @@ async def _invalid_identifier_handler(request: Request, exc: DataError):
     if isinstance(getattr(exc, "orig", None), psycopg_errors.InvalidTextRepresentation):
         return JSONResponse(status_code=404, content={"detail": "Record not found (invalid identifier)"})
     raise exc
+
+
+@app.exception_handler(Exception)
+async def _unhandled_exception_handler(request: Request, exc: Exception):
+    """Capture unhandled 500s in error_logs, then return the normal JSON 500.
+
+    Error logging is best-effort: a failed INSERT must never mask or replace the
+    original response. 4xx paths never reach this handler (HTTPException has its
+    own handler), so only genuine server faults are recorded.
+    """
+    request_id = getattr(request.state, 'request_id', None) or get_request_id()
+    log.exception(
+        "unhandled exception",
+        extra={"event": "unhandled_exception", "path": request.url.path, "request_id": request_id},
+    )
+    record_backend_exception(request, exc)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal Server Error", "request_id": request_id},
+    )
 
 
 app.include_router(api_router)

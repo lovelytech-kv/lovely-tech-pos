@@ -19,12 +19,12 @@ const toastMock = vi.mocked(toast);
 
 const status = {
   current_version: '0.6.0',
-  latest_version: null,
+  latest_version: null as string | null,
   update_available: false,
   release_url: null,
   release_notes_excerpt: null,
   checked_at: '2026-12-04T10:00:00Z',
-  error: null,
+  error: null as string | null,
   from_cache: false,
   rate_limited: false,
   published_at: null,

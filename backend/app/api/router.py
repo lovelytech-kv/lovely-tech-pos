@@ -1,9 +1,10 @@
 from fastapi import APIRouter
-from app.api.routes import auth, sales, reports, permissions, operations, returns, warranty, purchases, inventory, admin, backup, documents, stock_control, items, customers, provisioning, history_import, branch_profile, setup, session_settings, shop_identity, machine, invoice_templates, system, ledger
+from app.api.routes import auth, sales, reports, permissions, operations, returns, warranty, purchases, inventory, admin, backup, documents, stock_control, items, customers, provisioning, history_import, branch_profile, setup, session_settings, shop_identity, machine, invoice_templates, system, ledger, errors
 
 api_router = APIRouter(prefix="/api/v1")
 
 api_router.include_router(system.router)
+api_router.include_router(errors.router)
 api_router.include_router(auth.router)
 api_router.include_router(setup.router)
 api_router.include_router(shop_identity.router)
