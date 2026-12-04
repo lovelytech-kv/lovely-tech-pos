@@ -577,6 +577,12 @@
         },
         {
           "default": null,
+          "name": "deleted_at",
+          "nullable": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
           "name": "failure_reason",
           "nullable": true,
           "type": "text"
@@ -729,6 +735,16 @@
           ],
           "method": "btree",
           "name": "ix_backup_points_created_by",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "deleted_at"
+          ],
+          "method": "btree",
+          "name": "ix_backup_points_deleted_at",
           "primary": false,
           "unique": false,
           "where": null
@@ -1076,7 +1092,7 @@
           "columns": [
             "status"
           ],
-          "definition": "CHECK (((status)::text = ANY ((ARRAY['PENDING'::character varying, 'IN_PROGRESS'::character varying, 'SUCCESS'::character varying, 'FAILED'::character varying, 'ABANDONED'::character varying])::text[])))",
+          "definition": "CHECK (((status)::text = ANY ((ARRAY['PENDING'::character varying, 'IN_PROGRESS'::character varying, 'SUCCESS'::character varying, 'FAILED'::character varying, 'ABANDONED'::character varying, 'CANCELLED'::character varying])::text[])))",
           "name": "ck_backup_upload_queue_status",
           "type": "check"
         }
