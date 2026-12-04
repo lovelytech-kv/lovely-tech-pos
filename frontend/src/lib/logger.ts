@@ -53,4 +53,9 @@ export const logger = {
   error: (message: string, context?: LogContext) => emit('error', message, context),
 };
 
+/** Reused by the crash reporter so both sinks redact the same way. */
+export function sanitizeLogContext(value: unknown): unknown {
+  return sanitize(value);
+}
+
 export default logger;

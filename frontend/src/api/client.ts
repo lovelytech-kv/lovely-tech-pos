@@ -1,5 +1,13 @@
 import { getApiBaseUrl, verifyManualServer, getManualOverride, setManualOverride, clearManualOverride } from '../services/discovery';
 import { logger } from '../lib/logger';
+import { reportApiError, setErrorReportEndpointProvider } from '../lib/errorReporter';
+
+// Chunk 20 — report crashes to the server that owns the business API. On a
+// CLIENT laptop this resolves to the remote SERVER, never the local laptop DB.
+setErrorReportEndpointProvider(async () => {
+  const base = await resolveBaseUrlForPath('/system/errors');
+  return `${base}/system/errors`;
+});
 
 let _resolvedBaseUrl: string | null = null;
 let _initPromise: Promise<string> | null = null;
@@ -371,6 +379,9 @@ async function requestAtBase<T>(baseUrl: string, path: string, options: ApiOptio
         setServerStatus('offline');
         throw new Error(cannotReachMessage(baseUrl));
       }
+      // Chunk 20 — server faults are operational errors worth recording;
+      // 4xx responses are user/input problems and are never reported.
+      if (res.status >= 500) reportApiError(path, res.status);
       logger.warn('api request failed', { path, status: res.status });
       throw new Error(errorText(body?.detail, `HTTP ${res.status}`));
     }
@@ -422,6 +433,7 @@ export async function apiBlob(path: string, options: ApiOptions = {}): Promise<B
         setServerStatus('offline');
         throw new Error(cannotReachMessage(baseUrl));
       }
+      if (res.status >= 500) reportApiError(path, res.status);
       logger.warn('api blob request failed', { path, status: res.status });
       throw new Error(errorText(body?.detail, text ? text.slice(0, 300) : `HTTP ${res.status}`));
     }

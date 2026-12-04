@@ -29,6 +29,7 @@ export const NAV_ITEMS: NavItem[] = [
   { key: 'Admin', label: 'Admin', icon: 'Admin', group: 'admin', permission: 'admin.view', adminOnly: true },
   { key: 'Users', label: 'Users', icon: 'Users', group: 'admin', permission: 'admin.view', adminOnly: true },
   { key: 'Backup', label: 'Backup', icon: 'Backup', group: 'admin', permission: 'backup.view', adminOnly: true },
+  { key: 'ErrorLogs', label: 'Error Logs', icon: 'ErrorLogs', group: 'admin', permission: 'admin.view', adminOnly: true },
 ];
 
 export function getNavForRole(
