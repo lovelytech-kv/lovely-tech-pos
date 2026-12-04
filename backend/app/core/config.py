@@ -141,7 +141,7 @@ class Settings(BaseSettings):
     ltpos_ntp_servers: str = "pool.ntp.org,time.google.com"
     ltpos_ntp_interval_minutes: int = 60
     ltpos_clock_drift_warn_seconds: int = 300
-    app_version: str = "0.6.0"
+    app_version: str = "1.0.0"
     protocol_version: str = "1.0.0"
     api_version: str = "1"
     branch_code: str = "MAIN"
