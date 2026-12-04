@@ -1,8 +1,8 @@
 # LOVELY TECH POS — MASTER PROJECT STATE
 
-**Last Updated:** 2026-12-03 (Chunk 18 series CLOSED — auto backup + GDrive + backup UI + packaged-safe drill)
-**Version:** Backend 0.6.0 | Migration: `0057_backup_schedule_slot` (head)
-**Status:** Chunk 18 series CLOSED (18a → 18b-fix). Main = `1ae60e0`. Next: Chunk 18c (Backup management — cleanup + GDrive account change), then Chunk 19 (Windows startup + update checker).
+**Last Updated:** 2026-12-04 (Chunk 18-19 series CLOSED — Chunk 20 error logging in progress)
+**Version:** Backend 0.6.0 | Migration: `0059_error_logs` (head)
+**Status:** Chunk 18 series CLOSED (18a → 18c) and Chunk 19 CLOSED (19 → 19-fix). Main = `d2fed2f`. Chunk 20 (automatic error logging + crash report UI) in progress on `chunk-20-error-logging`. Next: Chunks 22-26 (hardware, installer, docs).
 **System NOT live** — shop using manual method. No real customer data. Production DB `lovely_tech_pos` = test data (352 users, mostly TEST_* prefixed).
 
 ---
@@ -21,7 +21,7 @@
 
 ## 2. LOCATIONS
 
-**Repo:** https://github.com/lovelytech-kv/lovely-tech-pos (main = `4173dd7`)
+**Repo:** https://github.com/lovelytech-kv/lovely-tech-pos (main = `d2fed2f`)
 **Local:** `C:\lovely-tech-pos\`
 **Docs:** `docs/PROJECT_STATE.md` (this file), `docs/audit-2026-11-17.md` (42 findings)
 **Backups:** `C:\lovely-tech-pos-backups\` (chat exports, dumps), `C:\ProgramData\LovelyTechPOS\backups\` (.ltbak), `wal_archive\`, `pitr_base\`
@@ -32,14 +32,14 @@
 
 ## 3. GIT STATE
 
-**main = `1ae60e0`** — Chunk 18 series fully merged (18a + 18a-fix + 18b + 18b-fix)
+**main = `d2fed2f`** — Chunk 18 series (18a + 18a-fix + 18b + 18b-fix + 18c) and Chunk 19 series (19 + 19-fix) fully merged
 
 **Branches (recent):**
-- `main` (production) — at `1ae60e0`
-- Merged: `chunk-18a-auto-backup`, `chunk-18b-backup-ui`
+- `main` (production) — at `d2fed2f`
+- Merged: `chunk-18a-auto-backup`, `chunk-18b-backup-ui`, `chunk-18c-backup-mgmt`, `chunk-19-startup-update`
 - Historical: `chunk-17a-ledger`, `chunk-17b-reports`, `chunk-17c-restore-drill`, `chunk-17d-drill-fix`, `chunk-17e-cleanup`, `chunk-16-*` (all merged)
 
-**Next branch:** `chunk-18c-backup-mgmt` (create from `1ae60e0`)
+**Next branch:** `chunk-20-error-logging` (created from `d2fed2f`)
 
 ---
 
@@ -231,11 +231,25 @@ Glass-lite cards + layered shadows, accent glow on active nav icons, header cloc
 - **Docs:** `docs/gdrive-setup.md` (bilingual, no credentials) + `frontend/public/docs/` mirror
 - **Tests:** 83 backup tests pass, 121 frontend (2 pre-existing startup-discovery fails), drill CLI unchanged
 
-### Chunk 18c — Backup Management (in progress — next session)
-- Delete backup (single + bulk by age) — local + GDrive cascade + soft-delete DB + audit
-- GDrive account change UI instructions
+### Chunk 18c — Backup Management (2026-12-03)
+**Merged to main:** `dc0cb3d`. Migration `0058_backup_deleted_at` — soft-delete columns + `CANCELLED` upload status.
+- Backup delete (single) and bulk cleanup by age with **preview → execute** confirmation; local file + GDrive cascade; DB rows are **soft-deleted** (restore events/audit still reference them)
+- `deleted_at` filters every active backup query; queue rows for deleted backups become `CANCELLED` (history kept)
+- GDrive account-change guidance modal in Settings (manual rclone re-auth, no credentials stored)
+- RBAC + theme polish; cleanup-remaining message kept truthful after partial failures
 
-## 5. LOCKED DECISIONS (30 items — DO NOT CHANGE)
+### Chunk 19 + 19-fix — Windows Autostart + GitHub Update Checker (2026-12-03/04)
+**Merged to main:** `43a4bea` (19), `d2fed2f` (19-fix). No new migration (head `0058`); snapshot regenerated for 0058.
+- **Autostart:** per-machine Windows registry (`HKCU\...\Run`) for CLIENT + backend commands; transactional set/unset with rollback; state is derived from the registry on read (stored setting cannot lie); Admin reauth + audit; autostart is per-machine, never mirrored by backup/restore
+- **Update checker:** GitHub Releases API, 6-hour cache, semver comparison, graceful offline/no-release handling; SERVER-only background loop; manual admin check bypasses cache; never auto-downloads/installs
+- **UI:** update-available banner + About/Updates card with release notes; Settings consolidation (Startup, Machine, Updates); login footer contrast + dark button border fixed in 19-fix
+- **19-fix:** env vars accept **both** `LTPOS_*` and un-prefixed names (`AliasChoices`); forced check refreshes `checked_at`; toast wording mirrors backend state; schema snapshot 0058 regenerated
+
+### Chunk 20 — Error Logging + Crash Report (in progress — 2026-12-04)
+- Migration `0059_error_logs`; public rate-limited frontend ingest; backend 500 capture; admin Error Logs panel (list/detail/resolve/bulk/cleanup); PII redaction; docs batched update
+- Branch `chunk-20-error-logging` (not merged yet)
+
+## 5. LOCKED DECISIONS (50 items — DO NOT CHANGE)
 
 ### Original (1-12)
 1. Shop UUID never regenerates — persists through backup/restore
@@ -285,6 +299,11 @@ Glass-lite cards + layered shadows, accent glow on active nav icons, header cloc
 43. **Advisory lock 77018 (locked)** — single session holds lock throughout scheduled+manual backup. Manual + scheduled use same lock. Exception-safe release in finally.
 44. **SERVER-only scheduler (locked)** — `_machine_role()` gate in main.py lifespan. CLIENT returns 503 on `/backup/schedule`, `/backup/gdrive/*`, `/backup/run-now`, `/backup/upload/retry*`.
 45. **Packaged-safe drill (locked)** — `backend/app/backup/drill.py` (importable). `scripts/restore_drill.py` = thin CLI wrapper. No `sys.executable` subprocess to self. `expected_schema.json` lives in `backend/app/backup/` (must be in PyInstaller bundle).
+46. **Error logging design (locked)** — `error_logs` is separate from `audit_log`. Audit answers "who changed what"; error rows are high-volume operational telemetry with their own resolve workflow. Frontend `source=FRONTEND`; server 500 handler writes `source=BACKEND`. Ingest endpoint is **public** (login-screen crashes) and only accepts `FRONTEND` rows.
+47. **Error ingest rates (locked)** — 30 events/min per IP in-memory (`app/core/error_rate_limit.py`, independent from backup limiter); frontend debounce 1/sec + hard cap 50/session; failed POST is silent and never retried in a loop. Ingest returns 200 immediately and writes in a background task.
+48. **Error cleanup policy (locked)** — Admin may delete only rows that are **resolved AND older than 30 days** (default; `older_than_days` 1-3650). Unresolved errors are never auto-deleted. Single/bulk resolve require ADMIN_PANEL + admin reauth; cleanup is admin-only (strictly resolved-only) and audited.
+49. **Error PII redaction (locked)** — no passwords, tokens, full customer records. Frontend and backend both scrub bearer tokens, `password=/token:` key-values, e-mails, and sensitive context keys (customer/phone/address/email/nic/note) before insert; context >16 KB is stored as a summary; stack/message capped (5 KB / 20 KB).
+50. **Error logging in packaged EXE (locked)** — no subprocess and no new dependency. Backend writes via SQLAlchemy into the same PostgreSQL; frontend posts over the existing LAN API (CLIENT resolves the remote SERVER). If the DB/API is down the logger fails silently, so a crash cannot cascade.
 ---
 
 ## 6. 12 QUALITY GATES (MANDATORY)
@@ -337,22 +356,11 @@ G1 validation | G2 client+server sync | G3 modal safety | G4 loading state | G5 
 
 ---
 
-## 10. NEXT IMMEDIATE ACTION — Chunk 18 (Auto scheduled backup + Google Drive)
+## 10. NEXT IMMEDIATE ACTION — Chunk 20 (Error logging) then Chunks 22-26
 
-**~5-6 hrs. Branch `chunk-18-auto-backup` (create from `3e7478c`).**
+**Chunk 20 in progress on `chunk-20-error-logging`** (from `d2fed2f`): migration `0059_error_logs`, public frontend ingest, backend 500 capture, admin Error Logs panel, batched PROJECT_STATE update.
 
-**Scope (spec confirm before prompt):**
-1. Windows Task Scheduler registration (nightly backup at configurable time)
-2. rclone Google Drive sync — uploaded verified backups to shop's GDrive
-3. Queued backup retry on network failure (per §15)
-4. Backup verification + alerting on failure
-5. Reuse 17c-fix `assert_safe_target()` pattern for any new scripts
-
-**Q1-Q4 clarify before prompt:**
-- Q1: rclone config — manual setup by user once, or guided wizard?
-- Q2: Schedule — fixed nightly time, or configurable via Settings UI?
-- Q3: GDrive folder structure — flat, dated subfolders, or by shop UUID?
-- Q4: Failure alerting — backup page banner, OS toast, or both?
+**After merge:** Chunk 22 hardware testing (power-cut + LAN concurrency), Chunk 23 ESC/POS + barcode, Chunk 24 installer + npm audit, Chunk 25-26 deployment/DR/user docs.
 
 ---
 
@@ -364,10 +372,9 @@ G1 validation | G2 client+server sync | G3 modal safety | G4 loading state | G5 
 | **17** | **Chunk 17 series — DONE 2026-12-02** | ✅ |
 | **17a–17e** | ~~Movement ledger (0053/0054) + 4 reports + restore drill + safety hardening + UX polish~~ **DONE** (`3e7478c`) | ✅ |
 | **18** | **Chunk 18 series — DONE 2026-12-03** | ✅ |
-| **18a–18b-fix** | ~~Auto backup + GDrive + 4 UI screens + packaged-safe drill~~ **DONE** (`1ae60e0`) | ✅ |
-| **18c** | Backup management — delete old backups (single + bulk), GDrive account change UI | ~2 hrs |
-| **19** | Windows startup (autostart) + GitHub releases update checker | ~3 hrs |
-| **20** | Auto error logging (frontend + backend) + crash report | ~2 hrs |
+| **18a–18c** | ~~Auto backup + GDrive + backup UI + packaged-safe drill + backup management~~ **DONE** (`dc0cb3d`, migration `0058`) | ✅ |
+| **19** | ~~Windows startup (autostart) + GitHub releases update checker + 19-fix~~ **DONE 2026-12-04** (`d2fed2f`) | ✅ |
+| **20** | Auto error logging (frontend + backend) + crash report panel + batched PROJECT_STATE — **IN PROGRESS** (`chunk-20-error-logging`) | ~2 hrs |
 | **22** | Hardware testing 1: power-cut test, LAN concurrent | ~4 hrs |
 | **23** | Hardware testing 2: ESC/POS printer, barcode scanner | ~4 hrs |
 | **24** | Full installer + npm audit fix + Tauri bundling | ~6 hrs |
@@ -396,7 +403,7 @@ G1 validation | G2 client+server sync | G3 modal safety | G4 loading state | G5 
 **If this chat hits limit:**
 1. Open new chat (DeepSeek/Claude/ChatGPT)
 2. Paste THIS entire file + `docs/audit-2026-11-17.md`
-3. Say: *"I'm continuing Lovely Tech POS. Chunk 16 CLOSED (main `2bb0a86`, migration `0052_invoice_show_balance`). Test Worker 31 PASS, user smoke 8/8 PASS. System NOT live. Next: Chunk 17 (Double-entry ledger + restore drill) — manager spec confirmation pending. Worker tool = opencode + DeepSeek V3/V4.1. Test chat separate."*
+3. Say: *"I'm continuing Lovely Tech POS. Chunk 18 series CLOSED (main `d2fed2f`, migration `0058_backup_deleted_at`), Chunk 19 CLOSED, Chunk 20 error logging in progress on `chunk-20-error-logging` (migration `0059_error_logs`). System NOT live. Next: finish Chunk 20, then Chunks 22-26 (hardware, installer, docs). Worker tool = opencode + DeepSeek V3/V4.1. Test chat separate."*
 4. New manager will have full context.
 
 **For worker sessions:** Fresh opencode chat per session. Include full context (PROJECT_STATE + current branch/HEAD).
@@ -413,7 +420,10 @@ G1 validation | G2 client+server sync | G3 modal safety | G4 loading state | G5 
 - v0.4.0 — Full feature set (Chunks 8-11)
 - v0.5.0 — Phase 2 DR complete (Chunks 12-15b)
 - v0.6.0 — Security + UI overhaul complete (Sessions 1A → 3D-4)
-- **v0.6.1 — Chunk 16: World Standards + receipt format revision (2026-11-30)** ← **CURRENT**
+- **v0.6.1 — Chunk 16: World Standards + receipt format revision (2026-11-30)**
+- **v0.6.2 — Chunk 18 series: auto backup + GDrive + backup UI + packaged-safe drill + backup management (2026-12-03)** — migrations 0055-0058
+- **v0.6.3 — Chunk 19 series: Windows autostart + GitHub update checker + 19-fix (2026-12-04)** — no new migration; head 0058
+- **v0.6.4 — Chunk 20: automatic error logging + crash report panel (2026-12-04, in progress)** — migration 0059 ← **CURRENT**
 - v0.7.0 (target) — Post-regression, deployment standards (Chunk 17)
 - v1.0.0 (target) — Production ready (Chunk 24-26 done)
 
@@ -454,13 +464,24 @@ G1 validation | G2 client+server sync | G3 modal safety | G4 loading state | G5 
 - **Full backend suite baseline** — `test15` has ~350 e2e users (pollution from repeated tests). Not blocking, cleanup session planned before Chunk 24
 
 ### Chunk 18 series facts (2026-12-03)
-- **Migration head = `0057_backup_schedule_slot`** — 0055 schedule config, 0056 upload queue, 0057 slot tracking
+- **Migration head = `0057_backup_schedule_slot`** — 0055 schedule config, 0056 upload queue, 0057 slot tracking (later 0058 soft-delete, backup management)
 - **Backup schedule default OFF** — `enabled=false` on seed. Admin must enable in Settings. Never auto-enables.
 - **rclone is external** — not bundled in code. User installs once (`winget install Rclone.Rclone`) + `rclone config`. Documented in `docs/gdrive-setup.md`. Chunk 24 installer will add wizard wrapper.
 - **Drill service** = `backend/app/backup/drill.py::run_restore_drill()`. Importable. CLI `scripts/restore_drill.py` is a wrapper. Endpoint `POST /backup/run-drill?create_fresh_backup_before=bool`. UI button in Backup page.
 - **`expected_schema.json` location = `backend/app/backup/expected_schema.json`** — NOT `scripts/`. Updated all references. Must be in PyInstaller bundle (Chunk 24).
 - **Local backup ≠ GDrive upload** — two independent statuses in UI. Never conflate. "Local VERIFIED + Drive NOT_QUEUED" is a valid state that means "safe locally, not synced to cloud".
 - **Auto-backup disabled** = neutral gray in UI (NOT red). User chose it.
-- **Backup Management (18c, in progress)** — delete old backups, GDrive account change. Currently: no UI for these. Chunk 24 installer will wrap GDrive reconnect wizard.
+- **Backup Management (18c)** — delete/cleanup + GDrive account change shipped in 18c. Backups are soft-deleted (`deleted_at`) because restore events and audit rows reference them; queue rows become `CANCELLED`, never deleted.
+- **Restore drill never runs in the packaged backend as a subprocess** — it imports `app.backup.drill` directly.
+
+### Chunk 18c / 19 / 20 facts (2026-12-04)
+- **Migration head = `0059_error_logs`** — 0058 `backup_deleted_at` (18c), 0059 error logs (Chunk 20, branch only until merged)
+- **Env vars accept both names** — every `LTPOS_*` setting also resolves its un-prefixed name (`LTPOS_DATABASE_URL` or `DATABASE_URL`, `LTPOS_APP_VERSION` or `APP_VERSION`, etc.) via pydantic `AliasChoices`. Existing `.env` files keep working.
+- **Autostart is per-machine** — Windows `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`; set/unset is transactional with rollback; read state comes from the registry, not just the DB preference. Never restored from a backup.
+- **Update checker uses GitHub Releases** — SERVER-only 6h loop, semver compare, graceful when offline or no releases published. Manual admin check is audited and bypasses cache. It never downloads or installs automatically.
+- **Error logging is separate from audit** — `error_logs` (0059) with resolve workflow; `audit_log` unchanged. Public ingest is rate-limited 30/min/IP and accepts only `FRONTEND`; backend 500s are captured by a custom FastAPI `Exception` handler that still returns the normal JSON 500.
+- **Frontend crash capture** — global `error`/`unhandledrejection` listeners + React ErrorBoundary + API 5xx; 1/sec debounce, 50/session cap, silent failure. PII redacted on both sides; context capped at 16 KB.
+- **Admin Error Logs nav** — new admin-only `ErrorLogs` item (same panel also embedded in Admin tab). Cashier receives 403 from every `/admin/error-logs` endpoint.
+- **Known pre-existing failure** — `frontend/src/startup-discovery.test.tsx` 2 tests fail with `useTheme must be used within a ThemeProvider` (backlog, do not touch). All other frontend tests pass.
 
 END OF PROJECT STATE
