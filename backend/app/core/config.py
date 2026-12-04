@@ -28,7 +28,7 @@ import os
 import re
 from pathlib import Path
 
-from pydantic import Field, field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]  # .../backend
@@ -146,16 +146,25 @@ class Settings(BaseSettings):
     api_version: str = "1"
     branch_code: str = "MAIN"
     # Chunk 19 — per-machine (never per-shop) preferences such as Windows autostart.
-    machine_prefs_file: str = "C:/ProgramData/LovelyTechPOS/machine_prefs.json"
+    machine_prefs_file: str = Field(
+        default="C:/ProgramData/LovelyTechPOS/machine_prefs.json",
+        validation_alias=AliasChoices("MACHINE_PREFS_FILE", "LTPOS_MACHINE_PREFS_FILE"),
+    )
     autostart_registry_key: str = r"Software\Microsoft\Windows\CurrentVersion\Run"
     autostart_client_value_name: str = "LovelyTechPOS"
     autostart_backend_value_name: str = "LovelyTechPOSBackend"
     # Optional absolute paths/commands for packaged or custom installs. When
     # empty, the default install path / running interpreter is used.
-    autostart_client_exe: str = ""
+    autostart_client_exe: str = Field(
+        default="",
+        validation_alias=AliasChoices("AUTOSTART_CLIENT_EXE", "LTPOS_AUTOSTART_CLIENT_EXE"),
+    )
     autostart_backend_cmd: str = ""
     # Chunk 19 — GitHub releases update check (public repo, no token).
-    update_check_enabled: bool = True
+    update_check_enabled: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("UPDATE_CHECK_ENABLED", "LTPOS_UPDATE_CHECK_ENABLED"),
+    )
     update_repo_url: str = "https://api.github.com/repos/lovelytech-kv/lovely-tech-pos/releases/latest"
     update_check_interval_hours: int = 6
     update_cache_ttl_hours: int = 6
