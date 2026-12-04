@@ -228,12 +228,23 @@ def _result_from_payload(payload: dict[str, Any]) -> UpdateCheckResult:
 
 
 def _stale_or_error(error: str, *, rate_limited: bool = False) -> UpdateCheckResult:
-    cached = _cached_copy(from_cache=True)
-    if cached is not None:
-        # G5 — network failures never erase the last known answer.
-        cached.error = error
-        cached.rate_limited = rate_limited
-        return cached
+    with _cache_lock:
+        cached = _cache_result
+        if cached is not None:
+            # G5 — network failures never erase the last known answer. A check
+            # that returned 404/offline is still a check attempt, so stamp a
+            # fresh ``checked_at`` (a manual force check used to leave the old
+            # timestamp visible on the next status poll). The cache age is left
+            # untouched so a failure does not postpone the next retry by TTL.
+            cached.error = error
+            cached.rate_limited = rate_limited
+            cached.checked_at = _utc_now_iso()
+            data = cached.to_dict()
+        else:
+            data = None
+    if data is not None:
+        data["from_cache"] = True
+        return UpdateCheckResult(**data)
     result = _base_result(error=error, checked_at=_utc_now_iso())
     result.rate_limited = rate_limited
     # Keep the friendly failure visible on the next GET, and show "Last checked"

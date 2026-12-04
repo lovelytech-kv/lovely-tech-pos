@@ -121,6 +121,27 @@ def test_no_releases_is_friendly(monkeypatch):
     result = update_checker.check_for_updates(force=True)
     assert result.update_available is False
     assert "No published releases" in result.error
+    assert result.checked_at, "a 404 is still a check attempt and must stamp checked_at"
+
+
+def test_force_check_404_refreshes_cached_checked_at(monkeypatch):
+    monkeypatch.setattr(settings, "update_check_enabled", True)
+    monkeypatch.setattr(settings, "app_version", "0.6.0")
+    monkeypatch.setattr(update_checker, "_github_get", lambda url, timeout=8.0: (200, _payload(), {}))
+    first = update_checker.check_for_updates(force=True)
+    assert first.checked_at
+
+    stale = "2020-01-01T00:00:00+00:00"
+    with update_checker._cache_lock:
+        update_checker._cache_result.checked_at = stale
+
+    monkeypatch.setattr(update_checker, "_github_get", lambda url, timeout=8.0: (404, {}, {}))
+    result = update_checker.check_for_updates(force=True)
+    assert result.update_available is True, "the last known release is preserved"
+    assert result.from_cache is True
+    assert result.error is not None
+    assert result.checked_at not in (None, stale), "manual check must stamp a fresh time"
+    assert update_checker.get_status()["checked_at"] == result.checked_at
 
 
 def test_rate_limit_is_reported(monkeypatch):
