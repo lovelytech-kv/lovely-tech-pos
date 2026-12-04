@@ -315,19 +315,27 @@ def restore_postgres_backup(*, pg_dump: str, pg_restore: str, psql: str,
     return safety_output
 
 
-def sync_backup_to_google_drive(*, rclone_bin: str, remote: str, remote_path: str,
+def sync_backup_to_google_drive(*, rclone_bin: str | None, remote: str, remote_path: str,
                                 local_file: Path) -> str:
     if not remote:
         raise BackupError("Google Drive rclone remote is not configured")
     if not local_file.exists():
         raise BackupError("Local verified backup file not found")
+    # Local import: gdrive imports this module for hash_file_streaming.
+    from app.backup.gdrive import resolve_rclone_binary
+
+    binary = resolve_rclone_binary(rclone_bin)
+    if binary is None:
+        raise BackupError(
+            "rclone is not installed on this machine; off-site backup cannot run"
+        )
     target = f"{remote.rstrip(chr(58))}:{remote_path.strip(chr(47))}/"
     subprocess.run(
-        [rclone_bin, "copyto", str(local_file), f"{target}{local_file.name}", "--immutable"],
+        [binary, "copyto", str(local_file), f"{target}{local_file.name}", "--immutable"],
         check=True, capture_output=True, text=True, timeout=300,
     )
     check = subprocess.run(
-        [rclone_bin, "lsl", f"{target}{local_file.name}"],
+        [binary, "lsl", f"{target}{local_file.name}"],
         check=True, capture_output=True, text=True, timeout=60,
     )
     if local_file.name not in check.stdout:

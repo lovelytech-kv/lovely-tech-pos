@@ -127,7 +127,9 @@ class Settings(BaseSettings):
     google_drive_rclone_remote: str = ""
     google_drive_backup_path: str = "Lovely-Tech-POS"
     pos_emergency_key: str = ""
-    rclone_bin: str = "rclone"
+    # Empty means "resolve automatically": RCLONE_BIN/path, then rclone.exe next
+    # to the packaged EXE / in the install dir, then PATH (development).
+    rclone_bin: str = ""
     require_verified_backup_for_close: bool = True
     # Automatic backup at Shift End / Day End (the close runs only after a backup is verified).
     backup_close_max_attempts: int = 10          # automatic retries before the job reports FAILED
@@ -141,7 +143,7 @@ class Settings(BaseSettings):
     ltpos_ntp_servers: str = "pool.ntp.org,time.google.com"
     ltpos_ntp_interval_minutes: int = 60
     ltpos_clock_drift_warn_seconds: int = 300
-    app_version: str = "0.6.0"
+    app_version: str = "1.0.0"
     protocol_version: str = "1.0.0"
     api_version: str = "1"
     branch_code: str = "MAIN"
