@@ -21,6 +21,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -38,18 +39,68 @@ UPLOAD_TIMEOUT_SECONDS = 120
 DOWNLOAD_TIMEOUT_SECONDS = 120
 
 
-def rclone_installed(rclone_bin: str = "rclone") -> bool:
-    """True when the binary can be found (PATH or an explicit file path)."""
+def _find_rclone_binary() -> str | None:
+    """Locate rclone for development and for the packaged shop install.
+
+    Resolution order:
+    1. ``RCLONE_BIN`` (process env) or ``settings.rclone_bin`` when it points to
+       a real file or a name found on PATH.
+    2. Packaged mode: ``rclone.exe`` next to the running EXE (the installer
+       bundles it there), then ``<install dir>/rclone.exe``.
+    3. PATH (development machine / manual install).
+    """
+    from app.core.config import settings
+
+    explicit = (os.environ.get("RCLONE_BIN") or settings.rclone_bin or "").strip()
+    if explicit:
+        found = shutil.which(explicit)
+        if found:
+            return found
+        try:
+            path = Path(explicit).expanduser()
+            if path.is_file():
+                return str(path)
+        except OSError:
+            pass
+
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).parent
+        bundled = exe_dir / "rclone.exe"
+        if bundled.is_file():
+            return str(bundled)
+        install_dir = Path(
+            os.environ.get("LTPOS_INSTALL_DIR", r"C:\ProgramData\LovelyTechPOS")
+        ) / "rclone.exe"
+        if install_dir.is_file():
+            return str(install_dir)
+
+    return shutil.which("rclone")
+
+
+def resolve_rclone_binary(rclone_bin: str | None = None) -> str | None:
+    """Resolve an explicit binary (argument) or fall back to auto-discovery.
+
+    ``"rclone"`` is treated as the default command name, not as a literal file,
+    so an old ``RCLONE_BIN=rclone`` configuration still uses auto-discovery.
+    """
     candidate = (rclone_bin or "").strip()
-    if not candidate:
-        return False
-    found = shutil.which(candidate)
-    if found:
-        return True
-    try:
-        return Path(candidate).expanduser().is_file()
-    except OSError:
-        return False
+    if candidate and candidate.lower() != "rclone":
+        found = shutil.which(candidate)
+        if found:
+            return found
+        try:
+            path = Path(candidate).expanduser()
+            if path.is_file():
+                return str(path)
+        except OSError:
+            pass
+        return None
+    return _find_rclone_binary()
+
+
+def rclone_installed(rclone_bin: str | None = None) -> bool:
+    """True when the binary can be found (PATH, bundled, or explicit path)."""
+    return resolve_rclone_binary(rclone_bin) is not None
 
 
 def _run(cmd: list[str], timeout: int = DEFAULT_TIMEOUT_SECONDS) -> subprocess.CompletedProcess:
@@ -103,16 +154,17 @@ def _missing_binary_message() -> str:
             "the Google Drive remote before enabling off-site backup.")
 
 
-def test_connection(remote: str, rclone_bin: str = "rclone",
+def test_connection(remote: str, rclone_bin: str | None = None,
                     timeout: int = TEST_TIMEOUT_SECONDS) -> tuple[bool, str | None]:
     """Check that ``rclone lsd <remote>:`` succeeds. Returns (ok, friendly_error)."""
     remote = (remote or "").strip()
     if not remote:
         return False, "Google Drive remote name is empty"
-    if not rclone_installed(rclone_bin):
+    binary = resolve_rclone_binary(rclone_bin)
+    if binary is None:
         return False, _missing_binary_message()
     try:
-        result = _run([rclone_bin, "lsd", f"{remote}:"], timeout=timeout)
+        result = _run([binary, "lsd", f"{remote}:"], timeout=timeout)
     except FileNotFoundError:
         return False, _missing_binary_message()
     except subprocess.TimeoutExpired:
@@ -128,7 +180,7 @@ def _local_sha256(path: Path) -> str:
     return hash_file_streaming(path)
 
 
-def delete_file(remote_path: str, rclone_bin: str = "rclone",
+def delete_file(remote_path: str, rclone_bin: str | None = None,
                 timeout: int = TEST_TIMEOUT_SECONDS) -> tuple[bool, str | None]:
     """Delete one remote file with ``rclone deletefile``.
 
@@ -141,11 +193,12 @@ def delete_file(remote_path: str, rclone_bin: str = "rclone",
         return False, "Remote path is empty or invalid"
     if "\n" in path or "\r" in path:
         return False, "Remote path is invalid"
-    if not rclone_installed(rclone_bin):
+    binary = resolve_rclone_binary(rclone_bin)
+    if binary is None:
         return False, _missing_binary_message()
     remote = path.split(":", 1)[0]
     try:
-        result = _run([rclone_bin, "deletefile", path], timeout=timeout)
+        result = _run([binary, "deletefile", path], timeout=timeout)
     except FileNotFoundError:
         return False, _missing_binary_message()
     except subprocess.TimeoutExpired:
@@ -162,7 +215,7 @@ def delete_file(remote_path: str, rclone_bin: str = "rclone",
     return True, None
 
 
-def _delete_remote(remote_path: str, rclone_bin: str) -> None:
+def _delete_remote(remote_path: str, rclone_bin: str | None) -> None:
     ok, error = delete_file(remote_path, rclone_bin, timeout=TEST_TIMEOUT_SECONDS)
     if not ok:
         log.warning("Could not delete mismatched remote file %s: %s", remote_path, error)
@@ -210,7 +263,7 @@ def _temp_download_path() -> Path:
 
 def upload_file(local_path: str | Path, remote: str, folder: str,
                 sha256_expected: str, *, created_at: datetime | None = None,
-                rclone_bin: str = "rclone",
+                rclone_bin: str | None = None,
                 timeout: int = UPLOAD_TIMEOUT_SECONDS,
                 download_timeout: int = DOWNLOAD_TIMEOUT_SECONDS) -> tuple[bool, str, str | None]:
     """Upload one verified backup, then download it back and compare SHA-256.
@@ -234,7 +287,8 @@ def upload_file(local_path: str | Path, remote: str, folder: str,
         return False, "", "Google Drive folder is invalid"
     if not re.fullmatch(r"[a-f0-9]{64}", expected):
         return False, "", "Expected SHA-256 is invalid"
-    if not rclone_installed(rclone_bin):
+    binary = resolve_rclone_binary(rclone_bin)
+    if binary is None:
         return False, "", _missing_binary_message()
 
     # Re-hash the local file now: never upload bytes that do not match the hash
@@ -262,13 +316,13 @@ def upload_file(local_path: str | Path, remote: str, folder: str,
     temp_path: Path | None = None
     upload_started = False
     try:
-        mkdir = _run([rclone_bin, "mkdir", f"{remote}:{remote_dir}"], timeout=timeout)
+        mkdir = _run([binary, "mkdir", f"{remote}:{remote_dir}"], timeout=timeout)
         if mkdir.returncode != 0:
             return False, "", friendly_error(mkdir.stderr, remote)
 
         upload_started = True
         copied = _run(
-            [rclone_bin, "copy", str(path), f"{remote}:{remote_dir}",
+            [binary, "copy", str(path), f"{remote}:{remote_dir}",
              "--checksum", "--immutable"],
             timeout=timeout,
         )
@@ -284,7 +338,7 @@ def upload_file(local_path: str | Path, remote: str, folder: str,
                 f"Could not create a temporary verification file: {_short(str(exc))}"
             )
         downloaded = _run(
-            [rclone_bin, "copyto", remote_path, str(temp_path)],
+            [binary, "copyto", remote_path, str(temp_path)],
             timeout=download_timeout,
         )
         if downloaded.returncode != 0:

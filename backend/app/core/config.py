@@ -127,7 +127,9 @@ class Settings(BaseSettings):
     google_drive_rclone_remote: str = ""
     google_drive_backup_path: str = "Lovely-Tech-POS"
     pos_emergency_key: str = ""
-    rclone_bin: str = "rclone"
+    # Empty means "resolve automatically": RCLONE_BIN/path, then rclone.exe next
+    # to the packaged EXE / in the install dir, then PATH (development).
+    rclone_bin: str = ""
     require_verified_backup_for_close: bool = True
     # Automatic backup at Shift End / Day End (the close runs only after a backup is verified).
     backup_close_max_attempts: int = 10          # automatic retries before the job reports FAILED

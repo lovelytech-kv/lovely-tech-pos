@@ -124,7 +124,7 @@ def test_mdns_txt_record_matches_discovery_info(tmp_path, monkeypatch):
     assert txt["product"] == "Lovely Tech POS System"
     assert txt["protocol_version"] == "1.0.0"
     assert txt["api_version"] == "1"
-    assert txt["app_version"] == "0.6.0"
+    assert txt["app_version"] == "1.0.0"
     assert txt["instance_id"] == "abcdef01-2345-6789-abcd-ef0123456789"
     assert txt["branch_code"] == "SHOP-A"
     assert txt["port"] == "9443"
