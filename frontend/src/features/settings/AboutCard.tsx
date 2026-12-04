@@ -146,7 +146,15 @@ export function AboutCard({ isAdmin = false }: { isAdmin?: boolean }) {
       setUpdate({ ...EMPTY_UPDATE_STATUS, ...result });
       setPromptOpen(false);
       setAdminPassword('');
-      toast.success(result.update_available ? `Update available: ${result.latest_version}` : 'You are on the latest version.');
+      if (result.error) {
+        // Mirror the backend's actual state: a 404/offline result is not
+        // "up to date", and the card already shows this message.
+        toast.info(result.error);
+      } else if (result.update_available && result.latest_version) {
+        toast.success(`Update available: ${result.latest_version}`);
+      } else {
+        toast.success('You are on the latest version.');
+      }
     } catch (e) {
       const msg = (e as Error).message || 'Update check failed';
       const sessionGone = /^(session expired or revoked|session locked due to inactivity|authentication required|user inactive)$/i.test(msg);
