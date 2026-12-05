@@ -1,11 +1,13 @@
+from datetime import date, datetime
 from decimal import Decimal
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 from app.api.deps import db_session, require_permission
 from uuid import UUID
 from app.models.master import User, Item, ItemBarcode, ItemType
 from app.models.inventory import StockMovement
+from app.services.stock_movements import list_movements
 
 router=APIRouter(prefix="/inventory",tags=["inventory"])
 
@@ -42,6 +44,120 @@ def search_items(q:str=Query(default="",max_length=120),limit:int=20,user:User=D
 def stock_summary(user:User=Depends(require_permission("STOCK_VIEW")),db:Session=Depends(db_session)):
     rows=db.execute(select(Item.id,Item.item_code,Item.description,Item.low_stock_threshold,func.coalesce(func.sum(StockMovement.quantity_delta),0).label("stock")).outerjoin(StockMovement,(StockMovement.item_id==Item.id)&(StockMovement.branch_id==user.branch_id)).where(Item.is_active.is_(True)).group_by(Item.id).order_by(Item.description)).all()
     return [{"item_id":str(r.id),"item_code":r.item_code,"description":r.description,"low_stock_threshold":r.low_stock_threshold,"stock":Decimal(r.stock or 0)} for r in rows]
+
+
+@router.get('/movements')
+def stock_movements(
+    from_date: date | None = Query(default=None, alias='from'),
+    to_date: date | None = Query(default=None, alias='to'),
+    movement_type: str | None = None,
+    q: str = '',
+    limit: int = 500,
+    offset: int = 0,
+    user: User = Depends(require_permission('STOCK_VIEW')),
+    db: Session = Depends(db_session),
+):
+    """Owner-readable audit trail of every stock change (Chunk 28)."""
+    if from_date and to_date and to_date < from_date:
+        raise HTTPException(400, 'End date cannot be before start date')
+    return list_movements(
+        db,
+        branch_id=user.branch_id,
+        date_from=from_date,
+        date_to=to_date,
+        movement_type=movement_type,
+        q=q,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get('/movements/export/{file_format}')
+def export_stock_movements(
+    file_format: str,
+    from_date: date | None = Query(default=None, alias='from'),
+    to_date: date | None = Query(default=None, alias='to'),
+    movement_type: str | None = None,
+    q: str = '',
+    user: User = Depends(require_permission('STOCK_VIEW')),
+    db: Session = Depends(db_session),
+):
+    fmt = file_format.lower()
+    if fmt not in {'xlsx', 'pdf'}:
+        raise HTTPException(400, 'Format must be xlsx or pdf')
+    if from_date and to_date and to_date < from_date:
+        raise HTTPException(400, 'End date cannot be before start date')
+    payload = list_movements(
+        db,
+        branch_id=user.branch_id,
+        date_from=from_date,
+        date_to=to_date,
+        movement_type=movement_type,
+        q=q,
+        limit=2000,
+        offset=0,
+    )
+    rows: list[list[object]] = [[
+        'Date / Time', 'Item Code', 'Description', 'Movement',
+        'Qty Change', 'Reference', 'User', 'Reason',
+    ]]
+    for row in payload['rows']:
+        occurred = row['occurred_at']
+        if isinstance(occurred, datetime):
+            occurred = occurred.strftime('%Y-%m-%d %H:%M')
+        delta = row['quantity_delta']
+        if isinstance(delta, Decimal):
+            delta = float(delta)
+        rows.append([
+            occurred,
+            row['item_code'],
+            row['description'],
+            row['movement_label'],
+            delta,
+            row['reference'],
+            row['user'] or '',
+            row['reason'] or '',
+        ])
+
+    from io import BytesIO
+    from fastapi.responses import StreamingResponse
+
+    buf = BytesIO()
+    if fmt == 'xlsx':
+        from openpyxl import Workbook
+        wb = Workbook()
+        ws = wb.active
+        ws.title = 'Stock Movements'
+        for line in rows:
+            ws.append(line)
+        wb.save(buf)
+        media = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    else:
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import A4, landscape
+        from reportlab.lib.styles import getSampleStyleSheet
+        from reportlab.platypus import Paragraph, SimpleDocTemplate, Table, TableStyle
+        doc = SimpleDocTemplate(buf, pagesize=landscape(A4))
+        styles = getSampleStyleSheet()
+        data = [[str(value) for value in line] for line in rows]
+        table = Table(data, repeatRows=1)
+        table.setStyle(TableStyle([
+            ('GRID', (0, 0), (-1, -1), 0.5, colors.black),
+            ('BACKGROUND', (0, 0), (-1, 0), colors.lightgrey),
+            ('FONTSIZE', (0, 0), (-1, -1), 7),
+        ]))
+        doc.build([
+            Paragraph('Lovely Tech POS - Stock Movements & Audit', styles['Title']),
+            table,
+        ])
+        media = 'application/pdf'
+    buf.seek(0)
+    filename = f"lovely-tech-stock-movements-{from_date or 'all'}-to-{to_date or 'all'}.{fmt}"
+    return StreamingResponse(
+        buf,
+        media_type=media,
+        headers={'Content-Disposition': f'attachment; filename="{filename}"'},
+    )
 
 
 @router.get("/serialized/search")
