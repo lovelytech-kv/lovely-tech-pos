@@ -159,7 +159,7 @@ function CustomersTab({onError}:{onError:(x:string)=>void}){
   return <section className="split"><div className="glass panel"><div className="section-head"><div><span className="eyebrow">CUSTOMERS</span><h2>Customer directory</h2><p className="muted">Customer details are optional. History covers sales, repairs, warranty claims and settlements.</p></div><button onClick={search}>Search</button></div><div className="search-row"><input value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>e.key==='Enter'&&search()} placeholder="Name or contact number"/><button onClick={search}>Find</button></div><div className="list-stack">{rows.map(c=><button className="list-row customer-row" key={c.customer_id} onClick={()=>open(c)}><span><b>{c.name||'Unnamed customer'}</b><small>{c.contact_no||'No contact'} · Version {c.version}</small></span><span><Icon name="chevron-right" size={16} /></span></button>)}{rows.length===0&&<p className="muted">No customers loaded.</p>}</div></div><div className="glass panel"><div className="section-head"><div><span className="eyebrow">CUSTOMER PROFILE</span><h2>{selected?selected.name||selected.contact_no||'Customer':'Create customer'}</h2></div>{selected&&<button onClick={loadHistory}>History</button>}</div><div className="form-grid compact"><input placeholder="Name" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/><input placeholder="Contact no." value={form.contact_no} onChange={e=>setForm({...form,contact_no:e.target.value})}/><textarea className="wide-field" placeholder="Notes" value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})}/></div>{selected?<button disabled={busy} onClick={save}>Save Customer</button>:<button disabled={busy||(!form.name.trim()&&!form.contact_no.trim())} onClick={create}>Create Customer</button>}{selected&&<p className="muted">Optimistic lock version: {form.version}. A stale save is rejected by the backend.</p>}{history&&<div className="history-card"><h3>History</h3><div className="status-strip"><div><span>Sales</span><b>{history.sales?.length||0}</b></div><div><span>Repairs</span><b>{history.repairs?.length||0}</b></div><div><span>Warranty</span><b>{history.warranty_claims?.length||0}</b></div></div><h4>Sales</h4>{(history.sales||[]).slice(0,20).map((x:any)=><div className="stock-row" key={x.sale_id}><span>{x.invoice_no} · {new Date(x.date).toLocaleString()}</span><b>Rs. {money(x.total)}</b></div>)}<h4>Settlements</h4>{(history.settlements||[]).slice(0,20).map((x:any)=><div className="stock-row" key={x.settlement_id}><span>{new Date(x.date).toLocaleString()} · {x.method}</span><b>Rs. {money(x.amount)}</b></div>)}<h4>Repairs</h4>{(history.repairs||[]).slice(0,20).map((x:any)=><div className="stock-row" key={x.repair_id}><span>{x.repair_no} · {x.status}</span><b>Rs. {money(x.total)}</b></div>)}</div>}</div></section>
 }
 
-function SalesTab({isAdmin,onError,onNavigate}:{isAdmin:boolean,onError:(x:string)=>void,onNavigate:(key:string)=>void}){
+export function SalesTab({isAdmin,onError,onNavigate}:{isAdmin:boolean,onError:(x:string)=>void,onNavigate:(key:string)=>void}){
   const [q,setQ]=useState(''),[items,setItems]=useState<Item[]>([]),[cart,setCart]=useState<CartLine[]>([]),[cash,setCash]=useState(''),[card,setCard]=useState(''),[online,setOnline]=useState(''),[credit,setCredit]=useState(false),[customer,setCustomer]=useState(''),[selectedCustomer,setSelectedCustomer]=useState<PickerCustomer|null>(null),[pickerOpen,setPickerOpen]=useState(false),[settleAmount,setSettleAmount]=useState(''),[settleMethod,setSettleMethod]=useState('CASH'),[settlementKey,setSettlementKey]=useState(()=>crypto.randomUUID()),[saleKey,setSaleKey]=useState(()=>crypto.randomUUID()),[approvalId,setApprovalId]=useState(''),[pendingApproval,setPendingApproval]=useState<any|null>(null),[customerHistory,setCustomerHistory]=useState<any|null>(null),[doc,setDoc]=useState<DocType>(() => getDefaultDocType()),[manualRef,setManualRef]=useState(''),[saleDateTime,setSaleDateTime]=useState(''),[busy,setBusy]=useState(false),[last,setLast]=useState<any>();
   const [toast,setToast]=useState('');
   const [recentItems,setRecentItems]=useState<Item[]>(()=>loadRecent());
@@ -169,6 +169,11 @@ function SalesTab({isAdmin,onError,onNavigate}:{isAdmin:boolean,onError:(x:strin
   const itemsRef = useRef<Item[]>(items);
   const pendingFocusRef = useRef<string | null>(null);
   const checkoutGuardRef = useRef(false);
+  const [suggestions,setSuggestions]=useState<Item[]>([]);
+  const [suggestOpen,setSuggestOpen]=useState(false);
+  const [highlightIndex,setHighlightIndex]=useState(-1);
+  const searchSeqRef=useRef(0);
+  const searchAbortRef=useRef<AbortController|null>(null);
   const shop = useShopProfile();
 const [fullShop, setFullShop] = useState<any>(null);
 const [invoiceTemplate, setInvoiceTemplate] = useState<ReceiptTemplate>(() => readCachedTemplate('80mm') ?? DEFAULT_TEMPLATES['80mm']);
@@ -184,6 +189,45 @@ useEffect(() => {
 }, []);
   useEffect(() => { cartRef.current = cart; }, [cart]);
   useEffect(() => { itemsRef.current = items; }, [items]);
+  // Live item suggestions: 300 ms debounce, aborting the previous request so a
+  // fast typist never sees results for an older query.
+  useEffect(() => {
+    const term = q.trim();
+    if (!term) {
+      searchSeqRef.current += 1;
+      searchAbortRef.current?.abort();
+      setSuggestions([]);
+      setSuggestOpen(false);
+      setHighlightIndex(-1);
+      return;
+    }
+    const seq = ++searchSeqRef.current;
+    const timer = window.setTimeout(async () => {
+      const controller = new AbortController();
+      searchAbortRef.current?.abort();
+      searchAbortRef.current = controller;
+      try {
+        const results = await api<Item[]>(
+          `/inventory/items/search?q=${encodeURIComponent(term)}`,
+          { signal: controller.signal },
+        );
+        if (seq !== searchSeqRef.current) return;
+        if (!Array.isArray(results)) return;
+        setSuggestions(results.slice(0, 8));
+        setSuggestOpen(true);
+        setHighlightIndex(-1);
+      } catch {
+        if (seq !== searchSeqRef.current) return;
+        setSuggestions([]);
+        setSuggestOpen(true);
+        setHighlightIndex(-1);
+      }
+    }, 300);
+    return () => {
+      window.clearTimeout(timer);
+      searchAbortRef.current?.abort();
+    };
+  }, [q]);
   useEffect(() => {
     if (!toast) return;
     const t = window.setTimeout(() => setToast(''), 2500);
@@ -326,6 +370,18 @@ useEffect(() => {
     } catch (e) {
       onError((e as Error).message);
     }
+  }
+
+  function closeSuggestions() {
+    setSuggestOpen(false);
+    setHighlightIndex(-1);
+  }
+
+  function chooseSuggestion(item: Item) {
+    addItemWithFocus(item);
+    setQ('');
+    closeSuggestions();
+    window.setTimeout(() => searchInputRef.current?.focus(), 0);
   }
 
   async function smartSearch() {
@@ -561,9 +617,42 @@ useEffect(() => {
             autoFocus
             value={q}
             onChange={e => setQ(e.target.value)}
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={suggestOpen}
+            aria-controls="pos-search-suggestions"
+            onBlur={() => window.setTimeout(() => {
+              if (document.activeElement !== searchInputRef.current) closeSuggestions();
+            }, 120)}
             onKeyDown={e => {
+              if (e.key === 'ArrowDown') {
+                if (suggestOpen && suggestions.length > 0) {
+                  e.preventDefault();
+                  setHighlightIndex(i => (i + 1) % suggestions.length);
+                }
+                return;
+              }
+              if (e.key === 'ArrowUp') {
+                if (suggestOpen && suggestions.length > 0) {
+                  e.preventDefault();
+                  setHighlightIndex(i => (i <= 0 ? suggestions.length - 1 : i - 1));
+                }
+                return;
+              }
+              if (e.key === 'Escape') {
+                if (suggestOpen) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  closeSuggestions();
+                }
+                return;
+              }
               if (e.key === 'Enter') {
                 e.preventDefault();
+                if (suggestOpen && highlightIndex >= 0 && suggestions[highlightIndex]) {
+                  chooseSuggestion(suggestions[highlightIndex]);
+                  return;
+                }
                 if (q.trim() === '') {
                   cashInputRef.current?.focus();
                   cashInputRef.current?.select();
@@ -575,6 +664,38 @@ useEffect(() => {
             placeholder="Scan barcode / IMEI or search items…"
           />
           <span className="kbd-hint">F2</span>
+          {suggestOpen && q.trim() !== '' && (
+            <div
+              id="pos-search-suggestions"
+              className="sales-suggest"
+              role="listbox"
+              aria-label="Item suggestions"
+            >
+              {suggestions.length === 0
+                ? <div className="sales-suggest-empty">No matching items</div>
+                : suggestions.map((i, idx) => (
+                    <button
+                      key={i.item_id}
+                      type="button"
+                      role="option"
+                      aria-selected={idx === highlightIndex}
+                      className={`sales-suggest-item${idx === highlightIndex ? ' highlighted' : ''}`}
+                      onMouseDown={e => e.preventDefault()}
+                      onMouseEnter={() => setHighlightIndex(idx)}
+                      onClick={() => chooseSuggestion(i)}
+                    >
+                      <span className="sales-suggest-main">
+                        <b>{i.description}</b>
+                        <small>{i.item_code}{i.brand ? ` · ${i.brand}` : ''}{i.model ? ` ${i.model}` : ''}</small>
+                      </span>
+                      <span className="sales-suggest-meta">
+                        <b>{i.sale_price == null ? 'No price' : `Rs. ${money(i.sale_price)}`}</b>
+                        <small>Stock {i.stock}</small>
+                      </span>
+                    </button>
+                  ))}
+            </div>
+          )}
         </div>
         <div className="sales-kbd-bar">
           <span><kbd>F2</kbd> Search · <kbd>F4</kbd> Cash · <kbd>Enter</kbd> Add / complete sale · <kbd>Esc</kbd> Clear cart</span>

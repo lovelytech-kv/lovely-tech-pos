@@ -40,8 +40,8 @@ def search_items(q:str=Query(default="",max_length=120),limit:int=20,user:User=D
 
 @router.get("/summary")
 def stock_summary(user:User=Depends(require_permission("STOCK_VIEW")),db:Session=Depends(db_session)):
-    rows=db.execute(select(Item.id,Item.item_code,Item.description,func.coalesce(func.sum(StockMovement.quantity_delta),0).label("stock")).outerjoin(StockMovement,(StockMovement.item_id==Item.id)&(StockMovement.branch_id==user.branch_id)).where(Item.is_active.is_(True)).group_by(Item.id).order_by(Item.description)).all()
-    return [{"item_id":str(r.id),"item_code":r.item_code,"description":r.description,"stock":Decimal(r.stock or 0)} for r in rows]
+    rows=db.execute(select(Item.id,Item.item_code,Item.description,Item.low_stock_threshold,func.coalesce(func.sum(StockMovement.quantity_delta),0).label("stock")).outerjoin(StockMovement,(StockMovement.item_id==Item.id)&(StockMovement.branch_id==user.branch_id)).where(Item.is_active.is_(True)).group_by(Item.id).order_by(Item.description)).all()
+    return [{"item_id":str(r.id),"item_code":r.item_code,"description":r.description,"low_stock_threshold":r.low_stock_threshold,"stock":Decimal(r.stock or 0)} for r in rows]
 
 
 @router.get("/serialized/search")
