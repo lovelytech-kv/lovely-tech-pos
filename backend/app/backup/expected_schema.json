@@ -8414,6 +8414,114 @@
         }
       ]
     },
+    "saved_reports": {
+      "columns": [
+        {
+          "default": null,
+          "name": "columns_json",
+          "nullable": false,
+          "type": "jsonb"
+        },
+        {
+          "default": "now()",
+          "name": "created_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "created_by",
+          "nullable": true,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "description",
+          "nullable": true,
+          "type": "text"
+        },
+        {
+          "default": null,
+          "name": "filters_json",
+          "nullable": true,
+          "type": "jsonb"
+        },
+        {
+          "default": "gen_random_uuid()",
+          "name": "id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "name",
+          "nullable": false,
+          "type": "character varying(100)"
+        },
+        {
+          "default": null,
+          "name": "report_type",
+          "nullable": false,
+          "type": "character varying(32)"
+        }
+      ],
+      "constraints": [
+        {
+          "columns": [
+            "created_by"
+          ],
+          "definition": "FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL",
+          "name": "saved_reports_created_by_fkey",
+          "on_delete": "SET NULL",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "users",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "definition": "PRIMARY KEY (id)",
+          "name": "saved_reports_pkey",
+          "type": "primary_key"
+        }
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "created_by"
+          ],
+          "method": "btree",
+          "name": "ix_saved_reports_created_by",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "report_type"
+          ],
+          "method": "btree",
+          "name": "ix_saved_reports_type",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "method": "btree",
+          "name": "saved_reports_pkey",
+          "primary": true,
+          "unique": true,
+          "where": null
+        }
+      ]
+    },
     "serialized_units": {
       "columns": [
         {
@@ -9373,6 +9481,112 @@
           ],
           "method": "btree",
           "name": "targets_pkey",
+          "primary": true,
+          "unique": true,
+          "where": null
+        }
+      ]
+    },
+    "user_preferences": {
+      "columns": [
+        {
+          "default": "now()",
+          "name": "created_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": "gen_random_uuid()",
+          "name": "id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "key",
+          "nullable": false,
+          "type": "character varying(100)"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "user_id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": "'{}'::jsonb",
+          "name": "value_json",
+          "nullable": false,
+          "type": "jsonb"
+        }
+      ],
+      "constraints": [
+        {
+          "columns": [
+            "user_id",
+            "key"
+          ],
+          "definition": "UNIQUE (user_id, key)",
+          "name": "uq_user_preferences_user_key",
+          "type": "unique"
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "definition": "PRIMARY KEY (id)",
+          "name": "user_preferences_pkey",
+          "type": "primary_key"
+        },
+        {
+          "columns": [
+            "user_id"
+          ],
+          "definition": "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE",
+          "name": "user_preferences_user_id_fkey",
+          "on_delete": "CASCADE",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "users",
+          "type": "foreign_key"
+        }
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "user_id"
+          ],
+          "method": "btree",
+          "name": "ix_user_preferences_user",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "user_id",
+            "key"
+          ],
+          "method": "btree",
+          "name": "uq_user_preferences_user_key",
+          "primary": false,
+          "unique": true,
+          "where": null
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "method": "btree",
+          "name": "user_preferences_pkey",
           "primary": true,
           "unique": true,
           "where": null

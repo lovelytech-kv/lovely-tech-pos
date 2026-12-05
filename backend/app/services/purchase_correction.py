@@ -6,11 +6,17 @@ from decimal import Decimal
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 
-from app.models.inventory import PurchaseLine, PurchaseLot, FifoAllocation, StockMovement
+from app.models.inventory import Purchase, PurchaseLine, PurchaseLot, FifoAllocation, StockMovement
 from app.models.master import Item, ItemType
 from app.models.security import AuditLog
-from app.models.sales import Sale, SaleLine, RepairPart
+from app.models.sales import Payment, Sale, SaleLine, RepairPart
 from app.fifo.replay import FifoReplayService, FifoReplayError
+from app.services.ledger import (
+    adjust_source_amount,
+    build_purchase_movements,
+    build_sale_movements,
+    has_source_entries,
+)
 
 
 class PurchaseCorrectionError(ValueError):
@@ -76,7 +82,54 @@ def recalculate_dependent_costs(session: Session, lot_id, new_cost: Decimal) -> 
         part.fifo_cost = Decimal(total or 0).quantize(Decimal("0.01"))
 
     session.flush()
+    _post_cost_adjustments(session, lot_id, affected_sales)
     return {"allocation_count": len(allocations), "quantity": changed_quantity, "sale_count": len(affected_sales), "repair_part_count": len(affected_repairs)}
+
+
+def _adjust_rows(session: Session, rows: list[dict]) -> int:
+    """Append ledger adjustments for rows whose underlying amount changed."""
+    posted = 0
+    for row in rows:
+        # Only correct sources that have already been posted. A source that has
+        # not posted yet will pick up the new amount through its normal posting
+        # path, so adjusting now would double-count it.
+        if not has_source_entries(session, row["source_type"], row["source_id"]):
+            continue
+        posted += adjust_source_amount(
+            session,
+            branch_id=row["branch_id"],
+            source_type=row["source_type"],
+            source_id=row["source_id"],
+            movement_kind=row["movement_kind"],
+            expected_amount=row["amount"],
+            payment_method=row["payment_method"],
+            is_reversal=row["is_reversal"],
+            occurred_at=row["occurred_at"],
+            entry_date=row["entry_date"],
+            notes=f"Cost correction for {row.get('source_ref') or row['source_id']}",
+            created_by=row.get("created_by"),
+        )
+    return posted
+
+
+def _post_cost_adjustments(session: Session, lot_id, affected_sale_ids=()) -> None:
+    """Keep the append-only ledger aligned after a purchase cost correction."""
+    lot = session.get(PurchaseLot, lot_id)
+    if lot is not None:
+        line = session.get(PurchaseLine, lot.purchase_line_id)
+        purchase = session.get(Purchase, line.purchase_id) if line is not None else None
+        if purchase is not None:
+            _adjust_rows(session, build_purchase_movements(purchase))
+
+    for sale_id in affected_sale_ids:
+        sale = session.get(Sale, sale_id)
+        # A voided sale's original and reversal movements net to zero and are
+        # excluded from the reconciliation totals, so they need no adjustment.
+        if sale is None or sale.status != "COMPLETED":
+            continue
+        lines = list(session.scalars(select(SaleLine).where(SaleLine.sale_id == sale.id)))
+        payments = list(session.scalars(select(Payment).where(Payment.sale_id == sale.id)))
+        _adjust_rows(session, build_sale_movements(sale, lines, payments))
 
 
 class PurchaseCorrectionService:
@@ -107,6 +160,10 @@ class PurchaseCorrectionService:
         recalculation = recalculate_dependent_costs(self.session, lot.id, Decimal(new_cost)) if allocation_exists else {
             "allocation_count": 0, "quantity": Decimal("0"), "sale_count": 0, "repair_part_count": 0
         }
+        # No allocations means recalculate was not called, but the purchase row
+        # itself still needs its ledger amount corrected.
+        if not allocation_exists:
+            _post_cost_adjustments(self.session, lot.id)
         if actor_user_id:
             self.session.add(AuditLog(
                 branch_id=lot.branch_id, actor_user_id=actor_user_id,
