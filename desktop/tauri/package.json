@@ -1,0 +1,13 @@
+{
+  "name": "lovely-tech-pos-desktop",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Tauri 2 desktop shell for Lovely Tech POS",
+  "scripts": {
+    "tauri": "tauri",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.9.6"
+  }
+}

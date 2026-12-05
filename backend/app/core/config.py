@@ -155,6 +155,19 @@ class Settings(BaseSettings):
     autostart_registry_key: str = r"Software\Microsoft\Windows\CurrentVersion\Run"
     autostart_client_value_name: str = "LovelyTechPOS"
     autostart_backend_value_name: str = "LovelyTechPOSBackend"
+    # Chunk 30a — the SERVER backend is registered through Windows Task
+    # Scheduler, not HKCU\...\Run. A backend running as SYSTEM has SYSTEM's
+    # HKCU profile, so a per-user Run value would never start the shop server.
+    autostart_task_name: str = Field(
+        default="LovelyTechPOS-Backend",
+        validation_alias=AliasChoices("AUTOSTART_TASK_NAME", "LTPOS_AUTOSTART_TASK_NAME"),
+    )
+    # Optional override for the account the ONLOGON task runs as. When empty the
+    # current Windows user is used (SYSTEM when the backend itself runs as SYSTEM).
+    autostart_task_user: str = Field(
+        default="",
+        validation_alias=AliasChoices("AUTOSTART_TASK_USER", "LTPOS_AUTOSTART_TASK_USER"),
+    )
     # Optional absolute paths/commands for packaged or custom installs. When
     # empty, the default install path / running interpreter is used.
     autostart_client_exe: str = Field(

@@ -10,9 +10,21 @@ directory, so when frozen we ``chdir`` into ``sys._MEIPASS`` (the onedir
 bundled. ``app.core.config`` resolves ``.env`` from an absolute
 ``LTPOS_ENV_FILE`` first, so the working-directory change cannot silently pick
 up the wrong database (the 17b/17c incidents).
+
+Chunk 30a — auto-migrate before serving traffic. A fresh shop install has an
+empty database and no ``alembic_version`` row; previously the installer had to
+run ``alembic upgrade head`` by hand, and a missed step crashed the POS on
+missing tables. ``main`` now compares the database revision with the migration
+head bundled in the EXE and upgrades only when needed. A failed migration is
+fatal: serving HTTP against a half-migrated schema would corrupt real shop data.
+
+A fresh upgrade is staged at 0049 first so the never-released ImportMapping
+tables (which migration 0050 indexes but no migration creates) can be
+pre-created from the schema snapshot; see ``app.db.import_bootstrap``.
 """
 from __future__ import annotations
 
+import logging
 import os
 import sys
 from pathlib import Path
@@ -40,10 +52,172 @@ for _candidate in _env_candidates:
 import uvicorn  # noqa: E402  (must come after the cwd/env setup)
 
 from app.core.config import settings  # noqa: E402
+from app.core.logging import configure_logging  # noqa: E402
 from app.main import app  # noqa: E402
+
+log = logging.getLogger("app.auto_migrate")
+
+# Record for operators and tests: the actual SQL migration happens before the
+# HTTP server starts, but ``app.main`` already configured JSON logging.
+configure_logging()
+
+
+def _alembic_config():
+    """Return an Alembic ``Config`` pointing at the bundled migration tree.
+
+    The ini keeps ``script_location = alembic`` (relative). When the process
+    runs from a directory that does not contain the migration tree (for example
+    ``python backend/run.py`` from the repo root) we resolve it against
+    ``BASE_DIR`` explicitly. The frozen EXE changes into ``sys._MEIPASS``, so the
+    relative value works there unchanged.
+    """
+    from alembic.config import Config
+
+    ini_path = BASE_DIR / "alembic.ini"
+    if not ini_path.is_file():
+        raise FileNotFoundError(f"Bundled alembic.ini not found: {ini_path}")
+
+    config = Config(str(ini_path))
+    if not (Path.cwd() / "alembic").is_dir():
+        config.set_main_option("script_location", str(BASE_DIR / "alembic"))
+    return config
+
+
+def _database_versions(connection) -> set[str]:
+    """Current rows in ``alembic_version``; empty when the table is absent."""
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(connection)
+    if not inspector.has_table("alembic_version"):
+        return set()
+    return {str(row[0]) for row in connection.execute(text("SELECT version_num FROM alembic_version"))}
+
+
+def _format_versions(versions: set[str]) -> str:
+    return ",".join(sorted(versions)) if versions else "none"
+
+
+def _create_engine():
+    from sqlalchemy import create_engine
+    from sqlalchemy.pool import NullPool
+
+    return create_engine(
+        settings.database_url,
+        poolclass=NullPool,
+        connect_args={"connect_timeout": 10},
+    )
+
+
+def _current_versions() -> set[str]:
+    engine = _create_engine()
+    try:
+        with engine.connect() as connection:
+            return _database_versions(connection)
+    finally:
+        engine.dispose()
+
+
+def _is_at_or_before_0049(current: set[str], script: ScriptDirectory) -> bool:
+    """True when the database has not yet applied migration 0050."""
+    if not current:
+        return True
+    ancestors = {rev.revision for rev in script.walk_revisions("base", "0049_receipt_options")}
+    return current.issubset(ancestors)
+
+
+def run_auto_migrate() -> dict[str, str]:
+    """Bring the database to the Alembic head shipped in this build.
+
+    Returns a small result dict (also used by tests). Raises on connection or
+    migration failure so ``main`` can exit before uvicorn binds the port.
+    """
+    from alembic import command
+    from alembic.script import ScriptDirectory
+
+    config = _alembic_config()
+    script = ScriptDirectory.from_config(config)
+    heads = set(script.get_heads())
+    if not heads:
+        raise RuntimeError("No Alembic migration heads found in the bundled alembic/versions")
+
+    current = _current_versions()
+    if current == heads:
+        result = {
+            "event": "auto_migrate",
+            "status": "skipped",
+            "version": _format_versions(current),
+        }
+        log.info("auto-migrate skipped: schema already at head", extra=result)
+        return result
+
+    previous = _format_versions(current)
+    log.info(
+        "auto-migrate starting",
+        extra={
+            "event": "auto_migrate",
+            "status": "starting",
+            "version": previous,
+            "target": _format_versions(heads),
+        },
+    )
+
+    # Migration 0050 indexes two tables that the never-released ImportMapping
+    # feature owns; no migration creates them. Bring the schema to 0049 first,
+    # pre-create those tables with the snapshot shape, then continue to head.
+    if _is_at_or_before_0049(current, script):
+        if current != {"0049_receipt_options"}:
+            command.upgrade(config, "0049_receipt_options")
+        engine = _create_engine()
+        try:
+            with engine.begin() as connection:
+                from app.db.import_bootstrap import ensure_legacy_import_tables
+
+                created = ensure_legacy_import_tables(connection)
+        finally:
+            engine.dispose()
+        if created:
+            log.info(
+                "auto-migrate bootstrapped legacy import tables",
+                extra={
+                    "event": "auto_migrate_bootstrap",
+                    "status": "success",
+                    "tables": ",".join(created),
+                },
+            )
+
+    command.upgrade(config, "head")
+
+    migrated = _current_versions()
+    result = {
+        "event": "auto_migrate",
+        "status": "success",
+        "version": _format_versions(migrated),
+    }
+    log.info("auto-migrate complete", extra=result)
+    return result
 
 
 def main() -> None:
+    try:
+        run_auto_migrate()
+    except Exception as exc:  # noqa: BLE001 — a broken schema must stop startup
+        log.error(
+            "auto-migrate failed; refusing to start uvicorn",
+            extra={
+                "event": "auto_migrate",
+                "status": "failed",
+                "error_type": type(exc).__name__,
+                "error": str(exc)[:2000],
+            },
+        )
+        # Flush stdout/stderr before exiting so the failure reaches the shop log.
+        try:
+            sys.stdout.flush()
+            sys.stderr.flush()
+        except Exception:
+            pass
+        sys.exit(1)
+
     uvicorn.run(
         app,
         host=os.environ.get("LTPOS_HOST", settings.api_host),

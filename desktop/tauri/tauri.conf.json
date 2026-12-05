@@ -4,7 +4,8 @@
   "version": "1.0.0",
   "identifier": "lk.lovelytech.pos",
   "build": {
-    "frontendDist": "../../frontend/dist"
+    "frontendDist": "../../frontend/dist",
+    "beforeBuildCommand": "cd ../../frontend && npm run build"
   },
   "app": {
     "windows": [

@@ -186,60 +186,162 @@ def test_corrupt_prefs_fall_back_to_disabled(temp_prefs):
     assert machine_prefs.read_prefs()["autostart_enabled"] is False
 
 
-def test_set_autostart_writes_registry_and_prefs(temp_prefs, monkeypatch):
-    written: dict[str, str] = {}
-    deleted: list[str] = []
-    current: dict[str, str] = {}
+def test_set_autostart_creates_scheduled_task_and_removes_legacy_registry(temp_prefs, monkeypatch):
+    """Chunk 30a — SERVER backend is a schtasks ONLOGON task, not HKCU Run."""
+    task: dict[str, object] = {"present": False, "command": None}
+    created: list[str] = []
+    task_deletes: list[str] = []
+    registry: dict[str, str] = {
+        settings.autostart_client_value_name: "old-client",
+        settings.autostart_backend_value_name: "old-backend",
+    }
 
-    def fake_read(name):
-        return (name in current, current.get(name))
+    def fake_read_task():
+        return (bool(task["present"]), task["command"])  # type: ignore[return-value]
 
-    def fake_set(name, command):
-        written[name] = command
-        current[name] = command
+    def fake_create_task(command):
+        task["present"] = True
+        task["command"] = command
+        created.append(command)
 
-    def fake_delete(name):
-        deleted.append(name)
-        current.pop(name, None)
+    def fake_delete_task():
+        task["present"] = False
+        task["command"] = None
+        task_deletes.append("deleted")
 
-    monkeypatch.setattr(machine_prefs, "read_registry_value", fake_read)
-    monkeypatch.setattr(machine_prefs, "_set_registry_value", fake_set)
-    monkeypatch.setattr(machine_prefs, "_delete_registry_value", fake_delete)
-    monkeypatch.setattr(machine_prefs, "resolve_client_command", lambda: '"C:\\Apps\\Lovely Tech POS.exe"')
+    monkeypatch.setattr(machine_prefs, "read_scheduled_task", fake_read_task)
+    monkeypatch.setattr(machine_prefs, "_create_scheduled_task", fake_create_task)
+    monkeypatch.setattr(machine_prefs, "_delete_scheduled_task", fake_delete_task)
+    monkeypatch.setattr(
+        machine_prefs,
+        "read_registry_value",
+        lambda name: (name in registry, registry.get(name)),
+    )
+    monkeypatch.setattr(machine_prefs, "_set_registry_value", lambda name, cmd: registry.__setitem__(name, cmd))
+    monkeypatch.setattr(machine_prefs, "_delete_registry_value", lambda name: registry.pop(name, None))
     monkeypatch.setattr(machine_prefs, "resolve_backend_command", lambda: '"C:\\Apps\\backend.exe"')
 
-    status = machine_prefs.set_autostart(True, "SERVER")
+    status = machine_prefs.set_autostart(True, "SERVER", client_autostart_handled=True)
     assert status["enabled"] is True
-    assert status["registry_client_present"] is True
-    assert status["registry_backend_present"] is True
-    assert written[settings.autostart_client_value_name].endswith("Lovely Tech POS.exe\"")
-    assert written[settings.autostart_backend_value_name] == '"C:\\Apps\\backend.exe"'
+    assert status["scheduled_task_present"] is True
+    assert status["backend_autostart_method"] == "schtasks"
+    assert created == ['"C:\\Apps\\backend.exe"']
+    assert settings.autostart_client_value_name not in registry
+    assert settings.autostart_backend_value_name not in registry
     assert machine_prefs.read_prefs()["autostart_enabled"] is True
+    assert machine_prefs.read_prefs()["client_autostart_handled"] is True
+    assert machine_prefs.read_prefs()["backend_command"] == '"C:\\Apps\\backend.exe"'
 
-    machine_prefs.set_autostart(False, "SERVER")
-    assert settings.autostart_client_value_name in deleted
-    assert settings.autostart_backend_value_name in deleted
+    machine_prefs.set_autostart(False, "SERVER", client_autostart_handled=True)
+    assert task_deletes == ["deleted"]
     assert machine_prefs.read_prefs()["autostart_enabled"] is False
+    assert machine_prefs.read_prefs()["backend_command"] is None
 
 
-def test_set_autostart_rolls_back_registry_on_prefs_failure(temp_prefs, monkeypatch):
-    current = {settings.autostart_client_value_name: "old-client"}
-    written: dict[str, str] = {}
+def test_set_autostart_client_does_not_create_a_server_task(temp_prefs, monkeypatch):
+    created: list[str] = []
+    deleted: list[str] = []
+    monkeypatch.setattr(machine_prefs, "read_scheduled_task", lambda: (False, None))
+    monkeypatch.setattr(machine_prefs, "_create_scheduled_task", lambda cmd: created.append(cmd))
+    monkeypatch.setattr(machine_prefs, "_delete_scheduled_task", lambda: deleted.append("deleted"))
+    monkeypatch.setattr(machine_prefs, "read_registry_value", lambda name: (False, None))
+    monkeypatch.setattr(machine_prefs, "_delete_registry_value", lambda name: None)
+
+    status = machine_prefs.set_autostart(True, "CLIENT", client_autostart_handled=True)
+    assert status["enabled"] is True
+    assert status["scheduled_task_present"] is False
+    assert created == [], "a CLIENT laptop must not start a second backend on the LAN"
+    assert deleted == ["deleted"]
+
+
+def test_set_autostart_rolls_back_task_on_prefs_failure(temp_prefs, monkeypatch):
+    task: dict[str, object] = {"present": False, "command": None}
+    registry = {settings.autostart_client_value_name: "old-client"}
+    created: list[str] = []
     deleted: list[str] = []
 
-    monkeypatch.setattr(machine_prefs, "read_registry_value", lambda name: (name in current, current.get(name)))
-    monkeypatch.setattr(machine_prefs, "_set_registry_value", lambda name, cmd: (current.__setitem__(name, cmd), written.__setitem__(name, cmd)))
-    monkeypatch.setattr(machine_prefs, "_delete_registry_value", lambda name: (deleted.append(name), current.pop(name, None)))
-    monkeypatch.setattr(machine_prefs, "resolve_client_command", lambda: '"new-client"')
+    def fake_read_task():
+        return (bool(task["present"]), task["command"])  # type: ignore[return-value]
+
+    def fake_create_task(command):
+        task["present"] = True
+        task["command"] = command
+        created.append(command)
+
+    def fake_delete_task():
+        task["present"] = False
+        task["command"] = None
+        deleted.append("deleted")
+
+    monkeypatch.setattr(machine_prefs, "read_scheduled_task", fake_read_task)
+    monkeypatch.setattr(machine_prefs, "_create_scheduled_task", fake_create_task)
+    monkeypatch.setattr(machine_prefs, "_delete_scheduled_task", fake_delete_task)
+    monkeypatch.setattr(machine_prefs, "read_registry_value", lambda name: (name in registry, registry.get(name)))
+    monkeypatch.setattr(machine_prefs, "_set_registry_value", lambda name, cmd: registry.__setitem__(name, cmd))
+    monkeypatch.setattr(machine_prefs, "_delete_registry_value", lambda name: registry.pop(name, None))
     monkeypatch.setattr(machine_prefs, "resolve_backend_command", lambda: '"new-backend"')
     monkeypatch.setattr(machine_prefs, "_write_prefs_atomic", lambda prefs: (_ for _ in ()).throw(OSError("disk full")))
 
     with pytest.raises(OSError):
-        machine_prefs.set_autostart(True, "CLIENT")
+        machine_prefs.set_autostart(True, "SERVER", client_autostart_handled=True)
 
-    # Registry was rolled back to the pre-attempt value.
-    assert current[settings.autostart_client_value_name] == "old-client"
-    assert settings.autostart_backend_value_name not in current
+    # The newly-created task was removed and the legacy Run value restored.
+    assert task["present"] is False
+    assert deleted == ["deleted"]
+    assert registry[settings.autostart_client_value_name] == "old-client"
+
+
+def test_set_autostart_browser_fallback_writes_client_run_value(temp_prefs, monkeypatch):
+    registry: dict[str, str] = {}
+    monkeypatch.setattr(machine_prefs, "read_scheduled_task", lambda: (False, None))
+    monkeypatch.setattr(machine_prefs, "_create_scheduled_task", lambda cmd: None)
+    monkeypatch.setattr(machine_prefs, "_delete_scheduled_task", lambda: None)
+    monkeypatch.setattr(machine_prefs, "read_registry_value", lambda name: (name in registry, registry.get(name)))
+    monkeypatch.setattr(machine_prefs, "_set_registry_value", lambda name, cmd: registry.__setitem__(name, cmd))
+    monkeypatch.setattr(machine_prefs, "_delete_registry_value", lambda name: registry.pop(name, None))
+    monkeypatch.setattr(machine_prefs, "resolve_client_command", lambda: '"C:\\Apps\\Lovely Tech POS.exe"')
+
+    machine_prefs.set_autostart(True, "CLIENT", client_autostart_handled=False)
+    assert registry[settings.autostart_client_value_name] == '"C:\\Apps\\Lovely Tech POS.exe"'
+    assert machine_prefs.read_prefs()["client_autostart_handled"] is False
+
+
+def test_set_registry_value_uses_open_key(monkeypatch):
+    calls: list[tuple] = []
+
+    class FakeKey:
+        def __enter__(self):
+            return "open-key"
+
+        def __exit__(self, *args):
+            return False
+
+    class FakeWinreg:
+        HKEY_CURRENT_USER = object()
+        KEY_SET_VALUE = 2
+        REG_SZ = 1
+
+        @staticmethod
+        def CreateKeyEx(root, path, reserved, access):
+            return FakeKey()
+
+        @staticmethod
+        def SetValueEx(key, name, reserved, value_type, value):
+            calls.append((key, name, reserved, value_type, value))
+
+    monkeypatch.setattr(machine_prefs, "_winreg", lambda: FakeWinreg)
+    machine_prefs._set_registry_value("LovelyTechPOS", '"C:\\Apps\\app.exe"')
+    assert calls == [("open-key", "LovelyTechPOS", 0, FakeWinreg.REG_SZ, '"C:\\Apps\\app.exe"')]
+
+
+def test_task_user_uses_system_for_system_account(monkeypatch):
+    monkeypatch.setattr(settings, "autostart_task_user", "")
+    monkeypatch.setenv("USERNAME", "SYSTEM")
+    assert machine_prefs._task_user() == "SYSTEM"
+    monkeypatch.setenv("USERNAME", "shopowner")
+    assert machine_prefs._task_user() == "shopowner"
+    monkeypatch.setattr(settings, "autostart_task_user", "LovelyShop")
+    assert machine_prefs._task_user() == "LovelyShop"
 
 
 def test_resolve_backend_command_for_source_install(monkeypatch):
@@ -247,6 +349,40 @@ def test_resolve_backend_command_for_source_install(monkeypatch):
     command = machine_prefs.resolve_backend_command()
     assert "uvicorn app.main:app" in command
     assert f"--port {settings.api_port}" in command
+
+
+def test_create_scheduled_task_uses_onlogon_highest(monkeypatch):
+    calls: list[list[str]] = []
+
+    class Completed:
+        returncode = 0
+        stdout = "SUCCESS: The scheduled task was successfully created."
+        stderr = ""
+
+    monkeypatch.setattr(machine_prefs, "_schtasks", lambda args: calls.append(args) or Completed())
+    monkeypatch.setattr(settings, "autostart_task_user", "shopowner")
+
+    machine_prefs._create_scheduled_task('"C:\\Apps\\backend.exe"')
+
+    args = calls[0]
+    assert args[args.index("/TN") + 1] == settings.autostart_task_name
+    assert args[args.index("/TR") + 1] == '"C:\\Apps\\backend.exe"'
+    assert args[args.index("/SC") + 1] == "ONLOGON"
+    assert args[args.index("/RU") + 1] == "shopowner"
+    assert args[args.index("/RL") + 1] == "HIGHEST"
+    assert "/F" in args
+
+
+def test_read_scheduled_task_parses_task_to_run(monkeypatch):
+    class Completed:
+        returncode = 0
+        stdout = "TaskName:     \\LovelyTechPOS-Backend\nTask To Run:  C:\\Apps\\backend.exe\n"
+        stderr = ""
+
+    monkeypatch.setattr(machine_prefs, "_schtasks", lambda args: Completed())
+    present, command = machine_prefs.read_scheduled_task()
+    assert present is True
+    assert command == r"C:\Apps\backend.exe"
 
 
 # --------------------------------------------------------------------------- API auth / audit
@@ -304,7 +440,7 @@ def test_autostart_and_update_endpoints_auth_reauth_and_audit(monkeypatch, tmp_p
         "backend_command": "y", "stored_enabled": True, "updated_at": "now", "error": None,
     }
     monkeypatch.setattr(machine_prefs, "get_autostart_status", lambda role: dict(fake_status))
-    monkeypatch.setattr(machine_prefs, "set_autostart", lambda enabled, role: {**fake_status, "enabled": enabled})
+    monkeypatch.setattr(machine_prefs, "set_autostart", lambda enabled, role, client_autostart_handled=False: {**fake_status, "enabled": enabled})
 
     fake_update = {
         "current_version": "0.6.0", "latest_version": "v0.6.1", "update_available": True,
