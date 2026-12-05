@@ -1,7 +1,15 @@
 /** Focused tests for the LAN discovery resolver. */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { resolveServer, getApiBaseUrl, isTauriEnvironment, hasRequiredTxtFields, identityMatches, buildBaseUrl } from './discovery';
+import {
+  resolveServer,
+  getApiBaseUrl,
+  isTauriEnvironment,
+  hasRequiredTxtFields,
+  identityMatches,
+  buildBaseUrl,
+  probeLocalServer,
+} from './discovery';
 
 // Mock Tauri invoke
 vi.mock('@tauri-apps/api/core', () => ({
@@ -150,6 +158,23 @@ describe('discovery resolver', () => {
     });
   });
 
+  const LOCAL_API = 'http://127.0.0.1:8000/api/v1';
+
+  /** Keep loopback closed so mDNS tests exercise the pre-Chunk-32 path. */
+  function installRemoteFetch(
+    handler: (url: string, init?: RequestInit) => Promise<any>,
+  ) {
+    const mock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith(LOCAL_API)) {
+        return Promise.reject(new TypeError('connect ECONNREFUSED 127.0.0.1:8000'));
+      }
+      return handler(url, init);
+    });
+    globalThis.fetch = mock as unknown as typeof fetch;
+    return mock;
+  }
+
   describe('resolveServer', () => {
     it('throws NO_TAURI in non-Tauri environment', async () => {
       Object.defineProperty(window, 'location', { value: { protocol: 'http:', hostname: 'localhost' }, writable: true, configurable: true });
@@ -162,10 +187,10 @@ describe('discovery resolver', () => {
 
       vi.mocked(invoke).mockResolvedValue(mockDiscoveredServers);
 
-      globalThis.fetch = vi.fn().mockResolvedValue({
+      installRemoteFetch(() => Promise.resolve({
         ok: true,
         json: () => Promise.resolve(mockDiscoveryInfo),
-      });
+      }));
 
       const result = await resolveServer();
 
@@ -179,6 +204,7 @@ describe('discovery resolver', () => {
     it('throws NO_SERVERS when no services discovered', async () => {
       Object.defineProperty(window, 'location', { value: { protocol: 'tauri:', hostname: 'localhost' }, writable: true, configurable: true });
       vi.mocked(invoke).mockResolvedValue([]);
+      installRemoteFetch(() => Promise.reject(new TypeError('unreachable')));
 
       const promise = resolveServer();
       await expect(promise).rejects.toMatchObject({ code: 'NO_SERVERS', candidatesTried: 0 });
@@ -189,6 +215,7 @@ describe('discovery resolver', () => {
       vi.mocked(invoke).mockResolvedValue([
         { ...mockDiscoveredServers[0], txt_records: { product: 'test' } },
       ]);
+      installRemoteFetch(() => Promise.reject(new TypeError('unreachable')));
 
       const promise = resolveServer();
       await expect(promise).rejects.toMatchObject({ code: 'INVALID_RESPONSE', candidatesTried: 1 });
@@ -199,12 +226,10 @@ describe('discovery resolver', () => {
       vi.mocked(invoke).mockResolvedValue(mockDiscoveredServers);
 
       const mismatchedInfo = { ...mockDiscoveryInfo, instance_id: 'different-instance-id' };
-      const responseMock = {
+      installRemoteFetch(() => Promise.resolve({
         ok: true,
         json: () => Promise.resolve(mismatchedInfo),
-      };
-      const fetchMock = vi.fn().mockResolvedValue(responseMock);
-      globalThis.fetch = fetchMock;
+      }));
 
       const promise = resolveServer();
       await expect(promise).rejects.toMatchObject({ code: 'IDENTITY_MISMATCH', candidatesTried: 1 });
@@ -220,7 +245,7 @@ describe('discovery resolver', () => {
       vi.mocked(invoke).mockResolvedValue([serverWithTwoAddresses]);
 
       let callCount = 0;
-      globalThis.fetch = vi.fn().mockImplementation(() => {
+      installRemoteFetch(() => {
         callCount++;
         if (callCount === 1) {
           return Promise.reject(new Error('Network error'));
@@ -237,7 +262,7 @@ describe('discovery resolver', () => {
       Object.defineProperty(window, 'location', { value: { protocol: 'tauri:', hostname: 'localhost' }, writable: true, configurable: true });
       vi.mocked(invoke).mockResolvedValue(mockDiscoveredServers);
 
-      globalThis.fetch = vi.fn().mockRejectedValue(new Error('Connection refused'));
+      installRemoteFetch(() => Promise.reject(new Error('Connection refused')));
 
       const promise = resolveServer();
       await expect(promise).rejects.toMatchObject({ code: 'ALL_UNREACHABLE', candidatesTried: 1 });
@@ -253,13 +278,54 @@ describe('discovery resolver', () => {
 
       vi.mocked(invoke).mockResolvedValue([server1, server2]);
 
-      globalThis.fetch = vi.fn()
-        .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(info1) })
-        .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(info2) });
+      installRemoteFetch((url) => Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve(url.includes('192.168.1.100') ? info1 : info2),
+      }));
 
       const result = await resolveServer();
       expect(result.baseUrl).toBe('http://192.168.1.100:8000/api/v1');
       expect(result.identity.instance_id).toBe('server-1');
+    });
+
+    it('connects to loopback SERVER immediately without mDNS (Chunk 32)', async () => {
+      Object.defineProperty(window, 'location', { value: { protocol: 'tauri:', hostname: 'localhost' }, writable: true, configurable: true });
+
+      const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === `${LOCAL_API}/machine/identity`) {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve({ machine_role: 'SERVER' }) });
+        }
+        if (url === `${LOCAL_API}/discovery/info`) {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve(mockDiscoveryInfo) });
+        }
+        return Promise.reject(new Error(`unexpected URL ${url}`));
+      });
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+      const viaProbe = await probeLocalServer();
+      expect(viaProbe?.baseUrl).toBe(LOCAL_API);
+
+      const result = await resolveServer();
+      expect(result.baseUrl).toBe(LOCAL_API);
+      expect(invoke).not.toHaveBeenCalled();
+    });
+
+    it('falls back to mDNS when loopback reports CLIENT (Chunk 32)', async () => {
+      Object.defineProperty(window, 'location', { value: { protocol: 'tauri:', hostname: 'localhost' }, writable: true, configurable: true });
+      vi.mocked(invoke).mockResolvedValue(mockDiscoveredServers);
+
+      globalThis.fetch = vi.fn().mockImplementation((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === `${LOCAL_API}/machine/identity`) {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve({ machine_role: 'CLIENT' }) });
+        }
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(mockDiscoveryInfo) });
+      }) as unknown as typeof fetch;
+
+      const result = await resolveServer();
+      expect(result.baseUrl).toBe('http://192.168.1.100:8000/api/v1');
+      expect(invoke).toHaveBeenCalledWith('discover_lovely_pos_servers');
     });
   });
 
@@ -282,6 +348,7 @@ describe('discovery resolver', () => {
       vi.stubEnv('VITE_API_BASE', '/api/v1');
       Object.defineProperty(window, 'location', { value: { protocol: 'tauri:', hostname: 'localhost' }, writable: true, configurable: true });
       vi.mocked(invoke).mockResolvedValue([]);
+      installRemoteFetch(() => Promise.reject(new TypeError('unreachable')));
 
       const promise = getApiBaseUrl();
       await expect(promise).rejects.toThrow('Automatic server discovery failed');

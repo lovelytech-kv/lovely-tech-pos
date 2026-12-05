@@ -1,15 +1,91 @@
 /** Lovely Tech POS LAN server discovery resolver.
 
 This module implements the client-side discovery + HTTP identity verification flow:
-1. Invoke Tauri command `discover_lovely_pos_servers` to find mDNS-advertised servers
-2. For each candidate, call GET /discovery/info to verify identity
-3. Return a verified base URL or throw a descriptive error
+1. Probe the loopback backend (`127.0.0.1:8000`) first; a SERVER there is used
+   immediately without mDNS.
+2. Otherwise invoke Tauri command `discover_lovely_pos_servers` to find
+   mDNS-advertised servers.
+3. For each candidate, call GET /discovery/info to verify identity.
+4. Return a verified base URL or throw a descriptive error.
 */
 
 import { invoke } from '@tauri-apps/api/core';
 
 const DISCOVERY_HTTP_TIMEOUT_MS = Number(import.meta.env.VITE_DISCOVERY_TIMEOUT_MS ?? 5000);
+const LOCAL_PROBE_TIMEOUT_MS = Number(import.meta.env.VITE_LOCAL_PROBE_TIMEOUT_MS ?? 1500);
 const REQUIRED_TXT_FIELDS = ['product', 'instance_id', 'protocol_version', 'api_version', 'app_version', 'branch_code'] as const;
+
+/**
+ * Local backend first (Chunk 32).
+ *
+ * On the SERVER machine the FastAPI backend is spawned by the desktop shell
+ * and listens on loopback. Waiting for mDNS to re-discover the same machine is
+ * slow and can fail entirely on a shop with no multicast. Probe loopback
+ * before any network discovery: a 200 + role=SERVER is immediately usable.
+ */
+export function getLocalServerApiBaseUrl(): string {
+  const configured = import.meta.env.VITE_LOCAL_API_BASE;
+  if (configured && !configured.startsWith('/')) {
+    return configured.replace(/\/$/, '');
+  }
+  return 'http://127.0.0.1:8000/api/v1';
+}
+
+async function fetchLocalMachineRole(baseUrl: string, timeoutMs: number): Promise<any | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${baseUrl}/machine/identity`, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    try {
+      return await res.json();
+    } catch {
+      return null;
+    }
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Return the local backend as a resolved SERVER, or null when loopback is
+ * closed / not a SERVER. A local CLIENT identity must never short-circuit LAN
+ * discovery: that would make every client talk to its own empty database.
+ */
+export async function probeLocalServer(): Promise<ResolvedServer | null> {
+  const baseUrl = getLocalServerApiBaseUrl();
+  const data = await fetchLocalMachineRole(baseUrl, LOCAL_PROBE_TIMEOUT_MS);
+  if (!data) return null;
+  const role = String(data.machine_role ?? data.role ?? '').toUpperCase();
+  if (role !== 'SERVER') return null;
+
+  // `/machine/identity` confirms the role; discovery info supplies the
+  // product identity callers/tests expect. Older builds may not advertise it,
+  // so fall back to the fields we just received.
+  let identity: DiscoveryInfo | null = null;
+  try {
+    identity = await fetchDiscoveryInfo(baseUrl, LOCAL_PROBE_TIMEOUT_MS);
+  } catch {
+    identity = null;
+  }
+  if (!identity) {
+    identity = {
+      product: String(data.product ?? 'Lovely Tech POS System'),
+      protocol_version: String(data.protocol_version ?? ''),
+      api_version: String(data.api_version ?? ''),
+      app_version: String(data.app_version ?? ''),
+      instance_id: String(data.instance_id ?? 'localhost'),
+      branch_code: String(data.branch_code ?? ''),
+    };
+  }
+  return { baseUrl, identity };
+}
 
 export interface DiscoveredServer {
   service_name: string;
@@ -103,6 +179,12 @@ export async function resolveServer(): Promise<ResolvedServer> {
     error.candidatesTried = 0;
     throw error;
   }
+
+  // Chunk 32 — loopback first. On the SERVER this is an instant 200 and no
+  // multicast traffic is needed. Only a failed/CLIENT loopback falls through
+  // to mDNS, then (in the UI) the Admin manual address.
+  const local = await probeLocalServer();
+  if (local) return local;
 
   let discovered: DiscoveredServer[];
   try {

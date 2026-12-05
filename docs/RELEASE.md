@@ -16,12 +16,15 @@ compiled on the shop laptop.
 1. **Backend** — PyInstaller builds `backend/dist/lovely-tech-backend/lovely-tech-backend.exe`
    plus its `_internal` folder (onedir).
 2. **Frontend** — Vite builds `frontend/dist`.
-3. **Tauri shell** — Tauri copies the backend folder into the installer as a resource
-   (`bundle.resources` in `desktop/tauri/tauri.conf.json`), then produces the NSIS
-   installer at `desktop/tauri/target/release/bundle/nsis/`.
+3. **PostgreSQL** — the workflow downloads the EDB portable Windows x64 archive and
+   extracts it to `backend/pgsql/`. Binaries are never committed to git; a source
+   checkout only contains `backend/pgsql/README.md`.
+4. **Tauri shell** — Tauri copies the backend and `pgsql/` folders into the installer
+   as resources (`bundle.resources` in `desktop/tauri/tauri.conf.json`), then produces
+   the per-machine NSIS installer at `desktop/tauri/target/release/bundle/nsis/`.
 
-The installer contains both the desktop app and the backend, so a shop machine does not
-need Python, Node.js, or Rust installed.
+The installer contains the desktop app, the backend and PostgreSQL, so a shop machine
+does not need Python, Node.js, Rust or a separate PostgreSQL install.
 
 ### How to trigger a release build
 
@@ -60,17 +63,25 @@ create a GitHub Release.
 
 On the SERVER machine:
 
-- PostgreSQL must already be installed and the deployment `.env` must exist at
-  `C:\ProgramData\LovelyTechPOS\.env`.
+- The installer's `NSIS_HOOK_POSTINSTALL` runs
+  `desktop/tauri/installer/postgres-setup.ps1`. It extracts/initializes the bundled
+  cluster under `C:\ProgramData\LovelyTechPOS\pgsql-data`, creates the `lovely_pos`
+  role and `lovely_tech_pos` database, registers the `LovelyTechPOSPostgres` service
+  and generates `C:\ProgramData\LovelyTechPOS\.env`. Install/upgrade is idempotent and
+  never deletes existing shop data.
 - The bundled backend starts automatically when the app launches and runs
   `alembic upgrade head` before serving traffic (Chunk 30a/30b).
+- The frontend probes `http://127.0.0.1:8000/api/v1/machine/identity` first, so the
+  SERVER connects instantly without mDNS or a manual address.
 - Windows Startup can be enabled later from **Settings → Windows Startup**. The SERVER
   backend uses a Task Scheduler `ONLOGON` task; the desktop app uses the current user's
   registry entry.
 
-On a CLIENT machine, the app connects to the SERVER over the LAN. The bundled backend is
-present in the installer but is not needed locally: auto mode only spawns it when a
-deployment `.env` exists, so a CLIENT without that file stays quiet.
+On a CLIENT machine, the app connects to the SERVER over the LAN. The bundled backend
+still runs locally for machine identity, the join/reconnect flow and per-machine
+settings; business API calls are routed to the SERVER. After the join writes
+`machine_role=CLIENT`, loopback-first discovery rejects the local identity and falls
+through to mDNS/manual configuration, so a client never writes to its own database.
 
 ### Version bump checklist
 
@@ -90,7 +101,8 @@ Then push `main` and push the matching tag.
 | Workflow stops at “Build backend EXE” | A Python dependency failed to install. Check the `pip install .` log; `backend/pyproject.toml` is the only dependency list. |
 | Workflow stops at “Build Tauri app” | Usually a missing Rust/MSVC target or the backend folder was not built. Confirm `backend/dist/lovely-tech-backend/lovely-tech-backend.exe` exists in the log. |
 | “Tag vX does not match tauri.conf.json version” | Bump `tauri.conf.json` and re-tag. Delete the old tag locally and remotely before re-pushing. |
-| Installer opens but the app shows the offline banner | The backend failed to start. Check the `LovelyTechPOS-Backend` Task Scheduler task, the port (`LTPOS_PORT`, default 8000), and `C:\ProgramData\LovelyTechPOS\.env`. |
+| Installer opens but the app shows the offline banner | The backend failed to start. Check `C:\ProgramData\LovelyTechPOS\logs\install-postgres.log`, the `LovelyTechPOSPostgres` and `LovelyTechPOS-Backend` tasks/services, the port (`LTPOS_PORT`, default 8000), and `C:\ProgramData\LovelyTechPOS\.env`. |
+| Installer says PostgreSQL setup did not complete | The release build was missing `backend/pgsql` (the workflow download failed) or `initdb` could not write `C:\ProgramData\LovelyTechPOS`. The app is still installed; fix the log cause and repair/reinstall. |
 | Two backends / port already in use | The shell probes `127.0.0.1:8000` and skips spawning when something is already serving. Auto mode needs a deployment `.env`; `LTPOS_EMBEDDED_BACKEND=0` disables bundled startup entirely, `=1` forces it. |
 | `gh release create` fails on a re-run | The step is idempotent: if the release exists it uploads the installer with `--clobber`. Re-run the job. |
 
@@ -105,11 +117,13 @@ Rust හෝ Node.js build කරන්න අවශ්‍ය නැත.
 
 1. **Backend** — PyInstaller මගින් `lovely-tech-backend.exe` සහ `_internal` folder එක.
 2. **Frontend** — Vite මගින් `frontend/dist`.
-3. **Tauri shell** — backend folder එක installer එකට resource ලෙස copy කර, NSIS installer
-   එක `desktop/tauri/target/release/bundle/nsis/` තුළ සාදයි.
+3. **PostgreSQL** — workflow එක EDB portable Windows x64 archive එක download කර
+   `backend/pgsql/` තුළ extract කරයි. Binaries git එකේ commit නොවේ.
+4. **Tauri shell** — backend සහ `pgsql/` folders installer එකට resource ලෙස copy කර,
+   per-machine NSIS installer එක `desktop/tauri/target/release/bundle/nsis/` තුළ සාදයි.
 
-Installer එකේ app එක සහ backend එකම ඇත. එබැවින් shop machine එකේ Python, Node.js, Rust
-install කරන්න අවශ්‍ය නැත.
+Installer එකේ app එක, backend එක සහ PostgreSQL ඇත. එබැවින් shop machine එකේ Python,
+Node.js, Rust හෝ වෙනම PostgreSQL install කරන්න අවශ්‍ය නැත.
 
 ### Release build එක trigger කරන ආකාරය
 
@@ -143,22 +157,27 @@ GitHub → **Actions** → **Build Windows Release** → **Run workflow** → `m
 1. `*-setup.exe` එක Windows 10/11 machine එකට copy කරන්න.
 2. Double-click කරන්න. SmartScreen warning එකක් ආවොත් **More info → Run anyway**
    තෝරන්න (දැනට installer එක code-signed නැත).
-3. Installer එකේ default install path එක (per-user install) තබාගන්න.
+3. Installer එකේ default install path එක තබාගන්න (per-machine; UAC prompt එකට ඉඩ දෙන්න).
 4. Start menu එකෙන් **Lovely Tech POS** open කරන්න.
 
 SERVER machine එකේදී:
 
-- PostgreSQL install කර තිබිය යුතු අතර deployment `.env` එක
-  `C:\ProgramData\LovelyTechPOS\.env` ලෙස තිබිය යුතුය.
+- Installer එකේ `NSIS_HOOK_POSTINSTALL` එක `postgres-setup.ps1` ධාවනය කරයි. එය bundled
+  cluster එක `C:\ProgramData\LovelyTechPOS\pgsql-data` තුළ initialize කර, `lovely_pos`
+  role එක සහ `lovely_tech_pos` database එක සාදා, `LovelyTechPOSPostgres` service එක
+  register කර, `C:\ProgramData\LovelyTechPOS\.env` සාදයි. Upgrade එකකදී දත්ත මකා නොදමයි.
 - App එක open වන විට bundled backend එක ස්වයංක්‍රීයව start වී, traffic එකට පෙර
   `alembic upgrade head` ධාවනය කරයි (Chunk 30a/30b).
+- Frontend එක මුලින්ම `http://127.0.0.1:8000/api/v1/machine/identity` probe කරයි, එබැවින්
+  SERVER එකට mDNS හෝ manual address අවශ්‍ය නැත.
 - පසුව **Settings → Windows Startup** තුළින් autostart enable කළ හැක. SERVER backend එක
   Task Scheduler `ONLOGON` task එකක් ද, desktop app එක current user registry entry එකක් ද
   භාවිත කරයි.
 
 CLIENT machine එකකදී app එක LAN එක හරහා SERVER එකට සම්බන්ධ වේ. Bundled backend එක
-installer එකේ තිබුණත් එය locally අවශ්‍ය නැත: auto mode එක spawn කරන්නේ deployment `.env`
-එකක් තිබේ නම් පමණි. එබැවින් එම ගොනුව නැති CLIENT එකක backend එක start නොවේ.
+locally ධාවනය වන්නේ machine identity, join/reconnect සහ per-machine settings සඳහා ය;
+business API calls SERVER එකට route වේ. Join එකෙන් පසු `machine_role=CLIENT` වන බැවින්
+loopback-first discovery එක local identity එක ප්‍රතික්ෂේප කර mDNS/manual වෙත යයි.
 
 ### Version bump checklist
 

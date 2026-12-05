@@ -65,6 +65,16 @@ fn embedded_start_mode() -> StartMode {
     }
 }
 
+/// ProgramData root shared by the installer, PostgreSQL service and backend.
+fn install_dir() -> PathBuf {
+    std::env::var("LTPOS_INSTALL_DIR")
+        .map(|value| value.trim().to_string())
+        .ok()
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData\LovelyTechPOS"))
+}
+
 /// Deployment `.env` the bundled backend will read (same resolution as
 /// `backend/run.py`: `LTPOS_ENV_FILE`, else `<LTPOS_INSTALL_DIR>/.env`).
 fn deployment_env_file() -> PathBuf {
@@ -73,13 +83,19 @@ fn deployment_env_file() -> PathBuf {
             return PathBuf::from(path);
         }
     }
-    let install_dir = std::env::var("LTPOS_INSTALL_DIR")
-        .unwrap_or_else(|_| r"C:\ProgramData\LovelyTechPOS".to_string());
-    PathBuf::from(install_dir).join(".env")
+    install_dir().join(".env")
+}
+
+/// Written by `postgres-setup.ps1` after the bundled cluster is provisioned.
+/// On first launch the `.env` may not exist yet; the backend creates it from
+/// `db_credentials.json`. The marker keeps AUTO mode from treating that first
+/// launch as a CLIENT machine.
+fn server_marker_file() -> PathBuf {
+    install_dir().join("server-mode")
 }
 
 fn deployment_config_present() -> bool {
-    deployment_env_file().is_file()
+    deployment_env_file().is_file() || server_marker_file().is_file()
 }
 
 fn probe_backend(host: &str, port: u16) -> bool {
@@ -152,8 +168,9 @@ pub fn start_backend_impl(app: &AppHandle) -> Result<Option<u32>, String> {
         }
         StartMode::Auto if !deployment_config_present() => {
             log(&format!(
-                "[backend] no deployment .env at {}; assuming CLIENT, not starting embedded backend",
-                deployment_env_file().display()
+                "[backend] no deployment .env at {} and no server marker at {}; assuming CLIENT, not starting embedded backend",
+                deployment_env_file().display(),
+                server_marker_file().display()
             ));
             return Ok(None);
         }
@@ -180,9 +197,20 @@ pub fn start_backend_impl(app: &AppHandle) -> Result<Option<u32>, String> {
         .parent()
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
+    // <install>/backend/lovely-tech-backend.exe -> <install> (holds pgsql/)
+    let app_install_dir = working_dir
+        .parent()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| working_dir.clone());
 
+    // Chunk 32 — pass the installer-created deployment environment explicitly
+    // so the bundled backend resolves the same ProgramData path regardless of
+    // the working directory or the desktop shell's process environment.
     let child = Command::new(&exe)
         .current_dir(&working_dir)
+        .env("LTPOS_ENV_FILE", deployment_env_file())
+        .env("LTPOS_INSTALL_DIR", install_dir())
+        .env("LTPOS_APP_DIR", app_install_dir)
         .spawn()
         .map_err(|error| format!("Could not start {}: {error}", exe.display()))?;
 
