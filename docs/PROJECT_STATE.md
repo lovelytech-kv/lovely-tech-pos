@@ -1,8 +1,8 @@
 # LOVELY TECH POS — MASTER PROJECT STATE
 
-**Last Updated:** 2026-12-04 (Chunk 18-19 series CLOSED — Chunk 20 error logging in progress)
-**Version:** Backend 0.6.0 | Migration: `0059_error_logs` (head)
-**Status:** Chunk 18 series CLOSED (18a → 18c) and Chunk 19 CLOSED (19 → 19-fix). Main = `d2fed2f`. Chunk 20 (automatic error logging + crash report UI) in progress on `chunk-20-error-logging`. Next: Chunks 22-26 (hardware, installer, docs).
+**Last Updated:** 2026-12-05 (Chunk 30b — GitHub Actions release pipeline)
+**Version:** 1.0.0 | Migration: `0061_saved_reports` (head)
+**Status:** v1.0.0 release pipeline. Main includes Chunk 30a (backend auto-migrate + autostart hardening). Chunk 30b (`.github/workflows/build-release.yml`) builds the backend EXE + Tauri app + NSIS installer on `windows-latest` and publishes tagged releases.
 **System NOT live** — shop using manual method. No real customer data. Production DB `lovely_tech_pos` = test data (352 users, mostly TEST_* prefixed).
 
 ---
@@ -32,14 +32,15 @@
 
 ## 3. GIT STATE
 
-**main = `d2fed2f`** — Chunk 18 series (18a + 18a-fix + 18b + 18b-fix + 18c) and Chunk 19 series (19 + 19-fix) fully merged
+**main = `bad1c4b`** — Chunk 30a merged (backend auto-migrate + Tauri/schtasks autostart hardening)
 
 **Branches (recent):**
-- `main` (production) — at `d2fed2f`
-- Merged: `chunk-18a-auto-backup`, `chunk-18b-backup-ui`, `chunk-18c-backup-mgmt`, `chunk-19-startup-update`
+- `main` (production) — at `bad1c4b`
+- Current: `chunk-30b-github-release` — GitHub Actions Windows release pipeline
+- Merged: `chunk-18a-auto-backup`, `chunk-18b-backup-ui`, `chunk-18c-backup-mgmt`, `chunk-19-startup-update`, `chunk-20-error-logging`, and the Chunk 30a autostart/auto-migrate work
 - Historical: `chunk-17a-ledger`, `chunk-17b-reports`, `chunk-17c-restore-drill`, `chunk-17d-drill-fix`, `chunk-17e-cleanup`, `chunk-16-*` (all merged)
 
-**Next branch:** `chunk-20-error-logging` (created from `d2fed2f`)
+**Next branch:** `chunk-30b-github-release` (created from `bad1c4b`)
 
 ---
 
@@ -245,9 +246,23 @@ Glass-lite cards + layered shadows, accent glow on active nav icons, header cloc
 - **UI:** update-available banner + About/Updates card with release notes; Settings consolidation (Startup, Machine, Updates); login footer contrast + dark button border fixed in 19-fix
 - **19-fix:** env vars accept **both** `LTPOS_*` and un-prefixed names (`AliasChoices`); forced check refreshes `checked_at`; toast wording mirrors backend state; schema snapshot 0058 regenerated
 
-### Chunk 20 — Error Logging + Crash Report (in progress — 2026-12-04)
+### Chunk 20 — Error Logging + Crash Report (2026-12-04)
 - Migration `0059_error_logs`; public rate-limited frontend ingest; backend 500 capture; admin Error Logs panel (list/detail/resolve/bulk/cleanup); PII redaction; docs batched update
-- Branch `chunk-20-error-logging` (not merged yet)
+- Later migrations: `0060_user_preferences`, `0061_saved_reports`
+
+### Chunk 30a — Backend auto-migrate + autostart hardening (2026-12-05)
+- Packaged backend runs `alembic upgrade head` before uvicorn binds the port; failed migration exits instead of serving a half-migrated schema
+- Fresh upgrade stages 0049 and bootstraps the legacy ImportMapping tables before 0050
+- SERVER autostart uses a Task Scheduler `ONLOGON` task (`schtasks`); CLIENT uses `tauri-plugin-autostart` (HKCU Run)
+
+### Chunk 30b — GitHub Actions release pipeline (2026-12-05)
+- **Workflow:** `.github/workflows/build-release.yml` (`windows-latest`, Python 3.13, Node 20, Rust stable MSVC)
+- **Trigger:** push tag `v*` (e.g. `v1.0.0`) or manual `workflow_dispatch`
+- **Build order:** PyInstaller backend (`backend/dist/lovely-tech-backend/`) → Vite frontend → Tauri NSIS installer
+- **Bundling:** `desktop/tauri/tauri.conf.json` copies the backend folder into installer resources (`../../backend/dist/lovely-tech-backend/` → `$RESOURCE/backend/`); `targets` is NSIS only
+- **Startup:** new Tauri command `start_backend()` spawns `$RESOURCE/backend/lovely-tech-backend.exe` from `src/backend.rs` during setup; skips if `127.0.0.1:8000` (or `LTPOS_PORT`) is already serving; child is killed on app exit; AUTO mode spawns only when a deployment `.env` exists (CLIENT machines stay quiet); `LTPOS_EMBEDDED_BACKEND=0` disables / `=1` forces
+- **Outputs:** installer artifact `lovely-tech-pos-windows-x64`; tagged builds create/update a GitHub Release with the NSIS `.exe`
+- **Docs:** `docs/RELEASE.md` (Sinhala + English) — trigger, download, install, version bump, troubleshooting
 
 ## 5. LOCKED DECISIONS (50 items — DO NOT CHANGE)
 
@@ -356,11 +371,13 @@ G1 validation | G2 client+server sync | G3 modal safety | G4 loading state | G5 
 
 ---
 
-## 10. NEXT IMMEDIATE ACTION — Chunk 20 (Error logging) then Chunks 22-26
+## 10. NEXT IMMEDIATE ACTION — Run the v1.0.0 release build
 
-**Chunk 20 in progress on `chunk-20-error-logging`** (from `d2fed2f`): migration `0059_error_logs`, public frontend ingest, backend 500 capture, admin Error Logs panel, batched PROJECT_STATE update.
+**Chunk 30b is complete on `chunk-30b-github-release`:** the Windows release pipeline builds the PyInstaller backend, Vite frontend, and Tauri NSIS installer on GitHub Actions. After merge, push a `v1.0.0` tag and verify the installer from the GitHub Release.
 
-**After merge:** Chunk 22 hardware testing (power-cut + LAN concurrency), Chunk 23 ESC/POS + barcode, Chunk 24 installer + npm audit, Chunk 25-26 deployment/DR/user docs.
+**Install steps and troubleshooting:** `docs/RELEASE.md` (Sinhala + English).
+
+**Remaining before go-live:** Chunk 22 hardware testing (power-cut + LAN concurrency), Chunk 23 ESC/POS + barcode, Chunk 24 npm audit + real-install smoke, Chunk 25-26 deployment/DR/user docs.
 
 ---
 
@@ -374,10 +391,10 @@ G1 validation | G2 client+server sync | G3 modal safety | G4 loading state | G5 
 | **18** | **Chunk 18 series — DONE 2026-12-03** | ✅ |
 | **18a–18c** | ~~Auto backup + GDrive + backup UI + packaged-safe drill + backup management~~ **DONE** (`dc0cb3d`, migration `0058`) | ✅ |
 | **19** | ~~Windows startup (autostart) + GitHub releases update checker + 19-fix~~ **DONE 2026-12-04** (`d2fed2f`) | ✅ |
-| **20** | Auto error logging (frontend + backend) + crash report panel + batched PROJECT_STATE — **IN PROGRESS** (`chunk-20-error-logging`) | ~2 hrs |
+| **20** | ~~Auto error logging (frontend + backend) + crash report panel~~ **DONE 2026-12-04** (`0059_error_logs`) | ✅ |
 | **22** | Hardware testing 1: power-cut test, LAN concurrent | ~4 hrs |
 | **23** | Hardware testing 2: ESC/POS printer, barcode scanner | ~4 hrs |
-| **24** | Full installer + npm audit fix + Tauri bundling | ~6 hrs |
+| **24** | ~~Tauri bundling + NSIS installer pipeline~~ **DONE 2026-12-05** (`build-release.yml`); real-install smoke + npm audit remain | ~2 hrs |
 | **25** | Docs: Deployment + DR guide (Sinhala + English) | ~4 hrs |
 | **26** | Docs: User + admin manuals | ~4 hrs |
 
@@ -423,9 +440,8 @@ G1 validation | G2 client+server sync | G3 modal safety | G4 loading state | G5 
 - **v0.6.1 — Chunk 16: World Standards + receipt format revision (2026-11-30)**
 - **v0.6.2 — Chunk 18 series: auto backup + GDrive + backup UI + packaged-safe drill + backup management (2026-12-03)** — migrations 0055-0058
 - **v0.6.3 — Chunk 19 series: Windows autostart + GitHub update checker + 19-fix (2026-12-04)** — no new migration; head 0058
-- **v0.6.4 — Chunk 20: automatic error logging + crash report panel (2026-12-04, in progress)** — migration 0059 ← **CURRENT**
-- v0.7.0 (target) — Post-regression, deployment standards (Chunk 17)
-- v1.0.0 (target) — Production ready (Chunk 24-26 done)
+- **v0.6.4 — Chunk 20: automatic error logging + crash report panel (2026-12-04)** — migration 0059
+- **v1.0.0 — Release-ready: backend auto-migrate + autostart hardening + GitHub Actions Windows installer pipeline (2026-12-05)** — head `0061_saved_reports`; workflow `.github/workflows/build-release.yml` ← **CURRENT**
 
 ---
 
@@ -483,5 +499,13 @@ G1 validation | G2 client+server sync | G3 modal safety | G4 loading state | G5 
 - **Frontend crash capture** — global `error`/`unhandledrejection` listeners + React ErrorBoundary + API 5xx; 1/sec debounce, 50/session cap, silent failure. PII redacted on both sides; context capped at 16 KB.
 - **Admin Error Logs nav** — new admin-only `ErrorLogs` item (same panel also embedded in Admin tab). Cashier receives 403 from every `/admin/error-logs` endpoint.
 - **Known pre-existing failure** — `frontend/src/startup-discovery.test.tsx` 2 tests fail with `useTheme must be used within a ThemeProvider` (backlog, do not touch). All other frontend tests pass.
+
+### Chunk 30b release facts (2026-12-05)
+- **Release pipeline = `.github/workflows/build-release.yml`** — `windows-latest`, Python 3.13, Node 20, Rust stable MSVC. Triggered by `v*` tags or manual dispatch.
+- **Single installer** — Tauri `bundle.targets` is `["nsis"]`; the PyInstaller onedir folder is embedded via `bundle.resources` (`../../backend/dist/lovely-tech-backend/` → `$RESOURCE/backend/`). No separate backend installer.
+- **Embedded backend startup** — `desktop/tauri/src/backend.rs::start_backend()` spawns `$RESOURCE/backend/lovely-tech-backend.exe` in Tauri setup, skips when the API port is already serving, and kills the child on exit. AUTO mode requires a deployment `.env` (`LTPOS_ENV_FILE` or `<LTPOS_INSTALL_DIR>/.env`), so CLIENT machines do not start a local backend. `LTPOS_EMBEDDED_BACKEND=0` disables, `=1` forces.
+- **Tag must match version** — `v1.0.0` ↔ `desktop/tauri/tauri.conf.json` `"version": "1.0.0"`. The workflow fails before publishing a mismatched release.
+- **No local Rust toolchain required** — the installer is built in the cloud; download from the GitHub Release assets or the Actions artifact.
+- **Release docs** — `docs/RELEASE.md` (Sinhala + English).
 
 END OF PROJECT STATE

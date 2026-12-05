@@ -23,9 +23,11 @@
   "bundle": {
     "active": true,
     "targets": [
-      "nsis",
-      "msi"
+      "nsis"
     ],
+    "resources": {
+      "../../backend/dist/lovely-tech-backend/": "backend/"
+    },
     "windows": {
       "webviewInstallMode": {
         "type": "embedBootstrapper"
