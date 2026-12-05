@@ -40,10 +40,13 @@ pub async fn discover_lovely_pos_servers() -> Result<Vec<DiscoveredServer>, Stri
             Ok(ServiceEvent::ServiceRemoved(_, _)) => {
                 // Service removed; ignore
             }
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            Ok(_) => {
+                // Other events (SearchStarted/SearchStopped/ServiceData); ignore
+            }
+            Err(flume::RecvTimeoutError::Timeout) => {
                 // Continue waiting
             }
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+            Err(flume::RecvTimeoutError::Disconnected) => {
                 break;
             }
         }
@@ -64,9 +67,11 @@ fn parse_service_info(info: ServiceInfo) -> Option<DiscoveredServer> {
         .collect();
 
     let mut txt_records = HashMap::new();
-    for (key, val) in info.get_properties().iter() {
-        if let Ok(val_str) = std::str::from_utf8(val.val) {
-            txt_records.insert(key.clone(), val_str.to_string());
+    for prop in info.get_properties().iter() {
+        if let Some(val) = prop.val() {
+            if let Ok(val_str) = std::str::from_utf8(val) {
+                txt_records.insert(prop.key().to_string(), val_str.to_string());
+            }
         }
     }
 
