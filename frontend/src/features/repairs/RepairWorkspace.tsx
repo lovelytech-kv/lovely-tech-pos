@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import { money } from '../../services/money';
 import { moneyInputProps, intInputProps } from '../../utils/numberInput';
+import { escapeHtml } from '../../utils/escapeHtml';
 import { useModal } from '../../ui/modals';
 
 export type RepairRow = {
@@ -67,6 +68,86 @@ const STATUS_FLOW: Record<string, string[]> = {
   READY: ['DELIVERED'],
 };
 
+const STATUS_TONE: Record<string, string> = {
+  RECEIVED: 'status-info',
+  CHECKING: 'status-warning',
+  'WAITING FOR PART': 'status-warning',
+  REPAIRING: 'status-info',
+  READY: 'status-success',
+  DELIVERED: 'status-success',
+  CANCELLED: 'status-danger',
+};
+
+function statusLabel(status: string): string {
+  const value = String(status || '').trim();
+  if (!value) return 'Unknown';
+  return value
+    .toLowerCase()
+    .split(/[\s_]+/)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+function canMarkReady(status: string): boolean {
+  return !['READY', 'DELIVERED', 'CANCELLED'].includes(String(status || '').toUpperCase());
+}
+
+function formatDate(value?: string | null): string {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString();
+}
+
+function jobSheetHTML(row: RepairRow | RepairDetail): string {
+  const jobNo = escapeHtml(row.repair_no || '—');
+  const customer = escapeHtml(row.customer_name || 'Walk-in customer');
+  const contact = escapeHtml(row.contact_no || '—');
+  const device = escapeHtml(
+    [row.device_brand, row.model].filter(Boolean).join(' ') || 'Device not specified',
+  );
+  const detail = row as RepairDetail;
+  const fault = escapeHtml(detail.reported_fault || '—');
+  const accessories = escapeHtml(detail.given_accessories || '—');
+  const note = escapeHtml(detail.special_note || '—');
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"/><title>Job Sheet ${jobNo}</title>
+  <link rel="icon" href="data:," />
+  <style>
+    *{box-sizing:border-box}
+    body{font-family:Arial,Helvetica,sans-serif;color:#111;padding:28px;font-size:13px}
+    h1{font-size:20px;margin:0 0 2px;letter-spacing:-.02em}
+    .sub{color:#666;font-size:11px;margin-bottom:18px}
+    .box{border:1px solid #222;border-radius:10px;padding:14px;margin-bottom:14px}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 22px}
+    .field{display:flex;flex-direction:column;gap:2px}
+    .field span{font-size:9px;letter-spacing:.08em;text-transform:uppercase;color:#666}
+    .field b{font-size:13px}
+    .amounts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+    .amounts div{border:1px solid #ccc;border-radius:8px;padding:9px}
+    .sign{display:flex;justify-content:space-between;gap:40px;margin-top:46px}
+    .sign div{flex:1;border-top:1px solid #111;padding-top:6px;font-size:10px;text-align:center;color:#444}
+    .foot{margin-top:22px;font-size:10px;color:#777;text-align:center}
+    @media print{body{padding:10px}.box{break-inside:avoid}}
+  </style></head><body>
+  <h1>Repair Job Sheet</h1>
+  <div class="sub">Job No <b>${jobNo}</b> · Date In ${escapeHtml(formatDate(row.date_in))} · Status ${escapeHtml(statusLabel(row.status))}</div>
+  <div class="box"><div class="grid">
+    <div class="field"><span>Customer</span><b>${customer}</b></div>
+    <div class="field"><span>Contact</span><b>${contact}</b></div>
+    <div class="field"><span>Device</span><b>${device}</b></div>
+    <div class="field"><span>Reported Fault</span><b>${fault}</b></div>
+    <div class="field"><span>Accessories</span><b>${accessories}</b></div>
+    <div class="field"><span>Special Note</span><b>${note}</b></div>
+  </div></div>
+  <div class="amounts">
+    <div><span class="field"><span>Estimate</span><b>Rs. ${escapeHtml(money(detail.estimated_amount ?? row.total_amount))}</b></span></div>
+    <div><span class="field"><span>Final</span><b>Rs. ${escapeHtml(money(row.final_amount))}</b></span></div>
+    <div><span class="field"><span>Outstanding</span><b>Rs. ${escapeHtml(money(row.outstanding))}</b></span></div>
+  </div>
+  <div class="sign"><div>Customer signature</div><div>Received by</div></div>
+  <div class="foot">This job sheet is a service record. Keep it safe and present it when collecting the device.</div>
+  </body></html>`;
+}
+
 export function RepairWorkspace({ isAdmin, onError }: Props) {
   const [rows, setRows] = useState<RepairRow[]>([]);
   const [selectedId, setSelectedId] = useState('');
@@ -74,6 +155,7 @@ export function RepairWorkspace({ isAdmin, onError }: Props) {
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [loading, setLoading] = useState(false);
+  const [quickBusy, setQuickBusy] = useState('');
   const modal = useModal();
 
   const visibleRows = useMemo(() => {
@@ -163,6 +245,49 @@ export function RepairWorkspace({ isAdmin, onError }: Props) {
     );
   }
 
+  async function markReady(row: RepairRow) {
+    if (quickBusy) return;
+    try {
+      setQuickBusy(row.repair_id);
+      const current = await api<RepairDetail>(`/repairs/${encodeURIComponent(row.repair_id)}`);
+      await api(`/repairs/${encodeURIComponent(row.repair_id)}/status`, {
+        method: 'POST',
+        body: JSON.stringify({ status: 'READY', version: current.version }),
+      });
+      await loadRows(true);
+      if (selectedId === row.repair_id) await loadDetail(row.repair_id, false);
+    } catch (error) {
+      onError((error as Error).message);
+    } finally {
+      setQuickBusy('');
+    }
+  }
+
+  async function printJobSheet(row: RepairRow) {
+    let data: RepairRow | RepairDetail = row;
+    try {
+      data = await api<RepairDetail>(`/repairs/${encodeURIComponent(row.repair_id)}`);
+    } catch {
+      // The list row still has enough information for a minimal job sheet.
+    }
+    const win = window.open('', '_blank', 'width=760,height=900');
+    if (!win) {
+      onError('Print popup was blocked. Allow popups for this site and try again.');
+      return;
+    }
+    win.document.open();
+    win.document.write(jobSheetHTML(data));
+    win.document.close();
+    win.focus();
+    window.setTimeout(() => {
+      try {
+        win.print();
+      } catch {
+        // The user can still print from the preview window.
+      }
+    }, 250);
+  }
+
   async function cancel() {
     if (!detail) return;
     const reason = await modal.prompt({
@@ -219,30 +344,72 @@ export function RepairWorkspace({ isAdmin, onError }: Props) {
         </div>
 
         <div className="split">
-          <div className="list-stack">
+          <div className="repair-card-grid">
             {visibleRows.length === 0 && (
-              <div className="empty-state">
+              <div className="empty-state repair-empty">
                 <b>No repair jobs found</b>
                 <span>Change the search/filter or create a new repair intake above.</span>
               </div>
             )}
 
-            {visibleRows.map((row) => (
-              <button
-                className={`list-row ${selectedId === row.repair_id ? 'selected' : ''}`}
-                key={row.repair_id}
-                onClick={() => void loadDetail(row.repair_id)}
-              >
-                <b>{row.repair_no}</b>
-                <span>
-                  {[row.device_brand, row.model].filter(Boolean).join(' ') || 'Device not specified'}
-                </span>
-                <small>
-                  {row.status} · {row.customer_name || 'Walk-in'} · Outstanding Rs.{' '}
-                  {money(row.outstanding)}
-                </small>
-              </button>
-            ))}
+            {visibleRows.map((row) => {
+              const status = String(row.status || '').toUpperCase();
+              return (
+                <article
+                  className={`repair-card ${selectedId === row.repair_id ? 'selected' : ''}`}
+                  key={row.repair_id}
+                >
+                  <button
+                    type="button"
+                    className="repair-card-main"
+                    onClick={() => void loadDetail(row.repair_id)}
+                  >
+                    <span className="repair-card-top">
+                      <span className="repair-job-no">{row.repair_no}</span>
+                      <span className={`status-badge ${STATUS_TONE[status] ?? 'status-info'}`}>
+                        {statusLabel(status)}
+                      </span>
+                    </span>
+                    <span className="repair-customer">
+                      <b>{row.customer_name || 'Walk-in customer'}</b>
+                      <small>{row.contact_no || 'No contact number'}</small>
+                    </span>
+                    <span className="repair-device">
+                      {[row.device_brand, row.model].filter(Boolean).join(' ') || 'Device not specified'}
+                    </span>
+                    <span className="repair-card-meta">
+                      <span>
+                        <small>Date In</small>
+                        <b>{formatDate(row.date_in)}</b>
+                      </span>
+                      <span className="repair-card-outstanding">
+                        <small>Outstanding</small>
+                        <b>Rs. {money(row.outstanding)}</b>
+                      </span>
+                    </span>
+                  </button>
+                  <div className="repair-card-actions">
+                    {canMarkReady(status) && (
+                      <button
+                        type="button"
+                        className="btn-sm"
+                        disabled={quickBusy === row.repair_id}
+                        onClick={() => void markReady(row)}
+                      >
+                        {quickBusy === row.repair_id ? 'Marking…' : 'Mark Ready'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm"
+                      onClick={() => void printJobSheet(row)}
+                    >
+                      Print Job Sheet
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
           </div>
 
           {detail ? (
