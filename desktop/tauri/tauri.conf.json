@@ -26,11 +26,17 @@
       "nsis"
     ],
     "resources": {
-      "../../backend/dist/lovely-tech-backend/": "backend/"
+      "../../backend/dist/lovely-tech-backend/": "backend/",
+      "../../backend/pgsql/": "pgsql/",
+      "./installer/": "installer/"
     },
     "windows": {
       "webviewInstallMode": {
         "type": "embedBootstrapper"
+      },
+      "nsis": {
+        "installMode": "perMachine",
+        "installerHooks": "./installer/installer-hooks.nsh"
       }
     },
     "icon": [

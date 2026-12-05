@@ -37,17 +37,75 @@ if getattr(sys, "frozen", False):
 else:
     BASE_DIR = Path(__file__).resolve().parent
 
-# Deployment .env lives beside the install (ProgramData by default). Fall back
-# to a .env shipped next to the bundle for development-style runs. An explicit
-# LTPOS_ENV_FILE from the service manager always wins.
-_env_candidates = [
-    Path(os.environ.get("LTPOS_INSTALL_DIR", r"C:\ProgramData\LovelyTechPOS")) / ".env",
-    BASE_DIR / ".env",
-]
-for _candidate in _env_candidates:
-    if _candidate.is_file():
-        os.environ.setdefault("LTPOS_ENV_FILE", str(_candidate))
-        break
+
+def _handle_generate_env(argv: list[str]) -> None:
+    """Support ``lovely-tech-backend.exe --generate-env`` from the installer.
+
+    This runs before ``app.core.config`` is imported, so the freshly written
+    file is the one the next start will read.
+    """
+    if "--generate-env" not in argv:
+        return
+
+    from app.core.env_bootstrap import ensure_default_env, env_file_path
+
+    path = ensure_default_env(force="--force" in argv)
+    if path is None:
+        print(f"Failed to create .env at {env_file_path()}", file=sys.stderr)
+        raise SystemExit(1)
+    print(path)
+    raise SystemExit(0)
+
+
+_handle_generate_env(sys.argv)
+
+
+def _bootstrap_deployment_env() -> None:
+    """Point the app at the installer-created ProgramData ``.env``.
+
+    Chunk 32 — a fresh SERVER install has a bundled PostgreSQL cluster but no
+    hand-written environment file. Create the default one from the installer's
+    credentials before ``app.core.config`` insists on ``DATABASE_URL``.
+
+    An explicit ``LTPOS_ENV_FILE`` is never replaced. Source checkouts are not
+    auto-provisioned unless the installer marker or a mode flag is present.
+    """
+    explicit = os.environ.get("LTPOS_ENV_FILE")
+    if explicit:
+        # The installer passes this path. Create it in place when missing so
+        # the explicit path does not turn into a fatal "file not found".
+        if Path(explicit).is_file():
+            return
+        from app.core.env_bootstrap import ensure_default_env, server_provisioning_enabled
+
+        if not server_provisioning_enabled():
+            return
+        created = ensure_default_env()
+        if created is None:
+            return
+        os.environ["LTPOS_ENV_FILE"] = str(created)
+        return
+
+    candidates = [
+        Path(os.environ.get("LTPOS_INSTALL_DIR", r"C:\ProgramData\LovelyTechPOS")) / ".env",
+        BASE_DIR / ".env",
+    ]
+    existing = next((candidate for candidate in candidates if candidate.is_file()), None)
+    if existing is not None:
+        os.environ.setdefault("LTPOS_ENV_FILE", str(existing))
+        return
+
+    from app.core.env_bootstrap import ensure_default_env, server_provisioning_enabled
+
+    if not server_provisioning_enabled():
+        return
+    created = ensure_default_env()
+    if created is not None:
+        os.environ.setdefault("LTPOS_ENV_FILE", str(created))
+        print(f"[env] created deployment environment at {created}", file=sys.stderr)
+
+
+_bootstrap_deployment_env()
 
 import uvicorn  # noqa: E402  (must come after the cwd/env setup)
 

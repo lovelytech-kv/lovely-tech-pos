@@ -68,3 +68,8 @@ __pycache__/
 # Rust / Tauri build output
 desktop/tauri/target/
 desktop/tauri/gen/
+
+# Bundled PostgreSQL binaries (downloaded by the release workflow)
+backend/pgsql/*
+!backend/pgsql/README.md
+backend/pgsql_zip/

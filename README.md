@@ -21,9 +21,11 @@ and backups are managed from one app.
 
 1. **Download the installer** from the GitHub **Releases** page:
    `Lovely Tech POS_1.0.0_x64-setup.exe`.
-2. **SERVER laptop** — install PostgreSQL 18, create the database and the
-   `C:\ProgramData\LovelyTechPOS\.env` file, then run the installer and choose
-   **Yes, this is the server** in the Setup Wizard.
+2. **SERVER laptop** — run the installer. It now bundles portable PostgreSQL,
+   initializes the `lovely_tech_pos` database, registers the
+   `LovelyTechPOSPostgres` Windows service and generates
+   `C:\ProgramData\LovelyTechPOS\.env` automatically. No separate PostgreSQL
+   installation or hand-written `.env` is required.
 3. **CLIENT laptops** — run the same installer, keep the laptop on the same
    LAN, and choose **No, this connects to an existing server**. Sign in once
    with an admin account from the SERVER to join.
@@ -231,6 +233,11 @@ The packaged SERVER reads its deployment settings from:
 C:\ProgramData\LovelyTechPOS\.env
 ```
 
+The installer creates this file from the PostgreSQL credentials it provisions.
+If it is missing, a frozen backend creates a default SERVER file on first
+start (see `backend/app/core/env_bootstrap.py` and
+`backend/scripts/generate_env.py`).
+
 Key settings:
 
 | Variable | Purpose |
@@ -256,7 +263,10 @@ The Windows installer is built in GitHub Actions by
 
 1. PyInstaller builds the backend.
 2. Vite builds the frontend.
-3. Tauri builds the NSIS installer with the backend bundled inside.
+3. The workflow downloads EnterpriseDB's portable PostgreSQL x64 binaries
+   (binaries are not committed; see `backend/pgsql/README.md`).
+4. Tauri builds the per-machine NSIS installer with the backend and `pgsql/`
+   bundled inside.
 
 Push a tag that matches `desktop/tauri/tauri.conf.json`:
 

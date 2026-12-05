@@ -4,12 +4,54 @@ import { waitFor } from '@testing-library/dom';
 import { AdminManualServerPanel } from './components/AdminManualServerPanel';
 import { DiscoveryStatus } from './components/DiscoveryStatus';
 import { SettingsPanel } from './features/settings/SettingsPanel';
+import { ThemeProvider } from './theme/ThemeProvider';
+import { ShopProvider } from './features/settings/ShopContext';
+import { ModalProvider } from './ui/modals';
 
-vi.mock('./api/client', () => ({
-  ensureApiBaseResolved: vi.fn(),
-  resetApiBaseResolution: vi.fn(),
-  configureManualServer: vi.fn(),
-}));
+vi.mock('./api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./api/client')>();
+  const mockApi = vi.fn(async (path: string) => {
+    if (path === '/machine/identity') {
+      return {
+        machine_role: 'CLIENT',
+        machine_name: 'CLIENT',
+        server_url: 'http://192.168.1.50:8000',
+        registered_at: '2026-01-01T00:00:00Z',
+        last_seen_at: null,
+      };
+    }
+    if (path === '/branch/public') {
+      return { name: 'Lovely Tech', developer_phone: null };
+    }
+    throw new Error(`Unmocked API ${path}`);
+  });
+  const mockApiLocal = vi.fn(async (path: string) => {
+    if (path === '/system/autostart') {
+      return {
+        enabled: false,
+        supported: true,
+        platform: 'win32',
+        machine_role: 'SERVER',
+        registry_client_present: false,
+        registry_backend_present: false,
+        client_command: null,
+        backend_command: null,
+        stored_enabled: false,
+        updated_at: null,
+        error: null,
+      };
+    }
+    throw new Error(`Unmocked local API ${path}`);
+  });
+  return {
+    ...actual,
+    api: mockApi,
+    apiLocal: mockApiLocal,
+    ensureApiBaseResolved: vi.fn(),
+    resetApiBaseResolution: vi.fn(),
+    configureManualServer: vi.fn(),
+  };
+});
 
 import { ensureApiBaseResolved, resetApiBaseResolution, configureManualServer } from './api/client';
 
@@ -64,13 +106,14 @@ describe('Admin manual fallback', () => {
   });
 
   it('allows Admin to access manual fallback from Settings', async () => {
-    render(<SettingsPanel isAdmin={true} />);
-    fireEvent.click(screen.getByText('Configure server manually'));
+    render(<ThemeProvider><ShopProvider><ModalProvider><SettingsPanel isAdmin={true} /></ModalProvider></ShopProvider></ThemeProvider>);
+    const manualButton = await screen.findByText('Configure server manually');
+    fireEvent.click(manualButton);
     await waitFor(() => expect(screen.getByText('Manual server configuration')).toBeInTheDocument());
   });
 
   it('does not expose manual fallback to Cashier', () => {
-    render(<SettingsPanel isAdmin={false} />);
+    render(<ThemeProvider><ShopProvider><ModalProvider><SettingsPanel isAdmin={false} /></ModalProvider></ShopProvider></ThemeProvider>);
     expect(screen.queryByText('Configure server manually')).not.toBeInTheDocument();
   });
 
