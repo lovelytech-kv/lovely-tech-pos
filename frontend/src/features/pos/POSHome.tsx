@@ -9,6 +9,7 @@ import { DayEnd } from '../finance/DayEnd';
 import { ReturnsWorkspace } from '../returns/ReturnsWorkspace';
 import { WarrantyWorkspace } from '../warranty/WarrantyWorkspace';
 import { StockMovements } from '../stock/StockMovements';
+import { CustomReports } from '../reports/CustomReports';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { HomeDashboard } from '../home/HomeDashboard';
 import { SalesHistory } from '../sales/SalesHistory';
@@ -1008,7 +1009,7 @@ function ExpensesTab({onError}:{onError:(x:string)=>void}){
 function daySpan(start:string,end:string){const a=Date.parse(start),b=Date.parse(end);if(Number.isNaN(a)||Number.isNaN(b))return 0;return Math.floor((b-a)/86400000)+1}
 
 function ReportsTab({isAdmin,onError}:{isAdmin:boolean,onError:(x:string)=>void}){
- const [d,setD]=useState<any>(),[comparison,setComparison]=useState<any>(),[summary,setSummary]=useState<any>(),[drawerDays,setDrawerDays]=useState<any[]>([]),[cashiers,setCashiers]=useState<any[]>([]),[rows,setRows]=useState<any[]>([]),[start,setStart]=useState(()=>today().slice(0,7)+'-01'),[end,setEnd]=useState(today()),[reportType,setReportType]=useState('sales'),[loading,setLoading]=useState(false);
+ const [d,setD]=useState<any>(),[comparison,setComparison]=useState<any>(),[summary,setSummary]=useState<any>(),[drawerDays,setDrawerDays]=useState<any[]>([]),[cashiers,setCashiers]=useState<any[]>([]),[rows,setRows]=useState<any[]>([]),[start,setStart]=useState(()=>today().slice(0,7)+'-01'),[end,setEnd]=useState(today()),[reportType,setReportType]=useState('sales'),[loading,setLoading]=useState(false),[reportView,setReportView]=useState<'standard'|'custom'>('standard');
  const ledgerType=reportType==='profit'||reportType==='cash-flow'||reportType==='cash-in-hands'||reportType==='cash-drawer';
  const span=daySpan(start,end);
  // G1/G2 — the picker and the server agree: both dates required, start first, max 366 days.
@@ -1053,6 +1054,9 @@ function ReportsTab({isAdmin,onError}:{isAdmin:boolean,onError:(x:string)=>void}
   return [dateStr,session?`Rs. ${money(session.opening_cash)}`:'—',`Rs. ${money(line?.inflow)}`,`Rs. ${money(line?.outflow)}`,`Rs. ${money(line?.reload)}`,`Rs. ${money(line?.amount)}`,session?`Rs. ${money(session.actual_cash)}`:'—',session?`Rs. ${money(session.difference)}`:'—'];
  });
  return <section className="report-page">
+  <div className="glass panel report-view-tabs"><div className="button-row"><button className={reportView==='standard'?'':'ghost'} onClick={()=>setReportView('standard')}>Standard Reports</button>{isAdmin&&<button className={reportView==='custom'?'':'ghost'} onClick={()=>setReportView('custom')}>Custom Reports</button>}</div></div>
+  {reportView==='custom'&&<CustomReports isAdmin={isAdmin} onError={onError}/>}
+  {reportView==='standard'&&<>
   <div className="glass panel">
    <div className="section-head"><div><h2>Reports</h2><p className="muted">Daily, monthly, yearly/custom-range operational reports with PDF/Excel export.</p></div><div className="button-row"><button disabled={loading||!!rangeError} onClick={load}>{loading?'Loading…':'Load'}</button><select value={reportType} onChange={e=>changeType(e.target.value)}><option value="sales">Sales</option>{isAdmin&&<option value="profit">Profit (Admin)</option>}{isAdmin&&<option value="cash-flow">Cash Flow (Admin)</option>}{isAdmin&&<option value="cash-in-hands">Cash In Hands (Admin)</option>}{isAdmin&&<option value="cash-drawer">Cash Drawer (Admin)</option>}{isAdmin&&<option value="purchases">Purchases (Admin)</option>}<option value="repairs">Repairs</option><option value="warranty">Warranty</option><option value="stock">Stock</option></select><button disabled={loading||!!rangeError} onClick={()=>exportReport('xlsx')}>Excel</button><button disabled={loading||!!rangeError} onClick={()=>exportReport('pdf')}>PDF</button></div></div>
    <div className="button-row"><button onClick={()=>preset('today')}>Today</button><button onClick={()=>preset('yesterday')}>Yesterday</button><button onClick={()=>preset('month')}>This Month</button><button onClick={()=>preset('year')}>This Year</button><button onClick={()=>preset('previous')}>Previous Month</button></div>
@@ -1112,6 +1116,8 @@ function ReportsTab({isAdmin,onError}:{isAdmin:boolean,onError:(x:string)=>void}
   {!loading&&reportType==='warranty'&&<ReportRows title="Warranty Claims" rows={rows} fields={['claim_no','created_at','item_id','quantity','decision','outcome']}/>}
   {!loading&&comparison&&<div className="glass panel"><h3>Previous-period comparison</h3><div className="comparison-row"><span>Sales</span><div className="compare-bar"><i style={{width:`${Math.min(100,Number(comparison.current.sales_total)/(Math.max(1,Number(comparison.previous.sales_total)))*100)}%`}}/></div><b>Rs. {money(comparison.current.sales_total)} vs Rs. {money(comparison.previous.sales_total)}</b></div><div className="comparison-row"><span>Bills</span><div className="compare-bar"><i style={{width:`${Math.min(100,Number(comparison.current.sales_count)/(Math.max(1,Number(comparison.previous.sales_count)))*100)}%`}}/></div><b>{comparison.current.sales_count} vs {comparison.previous.sales_count}</b></div></div>}
   {!loading&&isAdmin&&cashiers.length>0&&<div className="glass panel"><h3>Cashier Summary</h3>{cashiers.map(c=><div className="stock-row" key={c.cashier_id}><span>{c.cashier_name} · {c.sales_count} bills</span><b>Rs. {money(c.gross_profit)} gross profit</b></div>)}</div>}
+ </>
+ }
  </section>
 }
 function ReportTable({title,head,rows,empty='No data for this date range.'}:{title:string;head:string[];rows:any[][];empty?:string}){

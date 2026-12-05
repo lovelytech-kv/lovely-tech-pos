@@ -3988,6 +3988,7 @@ button[aria-label*="close" i]:hover svg,
 .widget-toggle-row:hover{border-color:rgba(var(--accent-rgb),.45)}
 .widget-toggle-row input{width:38px;height:22px;accent-color:var(--accent);cursor:pointer;flex-shrink:0}
 [data-theme="dark"] .home-widget-stats>div,[data-theme="dark"] .widget-toggle-row{background:var(--surface-2);border-color:var(--line)}
+
 /* ============ CHUNK 28 — WARRANTY CARDS ============ */
 .warranty-workspace{display:grid;gap:13px}
 .warranty-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:8px;margin:2px 0 12px}
@@ -4065,3 +4066,40 @@ button[aria-label*="close" i]:hover svg,
 [data-theme="dark"] .movement-qty-out{color:#fca5a5}
 @media(max-width:720px){.stock-movement-filters{grid-template-columns:1fr 1fr}.stock-movement-search{grid-column:1 / -1}.stock-movement-filter-actions{grid-column:1 / -1}}
 
+/* ============ CHUNK 28 — CUSTOM REPORT BUILDER ============ */
+.report-view-tabs{padding:10px 12px!important}
+.report-view-tabs .button-row button{background:var(--surface-2);border:1px solid var(--line);color:var(--text)}
+.report-view-tabs .button-row button:not(.ghost){background:var(--accent);border-color:transparent;color:#fff}
+.custom-reports{display:grid;gap:13px}
+.saved-report-list{display:grid;gap:8px;margin-top:10px}
+.saved-report-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2)}
+.saved-report-main{display:flex;flex-direction:column;gap:3px;min-width:0}
+.saved-report-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.saved-report-top b{font-size:var(--text-sm);font-weight:700}
+.saved-report-main small{font-size:11px;color:var(--muted)}
+.saved-report-meta{display:flex;gap:10px;flex-wrap:wrap;font-size:10px;color:var(--muted)}
+.saved-report-actions{display:flex;gap:6px;flex-shrink:0}
+.saved-report-actions button{font-size:11px;padding:7px 10px;border-radius:8px;border:1px solid transparent;font-weight:700;cursor:pointer}
+.saved-report-actions .btn-secondary{background:var(--surface);border-color:var(--line);color:var(--text)}
+.report-type-badge{padding:2px 7px;border-radius:999px;font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;background:rgba(var(--accent-rgb),.12);color:var(--accent)}
+.report-type-badge.report-type-purchases{background:rgba(59,130,246,.12);color:#1d4ed8}
+.report-type-badge.report-type-repairs{background:rgba(234,179,8,.16);color:#a16207}
+.report-type-badge.report-type-items{background:rgba(34,197,94,.12);color:#15803d}
+.custom-report-builder{width:min(760px,100%)}
+.builder-section{border-top:1px solid var(--line);padding-top:10px;margin-top:2px}
+.builder-section-head{display:flex;justify-content:space-between;gap:10px;align-items:baseline;margin-bottom:7px}
+.builder-section-head b{font-size:var(--text-sm)}
+.builder-columns{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:6px}
+.builder-checkbox{display:flex;align-items:center;gap:7px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);font-size:11px;cursor:pointer}
+.builder-checkbox:hover{border-color:rgba(var(--accent-rgb),.45)}
+.builder-checkbox input{accent-color:var(--accent);cursor:pointer}
+.builder-filter{display:grid;gap:4px;font-size:10px;color:var(--muted);font-weight:600}
+.builder-filter select,.builder-filter input{min-width:0;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);color:var(--text);font-size:11px}
+.custom-report-table td{white-space:nowrap}
+[data-theme="dark"] .saved-report-row,[data-theme="dark"] .builder-checkbox,[data-theme="dark"] .builder-filter select,[data-theme="dark"] .builder-filter input,[data-theme="dark"] .saved-report-actions .btn-secondary{background:var(--surface-2);border-color:var(--line);color:var(--text)}
+[data-theme="dark"] .report-view-tabs .button-row button{background:var(--surface-2);border-color:var(--line);color:var(--text)}
+[data-theme="dark"] .report-view-tabs .button-row button:not(.ghost){background:var(--accent);border-color:transparent;color:#fff}
+[data-theme="dark"] .report-type-badge.report-type-purchases{background:rgba(59,130,246,.2);color:#93c5fd}
+[data-theme="dark"] .report-type-badge.report-type-repairs{background:rgba(250,204,21,.18);color:#fde047}
+[data-theme="dark"] .report-type-badge.report-type-items{background:rgba(34,197,94,.18);color:#6ee7a0}
+@media(max-width:720px){.saved-report-row{flex-direction:column;align-items:flex-start}.saved-report-actions{width:100%}.builder-columns{grid-template-columns:1fr 1fr}}
