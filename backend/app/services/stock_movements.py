@@ -58,9 +58,15 @@ MOVEMENT_TONES = {
     'WARRANTY_REPLACEMENT': 'in',
 }
 
+# A purchase entered without a cost is still the same physical "Purchase In"
+# movement as a completed purchase, so the filter folds both source types into
+# one dropdown option instead of showing "Purchase In" twice.
+PURCHASE_SOURCE_TYPES = ('PURCHASE', 'PURCHASE_PENDING')
+
 MOVEMENT_TYPE_OPTIONS = [
     {'value': key, 'label': label}
     for key, label in MOVEMENT_LABELS.items()
+    if key != 'PURCHASE_PENDING'
 ]
 
 
@@ -71,7 +77,11 @@ def _conditions(branch_id, date_from: date | None, date_to: date | None, movemen
     if date_to is not None:
         conditions.append(func.date(StockMovement.occurred_at) <= date_to)
     if movement_type:
-        conditions.append(StockMovement.source_type == movement_type.strip().upper())
+        selected = movement_type.strip().upper()
+        if selected == 'PURCHASE':
+            conditions.append(StockMovement.source_type.in_(PURCHASE_SOURCE_TYPES))
+        else:
+            conditions.append(StockMovement.source_type == selected)
     if q and q.strip():
         term = f"%{q.strip()}%"
         conditions.append(or_(Item.item_code.ilike(term), Item.description.ilike(term)))
