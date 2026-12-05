@@ -4027,3 +4027,41 @@ button[aria-label*="close" i]:hover svg,
 [data-theme="dark"] .warranty-summary>div,[data-theme="dark"] .warranty-detail-card .info-grid>div,[data-theme="dark"] .warranty-manual-claim{background:var(--surface-2);border-color:var(--line)}
 @media(max-width:900px){.warranty-card-grid{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}.warranty-filter-row{flex-wrap:wrap}}
 
+/* ============ CHUNK 28 — STOCK MOVEMENTS & AUDIT ============ */
+.stock-movements-page{display:grid;gap:13px}
+.stock-movement-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px;margin-bottom:12px}
+.stock-movement-summary>div{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2)}
+.stock-movement-summary span{font-size:9px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.stock-movement-summary b{font-size:var(--text-lg);font-weight:700;letter-spacing:-.02em}
+.stock-movement-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:9px;align-items:end;margin-bottom:6px}
+.stock-movement-filters label{display:grid;gap:4px;font-size:10px;color:var(--muted);font-weight:600}
+.stock-movement-filters input,.stock-movement-filters select{min-width:0;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface-2);color:var(--text);font-size:11px;outline:none}
+.stock-movement-filters input:focus,.stock-movement-filters select:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(var(--accent-rgb),.12)}
+.stock-movement-filter-actions{display:flex;gap:7px;align-items:end}
+.stock-movement-filter-actions button{flex:1;padding:9px 12px;border:0;border-radius:9px;background:var(--accent);color:#fff;font-size:11px;font-weight:700}
+.stock-movement-filter-actions .btn-secondary{background:var(--surface-2);border:1px solid var(--line);color:var(--text)}
+.stock-movement-table-wrap{overflow-x:auto;margin-top:12px}
+.stock-movement-table td{vertical-align:top}
+.stock-movement-table .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stock-movement-table td.movement-time{white-space:nowrap;color:var(--muted);font-size:11px}
+.movement-item{display:flex;flex-direction:column;gap:1px;min-width:150px}
+.movement-item b{font-family:var(--font-mono);font-size:11px}
+.movement-item small{color:var(--muted);font-size:10px}
+.movement-badge{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;font-size:10px;font-weight:700;white-space:nowrap}
+.movement-badge::before{content:"●";font-size:7px;line-height:1}
+.movement-badge.movement-in{background:rgba(34,197,94,.12);color:#15803d}
+.movement-badge.movement-out{background:rgba(220,38,38,.1);color:#b91c1c}
+.movement-badge.movement-adjust{background:rgba(234,179,8,.14);color:#a16207}
+.movement-qty-in{color:#15803d;font-weight:700}
+.movement-qty-out{color:#b91c1c;font-weight:700}
+.movement-ref{font-family:var(--font-mono);font-size:11px;white-space:nowrap}
+.movement-reason{max-width:230px;white-space:normal;font-size:11px;color:var(--muted)}
+.stock-movement-pager{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+[data-theme="dark"] .stock-movement-summary>div,[data-theme="dark"] .stock-movement-filters input,[data-theme="dark"] .stock-movement-filters select,[data-theme="dark"] .stock-movement-filter-actions .btn-secondary{background:var(--surface-2);border-color:var(--line);color:var(--text)}
+[data-theme="dark"] .movement-badge.movement-in{background:rgba(34,197,94,.18);color:#6ee7a0}
+[data-theme="dark"] .movement-badge.movement-out{background:rgba(248,113,113,.16);color:#fca5a5}
+[data-theme="dark"] .movement-badge.movement-adjust{background:rgba(250,204,21,.16);color:#fde047}
+[data-theme="dark"] .movement-qty-in{color:#6ee7a0}
+[data-theme="dark"] .movement-qty-out{color:#fca5a5}
+@media(max-width:720px){.stock-movement-filters{grid-template-columns:1fr 1fr}.stock-movement-search{grid-column:1 / -1}.stock-movement-filter-actions{grid-column:1 / -1}}
+
