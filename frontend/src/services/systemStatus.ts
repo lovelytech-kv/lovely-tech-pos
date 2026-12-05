@@ -11,6 +11,11 @@ export type AutostartStatus = {
   registry_backend_present: boolean;
   client_command: string | null;
   backend_command: string | null;
+  scheduled_task_present?: boolean;
+  scheduled_task_name?: string | null;
+  backend_autostart_method?: string;
+  task_user?: string | null;
+  client_autostart_handled?: boolean;
   stored_enabled: boolean;
   updated_at: string | null;
   error: string | null;

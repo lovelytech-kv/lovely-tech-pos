@@ -69,6 +69,9 @@ def system_time() -> dict[str, Any]:
 
 class AutostartIn(BaseModel):
     enabled: bool
+    # True when the Tauri desktop shell's autostart plugin already created the
+    # current user's Run value; the backend must not write a duplicate.
+    client_autostart_handled: bool = False
     admin_password: str | None = Field(default=None, max_length=200)
 
 
@@ -81,6 +84,12 @@ class AutostartOut(BaseModel):
     registry_backend_present: bool
     client_command: str | None = None
     backend_command: str | None = None
+    # Chunk 30a — SERVER backend is registered through Task Scheduler.
+    scheduled_task_present: bool = False
+    scheduled_task_name: str | None = None
+    backend_autostart_method: str = "schtasks"
+    task_user: str | None = None
+    client_autostart_handled: bool = False
     stored_enabled: bool
     updated_at: str | None = None
     error: str | None = None
@@ -177,7 +186,11 @@ def set_autostart(
     machine = _machine(db)
     before = machine_prefs.get_autostart_status(_machine_role(db))
     try:
-        status = machine_prefs.set_autostart(payload.enabled, _machine_role(db))
+        status = machine_prefs.set_autostart(
+            payload.enabled,
+            _machine_role(db),
+            client_autostart_handled=payload.client_autostart_handled,
+        )
     except machine_prefs.AutostartError as exc:
         raise HTTPException(503, str(exc)) from exc
     _audit(

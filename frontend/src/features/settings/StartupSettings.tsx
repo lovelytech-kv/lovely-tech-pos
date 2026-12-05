@@ -1,5 +1,11 @@
 import { useEffect, useState } from 'react';
+import {
+  disable as disableTauriAutostart,
+  enable as enableTauriAutostart,
+  isEnabled as isTauriAutostartEnabled,
+} from '@tauri-apps/plugin-autostart';
 import { apiLocal } from '../../api/client';
+import { isTauriEnvironment } from '../../services/discovery';
 import { Icon } from '../../components/Icon';
 import { toast } from '../../ui/toast';
 import type { AutostartStatus } from '../../services/systemStatus';
@@ -16,6 +22,7 @@ const inputStyle: React.CSSProperties = {
 
 export function StartupSettings({ isAdmin }: { isAdmin: boolean }) {
   const [status, setStatus] = useState<AutostartStatus | null>(null);
+  const [tauriEnabled, setTauriEnabled] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState('');
@@ -28,7 +35,17 @@ export function StartupSettings({ isAdmin }: { isAdmin: boolean }) {
     try {
       setLoading(true);
       setLoadError('');
-      setStatus(await apiLocal<AutostartStatus>('/system/autostart'));
+      const next = await apiLocal<AutostartStatus>('/system/autostart');
+      setStatus(next);
+      if (isTauriEnvironment()) {
+        try {
+          setTauriEnabled(await isTauriAutostartEnabled());
+        } catch {
+          setTauriEnabled(false);
+        }
+      } else {
+        setTauriEnabled(null);
+      }
     } catch (e) {
       setLoadError((e as Error).message || 'Could not read startup settings');
     } finally {
@@ -60,16 +77,33 @@ export function StartupSettings({ isAdmin }: { isAdmin: boolean }) {
       setSaveError('Admin password is required.');
       return;
     }
+    const inTauri = isTauriEnvironment();
+    const previousTauri = tauriEnabled;
     try {
       setSaving(true);
       setSaveError('');
+      // The single Settings toggle drives both owners: the Tauri plugin (this
+      // user's app entry) and the backend API (SERVER scheduled task). The Tauri
+      // change happens first so a failed backend call can be rolled back.
+      if (inTauri) {
+        if (pendingEnabled) {
+          await enableTauriAutostart();
+        } else {
+          await disableTauriAutostart();
+        }
+      }
       const next = await apiLocal<AutostartStatus>('/system/autostart', {
         method: 'POST',
-        body: JSON.stringify({ enabled: pendingEnabled, admin_password: adminPassword }),
+        body: JSON.stringify({
+          enabled: pendingEnabled,
+          client_autostart_handled: inTauri,
+          admin_password: adminPassword,
+        }),
         // Wrong re-auth password returns 401; do not treat it as session expiry.
         skipAuthLogout: true,
       });
       setStatus(next);
+      if (inTauri) setTauriEnabled(pendingEnabled);
       setPromptOpen(false);
       setAdminPassword('');
       toast.success(
@@ -78,6 +112,17 @@ export function StartupSettings({ isAdmin }: { isAdmin: boolean }) {
           : 'Windows autostart disabled for this machine.',
       );
     } catch (e) {
+      if (inTauri && previousTauri !== null) {
+        try {
+          if (previousTauri) {
+            await enableTauriAutostart();
+          } else {
+            await disableTauriAutostart();
+          }
+        } catch {
+          /* keep the original error; the next reload re-reads plugin state */
+        }
+      }
       const msg = (e as Error).message || 'Could not change autostart';
       const sessionGone = /^(session expired or revoked|session locked due to inactivity|authentication required|user inactive)$/i.test(msg);
       if (sessionGone) {
@@ -115,7 +160,15 @@ export function StartupSettings({ isAdmin }: { isAdmin: boolean }) {
 
   const isServer = status.machine_role === 'SERVER';
   const supported = status.supported;
-  const enabled = supported && status.enabled;
+  const inTauri = isTauriEnvironment();
+  const tauriOn = tauriEnabled === true;
+  // SERVER: both the backend ONLOGON task and this user's app entry must exist.
+  // CLIENT: only the Tauri app entry exists on this laptop.
+  const enabled = !supported
+    ? false
+    : inTauri
+      ? (isServer ? tauriOn && status.enabled : tauriOn)
+      : status.enabled;
   const label = !supported ? 'Unavailable' : enabled ? 'Enabled' : 'Disabled';
 
   return (
@@ -154,6 +207,11 @@ export function StartupSettings({ isAdmin }: { isAdmin: boolean }) {
       {status.error && (
         <p role="alert" style={{ margin: '0.6rem 0 0', color: 'var(--color-danger)', fontSize: '0.78rem' }}>
           <Icon name="warning-triangle" size={13} /> {status.error}
+        </p>
+      )}
+      {isServer && supported && (
+        <p className="muted" style={{ margin: '0.6rem 0 0', fontSize: '0.72rem' }}>
+          Backend startup task: <b>{status.scheduled_task_present ? `registered (${status.scheduled_task_name})` : 'not registered'}</b>.
         </p>
       )}
       {!isAdmin && (
