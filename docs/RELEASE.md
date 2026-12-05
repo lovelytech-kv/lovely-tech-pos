@@ -1,0 +1,183 @@
+# Lovely Tech POS — Release Build (GitHub Actions)
+
+**Version:** 1.0.0
+**Workflow:** `.github/workflows/build-release.yml`
+**Output:** Windows x64 NSIS installer (`.exe`), with the FastAPI backend bundled inside.
+
+---
+
+## English
+
+### What the pipeline builds
+
+Every release is built on a GitHub-hosted `windows-latest` runner. Nothing has to be
+compiled on the shop laptop.
+
+1. **Backend** — PyInstaller builds `backend/dist/lovely-tech-backend/lovely-tech-backend.exe`
+   plus its `_internal` folder (onedir).
+2. **Frontend** — Vite builds `frontend/dist`.
+3. **Tauri shell** — Tauri copies the backend folder into the installer as a resource
+   (`bundle.resources` in `desktop/tauri/tauri.conf.json`), then produces the NSIS
+   installer at `desktop/tauri/target/release/bundle/nsis/`.
+
+The installer contains both the desktop app and the backend, so a shop machine does not
+need Python, Node.js, or Rust installed.
+
+### How to trigger a release build
+
+**Option A — push a version tag (recommended)**
+
+```powershell
+git checkout main
+git pull origin main
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+The tag must match the version in `desktop/tauri/tauri.conf.json` (for example
+`v1.0.0` ↔ `"version": "1.0.0"`). The workflow fails early if they differ.
+
+**Option B — manual run**
+
+GitHub → **Actions** → **Build Windows Release** → **Run workflow** → choose branch
+`main`. A manual run uploads the installer as a workflow artifact but does **not**
+create a GitHub Release.
+
+### Where to download the EXE
+
+- **Tag build:** GitHub → **Releases** → the `v1.0.0` release → **Assets** →
+  `Lovely Tech POS_1.0.0_x64-setup.exe`.
+- **Manual run:** GitHub → **Actions** → the workflow run → **Artifacts** →
+  `lovely-tech-pos-windows-x64`.
+
+### How to install
+
+1. Copy the `*-setup.exe` file to the target Windows 10/11 machine.
+2. Double-click it. If SmartScreen shows a warning, choose **More info → Run anyway**
+   (the current installer is not code-signed).
+3. Keep the installer's default install directory (per-user install by default).
+4. Launch **Lovely Tech POS** from the Start menu.
+
+On the SERVER machine:
+
+- PostgreSQL must already be installed and the deployment `.env` must exist at
+  `C:\ProgramData\LovelyTechPOS\.env`.
+- The bundled backend starts automatically when the app launches and runs
+  `alembic upgrade head` before serving traffic (Chunk 30a/30b).
+- Windows Startup can be enabled later from **Settings → Windows Startup**. The SERVER
+  backend uses a Task Scheduler `ONLOGON` task; the desktop app uses the current user's
+  registry entry.
+
+On a CLIENT machine, the app connects to the SERVER over the LAN. The bundled backend is
+present in the installer but is not needed locally: auto mode only spawns it when a
+deployment `.env` exists, so a CLIENT without that file stays quiet.
+
+### Version bump checklist
+
+Before tagging, update the version in all of these files and commit:
+
+- `desktop/tauri/tauri.conf.json` — `"version"`
+- `desktop/tauri/Cargo.toml` — `[package] version`
+- `frontend/package.json` — `"version"`
+- `backend/pyproject.toml` — `project.version`
+
+Then push `main` and push the matching tag.
+
+### Troubleshooting
+
+| Symptom | Cause / fix |
+|---|---|
+| Workflow stops at “Build backend EXE” | A Python dependency failed to install. Check the `pip install .` log; `backend/pyproject.toml` is the only dependency list. |
+| Workflow stops at “Build Tauri app” | Usually a missing Rust/MSVC target or the backend folder was not built. Confirm `backend/dist/lovely-tech-backend/lovely-tech-backend.exe` exists in the log. |
+| “Tag vX does not match tauri.conf.json version” | Bump `tauri.conf.json` and re-tag. Delete the old tag locally and remotely before re-pushing. |
+| Installer opens but the app shows the offline banner | The backend failed to start. Check the `LovelyTechPOS-Backend` Task Scheduler task, the port (`LTPOS_PORT`, default 8000), and `C:\ProgramData\LovelyTechPOS\.env`. |
+| Two backends / port already in use | The shell probes `127.0.0.1:8000` and skips spawning when something is already serving. Auto mode needs a deployment `.env`; `LTPOS_EMBEDDED_BACKEND=0` disables bundled startup entirely, `=1` forces it. |
+| `gh release create` fails on a re-run | The step is idempotent: if the release exists it uploads the installer with `--clobber`. Re-run the job. |
+
+---
+
+## සිංහල
+
+### Pipeline එකෙන් හදන දේ
+
+සෑම release එකක්ම GitHub-hosted `windows-latest` runner එකක build වේ. Shop laptop එකේ
+Rust හෝ Node.js build කරන්න අවශ්‍ය නැත.
+
+1. **Backend** — PyInstaller මගින් `lovely-tech-backend.exe` සහ `_internal` folder එක.
+2. **Frontend** — Vite මගින් `frontend/dist`.
+3. **Tauri shell** — backend folder එක installer එකට resource ලෙස copy කර, NSIS installer
+   එක `desktop/tauri/target/release/bundle/nsis/` තුළ සාදයි.
+
+Installer එකේ app එක සහ backend එකම ඇත. එබැවින් shop machine එකේ Python, Node.js, Rust
+install කරන්න අවශ්‍ය නැත.
+
+### Release build එක trigger කරන ආකාරය
+
+**ක්‍රමය A — version tag එකක් push කිරීම (නිර්දේශිත)**
+
+```powershell
+git checkout main
+git pull origin main
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+Tag එක `desktop/tauri/tauri.conf.json` හි version එකට match විය යුතුය
+(උදා: `v1.0.0` ↔ `"version": "1.0.0"`). නොගැලපේ නම් workflow එක මුලින්ම fail වේ.
+
+**ක්‍රමය B — manual run**
+
+GitHub → **Actions** → **Build Windows Release** → **Run workflow** → `main` branch එක
+තෝරන්න. Manual run එකක් installer එක artifact ලෙස ලබා දෙයි; GitHub Release එකක්
+සාදන්නේ නැත.
+
+### EXE එක download කරන තැන
+
+- **Tag build:** GitHub → **Releases** → `v1.0.0` → **Assets** →
+  `Lovely Tech POS_1.0.0_x64-setup.exe`.
+- **Manual run:** GitHub → **Actions** → workflow run එක → **Artifacts** →
+  `lovely-tech-pos-windows-x64`.
+
+### Install කරන ආකාරය
+
+1. `*-setup.exe` එක Windows 10/11 machine එකට copy කරන්න.
+2. Double-click කරන්න. SmartScreen warning එකක් ආවොත් **More info → Run anyway**
+   තෝරන්න (දැනට installer එක code-signed නැත).
+3. Installer එකේ default install path එක (per-user install) තබාගන්න.
+4. Start menu එකෙන් **Lovely Tech POS** open කරන්න.
+
+SERVER machine එකේදී:
+
+- PostgreSQL install කර තිබිය යුතු අතර deployment `.env` එක
+  `C:\ProgramData\LovelyTechPOS\.env` ලෙස තිබිය යුතුය.
+- App එක open වන විට bundled backend එක ස්වයංක්‍රීයව start වී, traffic එකට පෙර
+  `alembic upgrade head` ධාවනය කරයි (Chunk 30a/30b).
+- පසුව **Settings → Windows Startup** තුළින් autostart enable කළ හැක. SERVER backend එක
+  Task Scheduler `ONLOGON` task එකක් ද, desktop app එක current user registry entry එකක් ද
+  භාවිත කරයි.
+
+CLIENT machine එකකදී app එක LAN එක හරහා SERVER එකට සම්බන්ධ වේ. Bundled backend එක
+installer එකේ තිබුණත් එය locally අවශ්‍ය නැත: auto mode එක spawn කරන්නේ deployment `.env`
+එකක් තිබේ නම් පමණි. එබැවින් එම ගොනුව නැති CLIENT එකක backend එක start නොවේ.
+
+### Version bump checklist
+
+Tag එක push කිරීමට පෙර පහත ගොනු සියල්ලේ version එක update කර commit කරන්න:
+
+- `desktop/tauri/tauri.conf.json` — `"version"`
+- `desktop/tauri/Cargo.toml` — `[package] version`
+- `frontend/package.json` — `"version"`
+- `backend/pyproject.toml` — `project.version`
+
+ඉන්පසු `main` push කර, ඊට ගැලපෙන tag එක push කරන්න.
+
+### ගැටලු විසඳීම
+
+| ලක්ෂණය | හේතුව / විසඳුම |
+|---|---|
+| “Build backend EXE” දී නවතී | Python dependency install fail. `pip install .` log එක බලන්න; dependency ලැයිස්තුව ඇත්තේ `backend/pyproject.toml` තුළය. |
+| “Build Tauri app” දී නවතී | සාමාන්‍යයෙන් Rust/MSVC target හෝ backend folder එක missing. Log එකේ `backend/dist/lovely-tech-backend/lovely-tech-backend.exe` තිබේද බලන්න. |
+| “Tag vX does not match tauri.conf.json version” | `tauri.conf.json` version එක update කර නැවත tag කරන්න. පැරණි tag එක local සහ remote දෙකෙන්ම delete කරන්න. |
+| Installer open වුවත් offline banner පෙනේ | Backend start වී නැත. `LovelyTechPOS-Backend` Task Scheduler task, port (`LTPOS_PORT`, default 8000), සහ `C:\ProgramData\LovelyTechPOS\.env` පරීක්ෂා කරන්න. |
+| Backend දෙකක් / port already in use | Shell එක `127.0.0.1:8000` probe කර, දැනටමත් serve වෙනවා නම් නව backend එකක් start නොකරයි. Auto mode එකට deployment `.env` එකක් අවශ්‍යයි; `LTPOS_EMBEDDED_BACKEND=0` disable කරයි, `=1` force කරයි. |
+| Re-run එකේදී `gh release create` fail | Step එක idempotent: release එක තිබේ නම් installer එක `--clobber` සමඟ upload කරයි. Job එක නැවත run කරන්න. |
