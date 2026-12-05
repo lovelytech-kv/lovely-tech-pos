@@ -95,6 +95,132 @@ def list_claims(user: User=Depends(require_permission('WARRANTY_CREATE')), db: S
     return [{'claim_id':str(c.id),'claim_no':c.claim_no,'version':c.version,'item_id':str(c.item_id),'quantity':c.holding_quantity,'admin_decision':c.admin_decision,'replacement_outcome':c.replacement_outcome,'notes':c.notes} for c in rows]
 
 
+@router.get('/list')
+def list_warranties(q: str = '', status: str | None = None, limit: int = 500, user: User = Depends(require_permission('WARRANTY_CREATE')), db: Session = Depends(db_session)):
+    """Warranty cards for the redesigned Warranty tab.
+
+    A product warranty can come from a sale (customer + item through the sale
+    line) or from a manual-document exception (customer + description through
+    the manual warranty document).  Claims are resolved with a correlated
+    scalar subquery so a warranty with more than one claim never duplicates the
+    card.  Status is recomputed from today's date so a stale stored status can
+    never show an expired warranty as active.
+    """
+    from sqlalchemy import func
+    from app.models.sales import Sale, SaleLine, Customer
+    from app.models.master import Item
+    from app.models.inventory import SerializedUnit
+    from app.models.warranty import WarrantyClaim, ManualWarrantyDocument, WarrantyDocumentEvent
+
+    manual_customer = (
+        select(ManualWarrantyDocument.customer_name)
+        .join(WarrantyDocumentEvent, WarrantyDocumentEvent.manual_document_id == ManualWarrantyDocument.id)
+        .where(WarrantyDocumentEvent.warranty_id == ProductWarranty.id)
+        .order_by(WarrantyDocumentEvent.created_at.desc())
+        .limit(1)
+        .correlate(ProductWarranty)
+        .scalar_subquery()
+    )
+    manual_description = (
+        select(ManualWarrantyDocument.item_description)
+        .join(WarrantyDocumentEvent, WarrantyDocumentEvent.manual_document_id == ManualWarrantyDocument.id)
+        .where(WarrantyDocumentEvent.warranty_id == ProductWarranty.id)
+        .order_by(WarrantyDocumentEvent.created_at.desc())
+        .limit(1)
+        .correlate(ProductWarranty)
+        .scalar_subquery()
+    )
+    claim_id = (
+        select(WarrantyClaim.id)
+        .where(WarrantyClaim.product_warranty_id == ProductWarranty.id)
+        .order_by(WarrantyClaim.created_at.desc())
+        .limit(1)
+        .correlate(ProductWarranty)
+        .scalar_subquery()
+    )
+    claim_no = (
+        select(WarrantyClaim.claim_no)
+        .where(WarrantyClaim.product_warranty_id == ProductWarranty.id)
+        .order_by(WarrantyClaim.created_at.desc())
+        .limit(1)
+        .correlate(ProductWarranty)
+        .scalar_subquery()
+    )
+
+    rows = db.execute(
+        select(
+            ProductWarranty,
+            SerializedUnit,
+            SaleLine,
+            Sale,
+            Customer,
+            Item,
+            claim_id.label('claim_id'),
+            claim_no.label('claim_no'),
+            manual_customer.label('manual_customer'),
+            manual_description.label('manual_description'),
+        )
+        .outerjoin(SerializedUnit, SerializedUnit.id == ProductWarranty.serialized_unit_id)
+        .outerjoin(SaleLine, SaleLine.id == ProductWarranty.sale_line_id)
+        .outerjoin(Sale, Sale.id == SaleLine.sale_id)
+        .outerjoin(Customer, Customer.id == Sale.customer_id)
+        .outerjoin(Item, Item.id == func.coalesce(SerializedUnit.item_id, SaleLine.item_id))
+        .where(ProductWarranty.branch_id == user.branch_id)
+        .order_by(ProductWarranty.created_at.desc())
+        .limit(max(1, min(limit, 1000)))
+    ).all()
+
+    today = date.today()
+    term = (q or '').strip().lower()
+    wanted = (status or '').strip().upper()
+    result = []
+    for warranty, unit, line, sale, customer, item, linked_claim_id, linked_claim_no, manual_customer_name, manual_item_description in rows:
+        if linked_claim_id is not None:
+            computed = 'CLAIMED'
+        elif warranty.expiry_date is None:
+            computed = 'CHECKING_ONLY' if warranty.start_date <= today else 'NOT_STARTED'
+        else:
+            computed = warranty_status(warranty.start_date, warranty.expiry_date, today)
+        customer_name = customer.name if customer else manual_customer_name
+        item_code = item.item_code if item else None
+        description = item.description if item else manual_item_description
+        brand = item.brand if item else None
+        model = item.model if item else None
+        serial_number = unit.serial_number if unit else None
+        contact_no = customer.contact_no if customer else None
+        haystack = ' '.join(str(value) for value in (
+            warranty.warranty_no, customer_name, contact_no, serial_number,
+            item_code, description, brand, model, manual_customer_name,
+            manual_item_description,
+        ) if value).lower()
+        if term and term not in haystack:
+            continue
+        if wanted and wanted != computed:
+            continue
+        result.append({
+            'warranty_id': str(warranty.id),
+            'warranty_no': warranty.warranty_no,
+            'item_id': str(item.id) if item else None,
+            'item_code': item_code,
+            'description': description,
+            'brand': brand,
+            'model': model,
+            'serial_number': serial_number,
+            'customer_name': customer_name,
+            'contact_no': contact_no,
+            'warranty_type': warranty.warranty_type,
+            'duration_value': warranty.duration_value,
+            'custom_rule': warranty.custom_rule,
+            'start_date': warranty.start_date,
+            'expiry_date': warranty.expiry_date,
+            'status': computed,
+            'source': warranty.source,
+            'claim_id': str(linked_claim_id) if linked_claim_id else None,
+            'claim_no': linked_claim_no,
+        })
+    return result
+
+
 @router.get('/serial-lookup')
 def warranty_serial_lookup(serial_number: str, user: User = Depends(require_permission('WARRANTY_CREATE')), db: Session = Depends(db_session)):
     from app.models.inventory import SerializedUnit

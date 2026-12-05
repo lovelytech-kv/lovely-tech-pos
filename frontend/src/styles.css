@@ -3988,3 +3988,42 @@ button[aria-label*="close" i]:hover svg,
 .widget-toggle-row:hover{border-color:rgba(var(--accent-rgb),.45)}
 .widget-toggle-row input{width:38px;height:22px;accent-color:var(--accent);cursor:pointer;flex-shrink:0}
 [data-theme="dark"] .home-widget-stats>div,[data-theme="dark"] .widget-toggle-row{background:var(--surface-2);border-color:var(--line)}
+/* ============ CHUNK 28 — WARRANTY CARDS ============ */
+.warranty-workspace{display:grid;gap:13px}
+.warranty-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:8px;margin:2px 0 12px}
+.warranty-summary>div{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2)}
+.warranty-summary span{font-size:9px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.warranty-summary b{font-size:var(--text-lg);font-weight:700;letter-spacing:-.02em;color:var(--text)}
+.warranty-filter-row select{flex:0 0 auto;padding:10px 11px;border:1px solid var(--line);background:var(--surface-2);color:var(--text);border-radius:9px;outline:none;font-size:11px}
+.warranty-card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin-top:12px;align-content:start}
+.warranty-card{display:flex;flex-direction:column;gap:8px;padding:13px;border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);box-shadow:0 2px 10px rgba(15,15,25,.04);transition:border-color .15s,box-shadow .15s,transform .15s}
+.warranty-card:hover{border-color:rgba(var(--accent-rgb),.45);box-shadow:0 8px 22px rgba(15,15,25,.08);transform:translateY(-1px)}
+.warranty-card-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.warranty-no{font-family:var(--font-mono);font-size:var(--text-xs);font-weight:700;letter-spacing:.02em;color:var(--accent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.warranty-customer{display:flex;flex-direction:column;gap:1px;min-width:0}
+.warranty-customer b{font-size:var(--text-base);font-weight:var(--fw-semibold);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.warranty-customer small{font-size:var(--text-xs);color:var(--muted)}
+.warranty-device{font-size:var(--text-sm);font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.warranty-meta{display:grid;grid-template-columns:1fr 1fr;gap:7px 10px;margin-top:2px;padding-top:8px;border-top:1px solid var(--line)}
+.warranty-meta>span{display:flex;flex-direction:column;gap:1px;min-width:0}
+.warranty-meta small{font-size:9px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.warranty-meta b{font-size:var(--text-xs);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.warranty-card-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto;padding-top:4px}
+.warranty-card-actions button{font-size:11px;padding:7px 9px;border-radius:8px;border:1px solid transparent;cursor:pointer;font-weight:700}
+.warranty-card-actions .btn-secondary{background:var(--surface-2);border-color:var(--line);color:var(--text)}
+.warranty-card-actions button:disabled{opacity:.5;cursor:not-allowed}
+.warranty-empty{grid-column:1 / -1}
+.warranty-detail-card{width:min(660px,100%)}
+.warranty-detail-status{grid-template-columns:repeat(3,1fr)}
+.warranty-detail-card .info-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:9px}
+.warranty-detail-card .info-grid>div{display:flex;flex-direction:column;gap:2px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface-2)}
+.warranty-detail-card .info-grid span{font-size:9px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.warranty-detail-card .info-grid b{font-size:var(--text-xs);word-break:break-word}
+.warranty-manual-claim{margin-bottom:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2)}
+.warranty-manual-claim summary{cursor:pointer;font-size:var(--text-sm);font-weight:700;color:var(--text)}
+.warranty-manual-claim .form-grid{margin-top:10px}
+[data-theme="dark"] .warranty-card{box-shadow:0 8px 24px rgba(0,0,0,.28)}
+[data-theme="dark"] .warranty-card:hover{box-shadow:0 14px 32px rgba(0,0,0,.45)}
+[data-theme="dark"] .warranty-summary>div,[data-theme="dark"] .warranty-detail-card .info-grid>div,[data-theme="dark"] .warranty-manual-claim{background:var(--surface-2);border-color:var(--line)}
+@media(max-width:900px){.warranty-card-grid{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}.warranty-filter-row{flex-wrap:wrap}}
+
