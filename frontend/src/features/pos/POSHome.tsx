@@ -727,7 +727,7 @@ useEffect(() => {
           }
         </div>
         <div className="sales-product-grid">
-          {items.length===0&&<div className="empty-state" style={{gridColumn:'1 / -1',padding:'1.5rem',textAlign:'center'}}><b>No items shown</b><span>Scan a barcode / IMEI or search by item code, description, brand or model.</span>{isAdmin&&<button type="button" onClick={()=>onNavigate('Items')}>+ Add Item</button>}</div>}
+          {items.length===0&&<div className="empty-state" style={{gridColumn:'1 / -1',padding:'1.5rem',textAlign:'center',display:'grid',gap:'0.35rem',justifyItems:'center'}}><b>No items shown</b>{' '}<span>Scan a barcode / IMEI or search by item code, description, brand or model.</span>{isAdmin&&<button type="button" onClick={()=>onNavigate('Items')}>+ Add Item</button>}</div>}
           {items.map(i => (
             <button key={i.item_id} type="button" className="sales-product-card" onClick={() => addItemWithFocus(i)}>
               <span className="code">{i.item_code}</span>

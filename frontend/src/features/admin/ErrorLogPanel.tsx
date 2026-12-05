@@ -417,8 +417,11 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
         </div>
 
         {items.length === 0 && !loading ? (
-          <div className="empty-state" style={{ padding: '1.5rem', textAlign: 'center' }}>
-            <b>No error logs match these filters</b>
+          <div
+            className="empty-state"
+            style={{ padding: '1.5rem', textAlign: 'center', display: 'grid', gap: '0.35rem', justifyItems: 'center' }}
+          >
+            <b>No error logs match these filters</b>{' '}
             <span>Nothing to fix — or try “All” and a wider date range.</span>
           </div>
         ) : (
