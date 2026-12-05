@@ -12,3 +12,4 @@ from app.models.backup import BackupPoint, RestoreEvent
 from app.models.backup_schedule import BackupScheduleConfig, BackupUploadQueue
 from app.models.invoice_template import InvoiceTemplate
 from app.models.error_log import ErrorLog
+from app.models.preferences import UserPreference

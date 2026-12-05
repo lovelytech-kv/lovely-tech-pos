@@ -19,6 +19,39 @@ type HomeDashboardProps = {
 
 const HIDDEN_KEY = 'ltpos_home_hidden_widgets';
 
+type WidgetKey =
+  | 'today_sales'
+  | 'pending_repairs'
+  | 'low_stock'
+  | 'target_progress'
+  | 'recent_sales'
+  | 'backup_status';
+
+type WidgetPrefs = Record<WidgetKey, boolean>;
+
+const DASHBOARD_WIDGETS: { key: WidgetKey; label: string; hiddenId: string }[] = [
+  { key: 'today_sales', label: "Today's Sales", hiddenId: 'today-sales' },
+  { key: 'pending_repairs', label: 'Pending Repairs', hiddenId: 'pending-repairs' },
+  { key: 'low_stock', label: 'Low Stock Alerts', hiddenId: 'low-stock' },
+  { key: 'target_progress', label: 'Target Progress', hiddenId: 'target-progress' },
+  { key: 'recent_sales', label: 'Recent Sales', hiddenId: 'recent-activity' },
+  { key: 'backup_status', label: 'Backup Status', hiddenId: 'backup-status' },
+];
+
+const DEFAULT_WIDGETS: WidgetPrefs = {
+  today_sales: true,
+  pending_repairs: true,
+  low_stock: true,
+  target_progress: true,
+  recent_sales: true,
+  backup_status: true,
+};
+
+const WIDGET_HIDDEN: Record<WidgetKey, string> = DASHBOARD_WIDGETS.reduce(
+  (acc, widget) => ({ ...acc, [widget.key]: widget.hiddenId }),
+  {} as Record<WidgetKey, string>,
+);
+
 const QUICK_ACTIONS: { key: string; icon: IconName; label: string }[] = [
   { key: 'Sales', icon: 'plus', label: 'New Sale' },
   { key: 'Repairs', icon: 'wrench', label: 'New Repair' },
@@ -62,6 +95,12 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
   const [reviewCount, setReviewCount] = useState<number | null>(null);
   const [lanStatus, setLanStatus] = useState<'checking' | 'online' | 'offline'>('checking');
   const [hidden, setHidden] = useState<string[]>(loadHidden);
+  const [widgets, setWidgets] = useState<WidgetPrefs>(DEFAULT_WIDGETS);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [prefError, setPrefError] = useState('');
+  const [repairs, setRepairs] = useState<any[]>([]);
+  const [stockRows, setStockRows] = useState<any[]>([]);
+  const [recentSales, setRecentSales] = useState<any[]>([]);
 
   // Live clock — updates every second, cleaned up on unmount.
   useEffect(() => {
@@ -94,6 +133,22 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
       } catch {
         setLanStatus('offline');
       }
+      try {
+        setRepairs(await api<any[]>('/repairs'));
+      } catch (e) {
+        console.warn('[HomeDashboard] repairs failed:', e);
+      }
+      try {
+        setStockRows(await api<any[]>('/inventory/summary'));
+      } catch (e) {
+        console.warn('[HomeDashboard] inventory summary failed:', e);
+      }
+      try {
+        const recent = await api<{ items?: any[] }>('/sales?limit=5');
+        setRecentSales(Array.isArray(recent?.items) ? recent.items : []);
+      } catch (e) {
+        console.warn('[HomeDashboard] recent sales failed:', e);
+      }
       if (isAdmin) {
         try {
           setTargets(
@@ -118,6 +173,64 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
       }
     })();
   }, [isAdmin]);
+
+  // Per-user dashboard layout. Admins get the server-backed preference; other
+  // roles always see the defaults and cannot open the customization modal.
+  useEffect(() => {
+    if (!isAdmin) return;
+    let alive = true;
+    (async () => {
+      try {
+        const pref = await api<{ widgets?: Partial<WidgetPrefs> }>('/preferences/dashboard');
+        if (!alive || !pref?.widgets) return;
+        const next = { ...DEFAULT_WIDGETS };
+        for (const widget of DASHBOARD_WIDGETS) {
+          const value = pref.widgets[widget.key];
+          if (typeof value === 'boolean') next[widget.key] = value;
+        }
+        setWidgets(next);
+      } catch (e) {
+        console.warn('[HomeDashboard] dashboard preferences failed:', e);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [isAdmin]);
+
+  const isWidgetOn = (key: WidgetKey): boolean =>
+    widgets[key] && !hidden.includes(WIDGET_HIDDEN[key]);
+
+  async function toggleWidget(key: WidgetKey, value: boolean) {
+    const next = { ...widgets, [key]: value };
+    setWidgets(next);
+    setPrefError('');
+    const hiddenId = WIDGET_HIDDEN[key];
+    if (value) {
+      setHidden((current) => {
+        const updated = current.filter((id) => id !== hiddenId);
+        saveHidden(updated);
+        return updated;
+      });
+    }
+    try {
+      await api('/preferences/dashboard', {
+        method: 'PUT',
+        body: JSON.stringify({ widgets: next }),
+      });
+    } catch (e) {
+      console.warn('[HomeDashboard] save dashboard preferences failed:', e);
+      setPrefError('Could not save this layout to your account. It will reset when you reload.');
+      // Keep the immediate hide/show by falling back to the localStorage list.
+      if (!value) {
+        setHidden((current) => {
+          const updated = current.includes(hiddenId) ? current : [...current, hiddenId];
+          saveHidden(updated);
+          return updated;
+        });
+      }
+    }
+  }
 
   const dateStr = new Intl.DateTimeFormat('en-GB', {
     weekday: 'long',
@@ -144,6 +257,17 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
   const isDayOpen = String(dayStatus?.status ?? '').toUpperCase() === 'OPEN';
   const cashInHand =
     dayStatus?.expected_cash ?? dayStatus?.cash_in_hand ?? null;
+
+  const pendingRepairRows = repairs.filter(
+    (row) => !['DELIVERED', 'CANCELLED'].includes(String(row?.status || '').toUpperCase()),
+  );
+  const lowStockRows = stockRows
+    .filter((row) => {
+      const stock = Number(row?.stock ?? 0);
+      const threshold = Number(row?.low_stock_threshold ?? 5);
+      return Number.isFinite(stock) && Number.isFinite(threshold) && stock <= threshold;
+    })
+    .sort((a, b) => Number(a?.stock ?? 0) - Number(b?.stock ?? 0));
 
   return (
     <div style={{ display: 'grid', gap: '1rem' }}>
@@ -256,8 +380,8 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
         </div>
         <div className="metric metric-animated">
           <span>Repairs Active</span>
-          <b>—</b>
-          <small style={{ fontSize: '0.7rem', color: 'var(--muted)' }}>Not tracked yet</small>
+          <b>{pendingRepairRows.length}</b>
+          <small style={{ fontSize: '0.7rem', color: 'var(--muted)' }}>Awaiting hand-over</small>
         </div>
         {!isAdmin && (
           <div className="metric metric-animated">
@@ -320,39 +444,94 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
       </div>
 
       {/* SECTION 4 — Widgets */}
+      <div className="dashboard-widgets-head">
+        <div>
+          <span className="eyebrow">DASHBOARD</span>
+          <h2 style={{ margin: '4px 0 0', fontSize: '1.1rem', letterSpacing: '-0.02em' }}>Your widgets</h2>
+        </div>
+        {isAdmin && (
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => setCustomizeOpen(true)}
+          >
+            <Icon name="sliders" size={16} /> Customize Dashboard
+          </button>
+        )}
+      </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '0.75rem' }}>
         {isAdmin && !hidden.includes('update-available') && (
           <UpdateAvailableWidget isAdmin={isAdmin} onClose={() => closeWidget('update-available')} />
         )}
 
-        {!hidden.includes('backup-status') && (
-          <BackupStatusWidget
-            isAdmin={isAdmin}
-            onNavigate={onNavigate}
-            onClose={() => closeWidget('backup-status')}
-          />
-        )}
-
-        {!hidden.includes('recent-activity') && (
+        {isWidgetOn('today_sales') && (
           <div className="surface-card" style={{ padding: '1rem' }}>
-            <WidgetHead title="Recent Activity" onClose={() => closeWidget('recent-activity')} />
+            <WidgetHead title="Today's Sales" onClose={() => closeWidget(WIDGET_HIDDEN.today_sales)} />
             {salesSummary ? (
-              <div style={{ display: 'grid', gap: '0.4rem', fontSize: '0.85rem' }}>
-                <Row label="Bills today" value={salesSummary.sales_count ?? 0} />
-                <Row label="Sales total" value={`Rs. ${money(salesSummary.sales_total)}`} />
-                <Row label="Cash collected" value={`Rs. ${money(salesSummary.cash_total)}`} />
-                <Row label="Card" value={`Rs. ${money(salesSummary.card_total)}`} />
-                <Row label="Online" value={`Rs. ${money(salesSummary.online_total)}`} />
+              <div className="home-widget-stats">
+                <div><span>Bills</span><b>{salesSummary.sales_count ?? 0}</b></div>
+                <div><span>Total</span><b>Rs. {money(salesSummary.sales_total)}</b></div>
+                <div><span>Cash</span><b>Rs. {money(salesSummary.cash_total)}</b></div>
+                <div><span>Card</span><b>Rs. {money(salesSummary.card_total)}</b></div>
+                <div><span>Online</span><b>Rs. {money(salesSummary.online_total)}</b></div>
               </div>
             ) : (
-              <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>No recent activity.</p>
+              <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>No sales data yet.</p>
             )}
           </div>
         )}
 
-        {isAdmin && !hidden.includes('target-progress') && (
+        {isWidgetOn('pending_repairs') && (
           <div className="surface-card" style={{ padding: '1rem' }}>
-            <WidgetHead title="Target Progress" onClose={() => closeWidget('target-progress')} />
+            <WidgetHead
+              title="Pending Repairs"
+              onClose={() => closeWidget(WIDGET_HIDDEN.pending_repairs)}
+              actionLabel="Open Repairs"
+              onAction={() => onNavigate('Repairs')}
+            />
+            <div className="home-widget-count">
+              <b>{pendingRepairRows.length}</b>
+              <span>Waiting for hand-over</span>
+            </div>
+            {pendingRepairRows.length === 0 ? (
+              <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>No pending repair jobs.</p>
+            ) : (
+              pendingRepairRows.slice(0, 4).map((r: any) => (
+                <div key={r.repair_id} className="stock-row" style={{ fontSize: '0.82rem' }}>
+                  <span>
+                    {r.repair_no} · {[r.device_brand, r.model].filter(Boolean).join(' ') || 'Device'}
+                  </span>
+                  <b>{r.customer_name || 'Walk-in'}</b>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {isWidgetOn('low_stock') && (
+          <div className="surface-card" style={{ padding: '1rem' }}>
+            <WidgetHead
+              title="Low Stock Alerts"
+              onClose={() => closeWidget(WIDGET_HIDDEN.low_stock)}
+              actionLabel="Review Stock"
+              onAction={() => onNavigate('Stock')}
+            />
+            {lowStockRows.length === 0 ? (
+              <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>All stock levels are healthy.</p>
+            ) : (
+              lowStockRows.slice(0, 5).map((r: any) => (
+                <div key={r.item_id} className="stock-row" style={{ fontSize: '0.82rem' }}>
+                  <span>{r.item_code} · {r.description}</span>
+                  <b>{r.stock} / {r.low_stock_threshold ?? 5}</b>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {isAdmin && isWidgetOn('target_progress') && (
+          <div className="surface-card" style={{ padding: '1rem' }}>
+            <WidgetHead title="Target Progress" onClose={() => closeWidget(WIDGET_HIDDEN.target_progress)} />
             {targets.length === 0 ? (
               <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>No active targets.</p>
             ) : (
@@ -365,6 +544,38 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
               ))
             )}
           </div>
+        )}
+
+        {isWidgetOn('recent_sales') && (
+          <div className="surface-card" style={{ padding: '1rem' }}>
+            <WidgetHead
+              title="Recent Sales"
+              onClose={() => closeWidget(WIDGET_HIDDEN.recent_sales)}
+              actionLabel="View All"
+              onAction={() => onNavigate('SalesHistory')}
+            />
+            {recentSales.length === 0 ? (
+              <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>No sales recorded today.</p>
+            ) : (
+              recentSales.map((sale: any) => (
+                <div key={sale.sale_id} className="stock-row" style={{ fontSize: '0.82rem' }}>
+                  <span>
+                    <b>{sale.invoice_no}</b>
+                    {sale.sale_datetime ? ` · ${new Date(sale.sale_datetime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}
+                  </span>
+                  <b>Rs. {money(sale.grand_total)}</b>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {isWidgetOn('backup_status') && (
+          <BackupStatusWidget
+            isAdmin={isAdmin}
+            onNavigate={onNavigate}
+            onClose={() => closeWidget(WIDGET_HIDDEN.backup_status)}
+          />
         )}
 
         {isAdmin && !hidden.includes('pending-costs') && (
@@ -391,6 +602,55 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
           </div>
         )}
       </div>
+
+      {isAdmin && customizeOpen && (
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="customize-dashboard-title"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setCustomizeOpen(false);
+          }}
+        >
+          <div className="modal-card" style={{ width: 'min(460px, 100%)' }}>
+            <div className="modal-header">
+              <h3 id="customize-dashboard-title">Customize Dashboard</h3>
+              <button
+                type="button"
+                className="modal-close"
+                aria-label="Close customize dashboard"
+                onClick={() => setCustomizeOpen(false)}
+              >
+                ×
+              </button>
+            </div>
+            <div style={{ padding: '1rem 1.25rem', display: 'grid', gap: '0.45rem' }}>
+              <p className="muted" style={{ margin: '0 0 0.35rem', fontSize: '0.8rem' }}>
+                Choose which widgets appear on your dashboard. This layout is saved to your account.
+              </p>
+              {DASHBOARD_WIDGETS.map((widget) => (
+                <label key={widget.key} className="widget-toggle-row">
+                  <span>{widget.label}</span>
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    aria-label={`Show ${widget.label}`}
+                    checked={widgets[widget.key]}
+                    onChange={(event) => void toggleWidget(widget.key, event.target.checked)}
+                  />
+                </label>
+              ))}
+              {prefError && (
+                <p className="error-banner" style={{ margin: '0.4rem 0 0', fontSize: '0.78rem' }}>{prefError}</p>
+              )}
+            </div>
+            <div className="modal-actions" style={{ padding: '0 1.25rem 1.25rem' }}>
+              <button type="button" onClick={() => setCustomizeOpen(false)}>Done</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Restore hidden widgets */}
       {hidden.length > 0 && (

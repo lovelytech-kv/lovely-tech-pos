@@ -3973,3 +3973,18 @@ button[aria-label*="close" i]:hover svg,
 [data-theme="dark"] .repair-card{box-shadow:0 8px 24px rgba(0,0,0,.28)}
 [data-theme="dark"] .repair-card:hover{box-shadow:0 14px 32px rgba(0,0,0,.45)}
 @media(max-width:900px){.repair-card-grid{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}}
+
+/* ── Dashboard widget preferences (Chunk 27) ─────────────────────────────── */
+.dashboard-widgets-head{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-top:2px}
+.dashboard-widgets-head .btn-secondary{display:inline-flex;align-items:center;gap:7px}
+.home-widget-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:7px}
+.home-widget-stats>div{display:flex;flex-direction:column;gap:2px;padding:8px 9px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2)}
+.home-widget-stats span{font-size:9px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.home-widget-stats b{font-size:var(--text-sm);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.home-widget-count{display:flex;align-items:baseline;gap:8px;margin:2px 0 6px}
+.home-widget-count b{font-size:1.7rem;line-height:1;letter-spacing:-.03em;color:var(--accent)}
+.home-widget-count span{font-size:var(--text-xs);color:var(--muted)}
+.widget-toggle-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);color:var(--text);font-size:var(--text-sm);font-weight:600;cursor:pointer}
+.widget-toggle-row:hover{border-color:rgba(var(--accent-rgb),.45)}
+.widget-toggle-row input{width:38px;height:22px;accent-color:var(--accent);cursor:pointer;flex-shrink:0}
+[data-theme="dark"] .home-widget-stats>div,[data-theme="dark"] .widget-toggle-row{background:var(--surface-2);border-color:var(--line)}
