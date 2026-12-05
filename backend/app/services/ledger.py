@@ -28,7 +28,7 @@ import uuid
 from datetime import date, datetime, time, timezone
 from decimal import Decimal, ROUND_HALF_UP
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, object_session
 
@@ -95,6 +95,31 @@ CASH_DRAWER_KINDS = {"DRAWER_IN", "DRAWER_OUT", "RELOAD_IN"}
 # Posting states used by the builders.
 SALE_POSTING_STATUSES = {"COMPLETED", "VOIDED"}
 REPAIR_POSTING_STATUSES = {"DELIVERED", "RETURNED TO CUSTOMER"}
+
+# Cost corrections (purchase price changes) can change a movement that was
+# already posted.  Because the ledger is append-only we never UPDATE the old
+# row: we append an explicit adjustment row under this dedicated source type.
+# Operators can therefore see exactly which movements were corrected.
+ADJUSTMENT_SOURCE_TYPE = "LEDGER_ADJUSTMENT"
+
+# How to represent a downward adjustment for each movement kind without
+# breaking the fixed kind -> direction lock.  Positive adjustments keep the
+# original kind; negative adjustments use the opposite kind.
+OPPOSITE_KINDS: dict[str, str] = {
+    "REVENUE": "REVENUE_REVERSAL",
+    "REVENUE_REVERSAL": "REVENUE",
+    "COGS": "COGS_REVERSAL",
+    "COGS_REVERSAL": "COGS",
+    "EXPENSE": "EXPENSE_REVERSAL",
+    "EXPENSE_REVERSAL": "EXPENSE",
+    "LOSS": "EXPENSE_REVERSAL",
+    "CASH_OUT": "CASH_IN",
+    "CASH_IN": "CASH_OUT",
+    "NON_CASH_OUT": "NON_CASH_IN",
+    "NON_CASH_IN": "NON_CASH_OUT",
+    "DRAWER_OUT": "DRAWER_IN",
+    "DRAWER_IN": "DRAWER_OUT",
+}
 
 
 def money(value) -> Decimal:
@@ -754,3 +779,122 @@ def post_ledger_entries(db: Session, movements: list[dict]) -> int:
         result = db.execute(stmt)
         inserted += len(result.scalars().all())
     return inserted
+
+
+# ---------------------------------------------------------------------------
+# Append-only amount corrections
+# ---------------------------------------------------------------------------
+def adjustment_ref(source_type: str, source_id) -> str:
+    """Stable human-readable link from an adjustment row back to its source."""
+    return f"{source_type}:{source_id}"[:64]
+
+
+def has_source_entries(db: Session, source_type: str, source_id) -> bool:
+    return db.scalar(
+        select(LedgerEntry.id)
+        .where(LedgerEntry.source_type == source_type, LedgerEntry.source_id == source_id)
+        .limit(1)
+    ) is not None
+
+
+def effective_source_amount(
+    db: Session,
+    *,
+    source_type: str,
+    source_id,
+    movement_kind: str,
+    payment_method: str | None = None,
+    is_reversal: bool = False,
+) -> Decimal:
+    """Signed amount currently carried by a source for one movement kind.
+
+    Includes both the original movement rows and any ``LEDGER_ADJUSTMENT`` rows
+    previously appended for the same source.  Opposite kinds are subtracted so
+    a downward correction is reflected as a reduction.
+    """
+    opposite = OPPOSITE_KINDS.get(movement_kind)
+    kinds = [movement_kind] + ([opposite] if opposite else [])
+    ref = adjustment_ref(source_type, source_id)
+    rows = db.execute(
+        select(LedgerEntry.movement_kind, LedgerEntry.amount)
+        .where(
+            or_(
+                and_(
+                    LedgerEntry.source_type == source_type,
+                    LedgerEntry.source_id == source_id,
+                ),
+                and_(
+                    LedgerEntry.source_type == ADJUSTMENT_SOURCE_TYPE,
+                    LedgerEntry.source_ref == ref,
+                ),
+            ),
+            LedgerEntry.movement_kind.in_(kinds),
+            func.coalesce(LedgerEntry.payment_method, "NONE") == (payment_method or "NONE"),
+            LedgerEntry.is_reversal.is_(bool(is_reversal)),
+        )
+    ).all()
+    total = ZERO
+    for kind, amount in rows:
+        total += money(amount) if kind == movement_kind else -money(amount)
+    return money(total)
+
+
+def adjust_source_amount(
+    db: Session,
+    *,
+    branch_id,
+    source_type: str,
+    source_id,
+    movement_kind: str,
+    expected_amount,
+    payment_method: str | None = None,
+    is_reversal: bool = False,
+    occurred_at=None,
+    entry_date: date | None = None,
+    notes: str | None = None,
+    created_by=None,
+) -> int:
+    """Append one adjustment row when the stored ledger disagrees with source.
+
+    No-op when the amounts already match, so it is safe to call repeatedly (for
+    example from the cost-correction service and from the backfill repair pass).
+    """
+    actual = effective_source_amount(
+        db,
+        source_type=source_type,
+        source_id=source_id,
+        movement_kind=movement_kind,
+        payment_method=payment_method,
+        is_reversal=is_reversal,
+    )
+    delta = money(expected_amount) - actual
+    if delta == ZERO:
+        return 0
+    if delta > ZERO:
+        kind = movement_kind
+        amount = delta
+    else:
+        kind = OPPOSITE_KINDS.get(movement_kind)
+        if kind is None:
+            raise ValueError(
+                f"Cannot post a downward {movement_kind} adjustment for {source_type} {source_id}"
+            )
+        amount = -delta
+    row = _movement(
+        occurred_at=occurred_at,
+        branch_id=branch_id,
+        source_type=ADJUSTMENT_SOURCE_TYPE,
+        source_id=uuid.uuid4(),
+        source_ref=adjustment_ref(source_type, source_id),
+        movement_kind=kind,
+        amount=amount,
+        payment_method=payment_method,
+        is_reversal=is_reversal,
+        notes=notes or f"Ledger adjustment for {source_type} {source_id}",
+        created_by=created_by,
+    )
+    if row is None:
+        return 0
+    if entry_date is not None:
+        row["entry_date"] = entry_date
+    return post_ledger_entries(db, [row])

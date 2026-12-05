@@ -438,6 +438,12 @@ def main(argv: list[str] | None = None) -> int:
         for source in sorted(set(expected_src) | set(actual_src)):
             exp = expected_src.get(source, 0)
             act = actual_src.get(source, 0)
+            if source == ledger.ADJUSTMENT_SOURCE_TYPE:
+                # Append-only corrections have no operational source table, so
+                # there is nothing to count them against. Their amounts are
+                # still part of every profit/cash total below.
+                print(f"Source: {source:<20} derived adjustment rows={act:<5} OK")
+                continue
             ok = exp == act
             failures += 0 if ok else 1
             print(f"Source: {source:<20} expected={exp:<5} actual={act:<5} {'OK' if ok else 'FAIL'}")

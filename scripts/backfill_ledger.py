@@ -66,6 +66,8 @@ class Poster:
         self.commit_every = max(1, commit_every)
         self.rows_built = 0
         self.rows_inserted = 0
+        self.rows_adjusted = 0
+        self.expected: list[dict] = []
         self.rows_by_source: Counter[str] = Counter()
         self.services_since_commit = 0
 
@@ -74,6 +76,7 @@ class Poster:
             row["backfilled"] = True
             self.rows_by_source[label] += 1
         self.rows_built += len(rows)
+        self.expected.extend(rows)
         if self.dry_run or not rows:
             return
         self.rows_inserted += ledger.post_ledger_entries(self.db, rows)
@@ -247,6 +250,45 @@ def backfill(db, *, dry_run: bool, commit_every: int) -> Poster:
     return p
 
 
+def repair_amount_drift(db, expected_rows: list[dict]) -> int:
+    """Append adjustments where a posted movement's amount no longer matches.
+
+    Historical purchase-cost corrections update the source cost and all
+    dependent FIFO allocations, but the old ledger row is immutable. Rather than
+    rewriting history we append an auditable ``LEDGER_ADJUSTMENT`` row for the
+    difference. The pass is idempotent: once corrected, a re-run sees a zero
+    delta and posts nothing.
+    """
+    seen: set[tuple] = set()
+    posted = 0
+    for row in expected_rows:
+        key = (
+            row["source_type"],
+            str(row["source_id"]),
+            row["movement_kind"],
+            row.get("payment_method") or "NONE",
+            bool(row.get("is_reversal")),
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        posted += ledger.adjust_source_amount(
+            db,
+            branch_id=row["branch_id"],
+            source_type=row["source_type"],
+            source_id=row["source_id"],
+            movement_kind=row["movement_kind"],
+            expected_amount=row["amount"],
+            payment_method=row.get("payment_method"),
+            is_reversal=bool(row.get("is_reversal")),
+            occurred_at=row["occurred_at"],
+            entry_date=row["entry_date"],
+            notes=f"Backfill amount repair for {row.get('source_ref') or row['source_id']}",
+            created_by=row.get("created_by"),
+        )
+    return posted
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Backfill ledger_entries from historical sources")
     parser.add_argument("--dry-run", action="store_true", help="count rows without inserting")
@@ -258,6 +300,9 @@ def main(argv: list[str] | None = None) -> int:
     db = factory()
     try:
         poster = backfill(db, dry_run=args.dry_run, commit_every=args.commit_every)
+        if not args.dry_run:
+            poster.rows_adjusted = repair_amount_drift(db, poster.expected)
+            db.commit()
     except Exception:
         db.rollback()
         raise
@@ -275,6 +320,7 @@ def main(argv: list[str] | None = None) -> int:
         skipped = poster.rows_built - poster.rows_inserted
         print(f"Rows inserted: {poster.rows_inserted}")
         print(f"Rows skipped : {skipped} (already backfilled / duplicate movement)")
+        print(f"Rows adjusted: {poster.rows_adjusted} (append-only amount corrections)")
     return 0
 
 
