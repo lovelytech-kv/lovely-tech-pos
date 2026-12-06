@@ -8,3 +8,8 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv
 }
+
+interface Window {
+  /** Injected by the Tauri shell (Chunk 33): 'SERVER' or 'CLIENT'. */
+  __LTPOS_ROLE__?: string
+}

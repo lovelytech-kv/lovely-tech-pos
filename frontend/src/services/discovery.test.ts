@@ -9,6 +9,8 @@ import {
   identityMatches,
   buildBaseUrl,
   probeLocalServer,
+  getMachineRole,
+  getInjectedMachineRole,
 } from './discovery';
 
 // Mock Tauri invoke
@@ -58,6 +60,7 @@ describe('discovery resolver', () => {
     originalLocation = window.location;
     originalFetch = realFetch;
     originalEnv = { ...import.meta.env };
+    delete (window as Window & { __LTPOS_ROLE__?: string }).__LTPOS_ROLE__;
 
     // Reset window location
     Object.defineProperty(window, 'location', {
@@ -72,6 +75,7 @@ describe('discovery resolver', () => {
   afterEach(() => {
     Object.defineProperty(window, 'location', { value: originalLocation, writable: true, configurable: true });
     globalThis.fetch = realFetch;
+    delete (window as Window & { __LTPOS_ROLE__?: string }).__LTPOS_ROLE__;
     Object.keys(import.meta.env).forEach(key => delete import.meta.env[key]);
     Object.assign(import.meta.env, originalEnv);
   });
@@ -290,6 +294,8 @@ describe('discovery resolver', () => {
 
     it('connects to loopback SERVER immediately without mDNS (Chunk 32)', async () => {
       Object.defineProperty(window, 'location', { value: { protocol: 'tauri:', hostname: 'localhost' }, writable: true, configurable: true });
+      // Chunk 33 — the shell injects the role, so no IPC is needed here.
+      (window as Window & { __LTPOS_ROLE__?: string }).__LTPOS_ROLE__ = 'SERVER';
 
       const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => {
         const url = String(input);
@@ -326,6 +332,57 @@ describe('discovery resolver', () => {
       const result = await resolveServer();
       expect(result.baseUrl).toBe('http://192.168.1.100:8000/api/v1');
       expect(invoke).toHaveBeenCalledWith('discover_lovely_pos_servers');
+    });
+
+    it('skips the loopback probe entirely when the shell injects CLIENT (Chunk 33)', async () => {
+      Object.defineProperty(window, 'location', { value: { protocol: 'tauri:', hostname: 'localhost' }, writable: true, configurable: true });
+      (window as Window & { __LTPOS_ROLE__?: string }).__LTPOS_ROLE__ = 'CLIENT';
+      vi.mocked(invoke).mockResolvedValue(mockDiscoveredServers);
+
+      const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.startsWith(LOCAL_API)) {
+          return Promise.reject(new Error('loopback must not be probed on CLIENT'));
+        }
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(mockDiscoveryInfo) });
+      });
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+      const result = await resolveServer();
+      expect(result.baseUrl).toBe('http://192.168.1.100:8000/api/v1');
+      expect(fetchMock.mock.calls.some(call => String(call[0]).startsWith(LOCAL_API))).toBe(false);
+      expect(invoke).toHaveBeenCalledWith('discover_lovely_pos_servers');
+    });
+
+    it('probeLocalServer returns null without fetching when the injected role is CLIENT (Chunk 33)', async () => {
+      (window as Window & { __LTPOS_ROLE__?: string }).__LTPOS_ROLE__ = 'CLIENT';
+      const fetchMock = vi.fn();
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+      expect(await probeLocalServer()).toBeNull();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('machine role (Chunk 33)', () => {
+    it('prefers the injected window flag and avoids IPC', async () => {
+      (window as Window & { __LTPOS_ROLE__?: string }).__LTPOS_ROLE__ = 'CLIENT';
+      expect(getInjectedMachineRole()).toBe('CLIENT');
+      await expect(getMachineRole()).resolves.toBe('CLIENT');
+      expect(invoke).not.toHaveBeenCalled();
+    });
+
+    it('falls back to the Rust command when the injected flag is missing', async () => {
+      Object.defineProperty(window, 'location', { value: { protocol: 'tauri:', hostname: 'localhost' }, writable: true, configurable: true });
+      vi.mocked(invoke).mockResolvedValue('SERVER');
+      await expect(getMachineRole()).resolves.toBe('SERVER');
+      expect(invoke).toHaveBeenCalledWith('get_machine_role');
+    });
+
+    it('returns UNKNOWN outside Tauri when the flag is missing', async () => {
+      Object.defineProperty(window, 'location', { value: { protocol: 'http:', hostname: 'localhost' }, writable: true, configurable: true });
+      await expect(getMachineRole()).resolves.toBe('UNKNOWN');
+      expect(invoke).not.toHaveBeenCalled();
     });
   });
 
