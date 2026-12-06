@@ -13,6 +13,10 @@ import { invoke } from '@tauri-apps/api/core';
 
 const DISCOVERY_HTTP_TIMEOUT_MS = Number(import.meta.env.VITE_DISCOVERY_TIMEOUT_MS ?? 5000);
 const LOCAL_PROBE_TIMEOUT_MS = Number(import.meta.env.VITE_LOCAL_PROBE_TIMEOUT_MS ?? 1500);
+// Chunk 34 — the bundled backend may still be running Alembic migrations when
+// the webview loads. On a SERVER we keep probing loopback for up to 30s.
+const SERVER_START_TIMEOUT_MS = Number(import.meta.env.VITE_SERVER_START_TIMEOUT_MS ?? 30000);
+const SERVER_RETRY_INTERVAL_MS = Number(import.meta.env.VITE_SERVER_RETRY_INTERVAL_MS ?? 2000);
 const REQUIRED_TXT_FIELDS = ['product', 'instance_id', 'protocol_version', 'api_version', 'app_version', 'branch_code'] as const;
 
 /**
@@ -214,6 +218,30 @@ async function fetchDiscoveryInfo(baseUrl: string, timeoutMs: number): Promise<D
   }
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+/**
+ * Chunk 34 — wait for the bundled SERVER backend to become reachable.
+ *
+ * A fresh install starts the PyInstaller backend and the webview at the same
+ * time; the backend may still be upgrading the schema. Probe immediately, then
+ * retry every 2s for up to 30s. mDNS is never used on a SERVER.
+ */
+export async function waitForLocalServer(): Promise<ResolvedServer | null> {
+  const deadline = Date.now() + Math.max(0, SERVER_START_TIMEOUT_MS);
+  for (;;) {
+    const local = await probeLocalServer();
+    if (local) return local;
+
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return null;
+
+    await sleep(Math.min(SERVER_RETRY_INTERVAL_MS, remaining));
+  }
+}
+
 export async function resolveServer(): Promise<ResolvedServer> {
   if (!isTauriEnvironment()) {
     const error = new Error('Discovery resolver only runs in Tauri environment') as DiscoveryError;
@@ -222,10 +250,22 @@ export async function resolveServer(): Promise<ResolvedServer> {
     throw error;
   }
 
-  // Chunk 33 — a CLIENT skips the loopback probe entirely and goes straight
-  // to mDNS (then, in the UI, the Admin manual address). SERVER/UNKNOWN keep
-  // the Chunk 32 loopback-first path.
+  // Chunk 34 — a SERVER bypasses mDNS entirely and waits for its own loopback
+  // backend. CLIENT skips the loopback probe and goes straight to mDNS (then,
+  // in the UI, the Admin manual address). UNKNOWN keeps the historical
+  // loopback-first behaviour for older shells.
   const role = await getMachineRole();
+  if (role === 'SERVER') {
+    const local = await waitForLocalServer();
+    if (local) return local;
+
+    const error = new Error(
+      `The local POS server did not start within ${Math.round(SERVER_START_TIMEOUT_MS / 1000)} seconds.`,
+    ) as DiscoveryError;
+    error.code = 'TIMEOUT';
+    error.candidatesTried = 1;
+    throw error;
+  }
   if (role !== 'CLIENT') {
     const local = await probeLocalServer();
     if (local) return local;

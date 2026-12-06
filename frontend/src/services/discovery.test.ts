@@ -317,6 +317,34 @@ describe('discovery resolver', () => {
       expect(invoke).not.toHaveBeenCalled();
     });
 
+    it('retries loopback for a SERVER that is still starting and never uses mDNS (Chunk 34)', async () => {
+      Object.defineProperty(window, 'location', { value: { protocol: 'tauri:', hostname: 'localhost' }, writable: true, configurable: true });
+      (window as Window & { __LTPOS_ROLE__?: string }).__LTPOS_ROLE__ = 'SERVER';
+
+      let identityAttempts = 0;
+      const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === `${LOCAL_API}/machine/identity`) {
+          identityAttempts++;
+          if (identityAttempts === 1) {
+            return Promise.reject(new TypeError('connect ECONNREFUSED 127.0.0.1:8000'));
+          }
+          return Promise.resolve({ ok: true, json: () => Promise.resolve({ machine_role: 'SERVER' }) });
+        }
+        if (url === `${LOCAL_API}/discovery/info`) {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve(mockDiscoveryInfo) });
+        }
+        return Promise.reject(new Error(`unexpected URL ${url}`));
+      });
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+      const result = await resolveServer();
+
+      expect(result.baseUrl).toBe(LOCAL_API);
+      expect(identityAttempts).toBeGreaterThanOrEqual(2);
+      expect(invoke).not.toHaveBeenCalledWith('discover_lovely_pos_servers');
+    });
+
     it('falls back to mDNS when loopback reports CLIENT (Chunk 32)', async () => {
       Object.defineProperty(window, 'location', { value: { protocol: 'tauri:', hostname: 'localhost' }, writable: true, configurable: true });
       vi.mocked(invoke).mockResolvedValue(mockDiscoveredServers);

@@ -23,11 +23,13 @@ fn main() {
             }
             Ok(())
         })
-        // Chunk 33 — tell the frontend whether this PC is the SERVER or a
-        // CLIENT. discovery.ts reads `window.__LTPOS_ROLE__` and skips the
-        // loopback probe on CLIENT machines. Injecting on every page-load
-        // event covers both the initial navigation and reloads; the
-        // `get_machine_role` command is a fallback if the flag is not set yet.
+        // Chunk 33/34 — tell the frontend whether this PC is the SERVER or a
+        // CLIENT. A server-mode marker always resolves to SERVER here, even on
+        // the very first launch. discovery.ts reads `window.__LTPOS_ROLE__`,
+        // probes loopback immediately for SERVER, and skips the loopback probe
+        // on CLIENT machines. Injecting on every page-load event covers both
+        // the initial navigation and reloads; the `get_machine_role` command is
+        // a fallback if the flag is not set yet.
         .on_page_load(|webview, _payload| {
             let role = backend::machine_role_name();
             let script = format!(

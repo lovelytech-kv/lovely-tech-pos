@@ -1,10 +1,11 @@
-﻿; Lovely Tech POS — NSIS hooks (Chunk 33).
+﻿; Lovely Tech POS — NSIS hooks (Chunk 33; English-only in Chunk 34).
 ;
 ; Tauri copies `bundle.resources` into $INSTDIR before NSIS_HOOK_POSTINSTALL.
 ; At this point the portable PostgreSQL tree is at $INSTDIR\pgsql and the
 ; PowerShell helper is at $INSTDIR\installer\postgres-setup.ps1.
 ;
-; Chunk 33 adds a role-selection page:
+; The role-selection page is English-only: the NSIS default font does not
+; render Sinhala, so the UI uses plain ASCII labels.
 ;   SERVER — the main shop PC. Provision the bundled PostgreSQL cluster,
 ;            write the server-mode marker and generate the deployment .env.
 ;   CLIENT — a cashier/till PC. Do NOT touch PostgreSQL, do NOT create the
@@ -76,16 +77,16 @@ Function RolePage
     Abort
   ${EndIf}
 
-  ${NSD_CreateLabel} 0 0 100% 24u "මෙම පරිගණකයේ කාර්යභාරය තෝරන්න:$\r$\nSelect this PC's role:"
+  ${NSD_CreateLabel} 0 0 100% 24u "Select this PC's role:"
   Pop $0
 
-  ${NSD_CreateRadioButton} 0 28u 100% 32u "SERVER - Main Shop PC (database + all data)$\r$\nසර්වර් - ප්‍රධාන වෙළඳසැල් පරිගණකය (දත්ත සමුදාය)"
+  ${NSD_CreateRadioButton} 0 28u 100% 32u "SERVER - Main Shop PC (database + all data)"
   Pop $RoleServerRadio
 
-  ${NSD_CreateRadioButton} 0 64u 100% 32u "CLIENT - Cashier/Till PC (LAN)$\r$\nක්ලයන්ට් - කැෂියර් පරිගණකය (LAN හරහා)"
+  ${NSD_CreateRadioButton} 0 64u 100% 32u "CLIENT - Cashier/Till PC (LAN)"
   Pop $RoleClientRadio
 
-  ${NSD_CreateLabel} 0 100u 100% 26u "The SERVER stores all data and runs the database. CLIENT PCs connect over the LAN and install no database.$\r$\nසර්වර් සියලු දත්ත ගබඩා කර දත්ත සමුදාය ධාවනය කරයි. ක්ලයන්ට් පරිගණක LAN හරහා සම්බන්ධ වන අතර දත්ත සමුදායක් ස්ථාපනය නොකරයි."
+  ${NSD_CreateLabel} 0 100u 100% 26u "The SERVER stores all data and runs the database. CLIENT PCs connect over the LAN and install no database."
   Pop $0
 
   ${If} $Role == "CLIENT"

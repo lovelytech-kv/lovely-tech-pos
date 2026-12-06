@@ -63,12 +63,19 @@ _handle_generate_env(sys.argv)
 def _bootstrap_deployment_env() -> None:
     """Point the app at the installer-created ProgramData ``.env``.
 
-    Chunk 32 — a fresh SERVER install has a bundled PostgreSQL cluster but no
-    hand-written environment file. Create the default one from the installer's
-    credentials before ``app.core.config`` insists on ``DATABASE_URL``.
+    Chunk 32/34 — a fresh SERVER install has a bundled PostgreSQL cluster but
+    no hand-written environment file. Create the default one from the
+    installer's credentials before ``app.core.config`` insists on
+    ``DATABASE_URL``. This is what removes the last manual PowerShell step.
 
-    An explicit ``LTPOS_ENV_FILE`` is never replaced. Source checkouts are not
-    auto-provisioned unless the installer marker or a mode flag is present.
+    An explicit ``LTPOS_ENV_FILE`` is never replaced. Creation is allowed when:
+    * the installer wrote ``server-mode`` (provisioned SERVER),
+    * a mode flag is set (diagnostics/tests), or
+    * ``db_credentials.json`` exists (the installer got far enough to create
+      the database role; the marker may have been lost after a failed hook).
+
+    A bare source checkout with none of those signals is left alone: creating
+    a file there could silently point a developer at ProgramData.
     """
     explicit = os.environ.get("LTPOS_ENV_FILE")
     if explicit:
@@ -76,9 +83,13 @@ def _bootstrap_deployment_env() -> None:
         # the explicit path does not turn into a fatal "file not found".
         if Path(explicit).is_file():
             return
-        from app.core.env_bootstrap import ensure_default_env, server_provisioning_enabled
+        from app.core.env_bootstrap import (
+            credentials_path,
+            ensure_default_env,
+            server_provisioning_enabled,
+        )
 
-        if not server_provisioning_enabled():
+        if not (server_provisioning_enabled() or credentials_path().is_file()):
             return
         created = ensure_default_env()
         if created is None:
@@ -95,9 +106,13 @@ def _bootstrap_deployment_env() -> None:
         os.environ.setdefault("LTPOS_ENV_FILE", str(existing))
         return
 
-    from app.core.env_bootstrap import ensure_default_env, server_provisioning_enabled
+    from app.core.env_bootstrap import (
+        credentials_path,
+        ensure_default_env,
+        server_provisioning_enabled,
+    )
 
-    if not server_provisioning_enabled():
+    if not (server_provisioning_enabled() or credentials_path().is_file()):
         return
     created = ensure_default_env()
     if created is not None:
