@@ -20,7 +20,7 @@ import { nowServer } from '../../lib/time';
 import { filterForExtension, saveBlob } from '../../lib/saveFile';
 import { escapeHtml } from '../../utils/escapeHtml';
 import { toast } from '../../ui/toast';
-import { restorePopupToasts, trackPopup } from '../../ui/popupToast';
+import { printHtml } from '../../lib/printHtml';
 import { useModal } from '../../ui/modals';
 import { useShopProfile } from '../settings/ShopContext';
 import { buildReceiptHTML, DEFAULT_TEMPLATES, loadDefaultTemplate, readCachedTemplate, type ReceiptTemplate } from '../receipt/receiptTemplate';
@@ -99,7 +99,6 @@ function buildGenericReprintHTML(r: any): string {
     <div class="value">${escapeHtml(status)}</div>
     <div class="divider"></div>
     <div class="foot">This is a reprint record.<br/>For full document copy, please contact admin.</div>
-    <script>window.onload = function(){ window.print(); };</script>
     </body></html>`;
 }
 
@@ -432,74 +431,40 @@ useEffect(() => {
   function edit(id:string,k:'quantity'|'price'|'discount',v:string){setCart(c=>c.map(x=>x.line_id===id?{...x,[k]:v}:x))}
   function setWarrantyOverride(id:string, value:string){setCart(c=>c.map(x=>x.line_id===id?{...x,warranty_override:value==='DEFAULT'?null:{...(x.warranty_default||{warranty_type:'NONE'}),warranty_type:value,duration_value:value==='DAYS'||value==='MONTHS'?(x.warranty_override?.duration_value||x.warranty_default?.duration_value||null):null,custom_rule:value==='CUSTOM'?(x.warranty_override?.custom_rule||x.warranty_default?.custom_rule||''):null}}:x))}
 
-  async function writeReceipt(w: Window, sale: any, shop: { getShopName: () => string; getLogoDataUrl: (forcedTheme?: 'light' | 'dark') => string | null }, fullShop?: any, template?: ReceiptTemplate): Promise<boolean> {
+  async function writeReceipt(sale: any, shop: { getShopName: () => string; getLogoDataUrl: (forcedTheme?: 'light' | 'dark') => string | null }, fullShop?: any, template?: ReceiptTemplate): Promise<boolean> {
   try {
-    if (!w || w.closed) return false;
-    const html = await buildReceiptHTML(sale, shop, fullShop, template ?? invoiceTemplate);
-    if (!w || w.closed) return false;
-    w.document.open();
-    w.document.write(html);
-    w.document.close();
-    restorePopupToasts(w);
-    return true;
+    const html = await buildReceiptHTML(sale, shop, fullShop, template ?? invoiceTemplate, { autoPrint: false });
+    return await printHtml(html, { onError });
   } catch (e) {
-    // A silent failure here left the operator with a blank "Preparing receipt…"
-    // window after a completed sale. Surface the reason instead.
+    // A silent failure here left the operator with no receipt after a
+    // completed sale. Surface the reason instead.
     onError(`Could not prepare the receipt: ${(e as Error).message}`);
     return false;
   }
 }
 
   function printReceipt(sale: any, shop: { getShopName: () => string; getLogoDataUrl: (forcedTheme?: 'light' | 'dark') => string | null }) {
-  const w = trackPopup(window.open('', '_blank', 'width=420,height=640'));
-  if (!w) {
-    onError('Print popup was blocked. Please allow popups for this site and try again.');
-    return;
-  }
-  void writeReceipt(w, sale, shop, fullShop, invoiceTemplate).then((ok) => {
-    if (!ok) {
-      try { w.close(); } catch { /* ignore */ }
-    }
-  });
-}
-  function openPrintWindow(): Window | null {
-    try {
-      const w = trackPopup(window.open('', '_blank', 'width=420,height=640'));
-      if (w) {
-        w.document.write('<!DOCTYPE html><html><head><title>Preparing receipt…</title><link rel="icon" href="data:," /></head><body style="font-family:monospace;padding:20px;text-align:center;font-size:13px"><p>Preparing receipt…</p></body></html>');
-        w.document.close();
-        restorePopupToasts(w);
-      }
-      return w;
-    } catch {
-      return null;
-    }
+    void writeReceipt(sale, shop, fullShop, invoiceTemplate);
   }
 
-  async function checkout(preOpenedPrintWindow?: Window | null){
+  async function checkout(){
     if(busy || checkoutGuardRef.current) return;
     checkoutGuardRef.current = true;
     const saleDoc = doc;
     const saleCredit = credit;
-    let printed = false;
-    const closePre = () => {
-      if (preOpenedPrintWindow && !preOpenedPrintWindow.closed) {
-        try { preOpenedPrintWindow.close(); } catch { /* ignore */ }
-      }
-    };
     try{
       setBusy(true);
-      if(!cart.length){onError('Add at least one item.');closePre();return}
-      if(saleCredit && !customer){onError('Credit sale requires a customer. Add one above the cart.');closePre();return}
+      if(!cart.length){onError('Add at least one item.');return}
+      if(saleCredit && !customer){onError('Credit sale requires a customer. Add one above the cart.');return}
       const noImei=cart.find(x=>x.is_serialized&&!x.serialized_unit_id);
-      if(noImei){onError(`Select the IMEI / serial number for ${noImei.description} (scan the IMEI into the search box).`);closePre();return}
-      if(cart.some(x=>!x.price||!moneyPositive(x.price))){onError('Enter a sale price for every item.');closePre();return}
-      if(saleDoc==='MANUAL'&&!manualRef.trim()){onError('Manual invoice reference is required.');closePre();return}
-      if(cart.some(x=>moneyPositive(moneySub(x.discount,moneyTimesQty(x.price,x.quantity))))){onError('Discount cannot exceed line total.');closePre();return}
+      if(noImei){onError(`Select the IMEI / serial number for ${noImei.description} (scan the IMEI into the search box).`);return}
+      if(cart.some(x=>!x.price||!moneyPositive(x.price))){onError('Enter a sale price for every item.');return}
+      if(saleDoc==='MANUAL'&&!manualRef.trim()){onError('Manual invoice reference is required.');return}
+      if(cart.some(x=>moneyPositive(moneySub(x.discount,moneyTimesQty(x.price,x.quantity))))){onError('Discount cannot exceed line total.');return}
       if(!saleCredit){
         const cardAndOnline = Number(card||0) + Number(online||0);
-        if(cardAndOnline > Number(total) + 0.01){onError(`Card + Online exceeds total. Reduce the amounts.`);closePre();return}
-        if(!isFullyPaid){onError(`Payment short. Remaining: Rs. ${remaining.toFixed(2)}`);closePre();return}
+        if(cardAndOnline > Number(total) + 0.01){onError(`Card + Online exceeds total. Reduce the amounts.`);return}
+        if(!isFullyPaid){onError(`Payment short. Remaining: Rs. ${remaining.toFixed(2)}`);return}
       }
       const cashPayStr = cashPortion > 0 ? cashPortion.toFixed(2) : '';
       const payments = saleCredit ? [] : [
@@ -543,12 +508,12 @@ useEffect(() => {
         clearCustomer();
         setSaleKey(crypto.randomUUID());
         setDoc(getDefaultDocType());
-        if (saleDoc === 'SYSTEM_PRINTED' && !saleCredit && preOpenedPrintWindow && !preOpenedPrintWindow.closed) {
+        if (saleDoc === 'SYSTEM_PRINTED' && !saleCredit) {
           // Fetch the current default 80mm template at print time so admin edits
           // apply without restarting the app. Falls back to cache/built-in.
           const printTemplate = await loadDefaultTemplate('80mm');
           setInvoiceTemplate(printTemplate);
-          printed = await writeReceipt(preOpenedPrintWindow, result, shop, fullShop, printTemplate);
+          await writeReceipt(result, shop, fullShop, printTemplate);
         }
       } catch(e) {
         const msg = (e as Error).message;
@@ -562,7 +527,6 @@ useEffect(() => {
     } catch(e) {
       onError((e as Error).message);
     } finally {
-      if (!printed) closePre();
       checkoutGuardRef.current = false;
       setBusy(false);
     }
@@ -570,9 +534,7 @@ useEffect(() => {
 
   function handleCompleteSale() {
     if (busy || checkoutGuardRef.current) return;
-    const wantsPrint = doc === 'SYSTEM_PRINTED' && !credit;
-    const preOpened = wantsPrint ? openPrintWindow() : null;
-    void checkout(preOpened);
+    void checkout();
   }
 
   useEffect(() => {
@@ -1211,12 +1173,6 @@ function DocumentsTab({onError}:{onError:(x:string)=>void}){
   }
 
   async function reprint(r:any) {
-    // Pre-open print window synchronously to bypass popup blocker
-    const w = trackPopup(window.open('', '_blank', 'width=420,height=640'));
-    if (!w) {
-      onError('Print popup was blocked. Please allow popups for this site and try again.');
-      return;
-    }
     try {
       setBusy(true);
 
@@ -1228,7 +1184,7 @@ function DocumentsTab({onError}:{onError:(x:string)=>void}){
       if (r.document_type === 'SALE') {
         try {
           const saleDetail = await api<any>(`/sales/${encodeURIComponent(r.document_no)}`);
-          html = await buildReceiptHTML(saleDetail, shop, fullShop, await loadDefaultTemplate('80mm'));
+          html = await buildReceiptHTML(saleDetail, shop, fullShop, await loadDefaultTemplate('80mm'), { autoPrint: false });
         } catch {
           html = buildGenericReprintHTML(r);
         }
@@ -1236,15 +1192,10 @@ function DocumentsTab({onError}:{onError:(x:string)=>void}){
         html = buildGenericReprintHTML(r);
       }
 
-      w.document.open();
-      w.document.write(html);
-      w.document.close();
-      restorePopupToasts(w);
-
+      const printed = await printHtml(html, { onError });
       setLast(String(r.document_no || ''));
-      toast.success(`Reprint opened: ${r.document_no}`);
+      if (printed) toast.success(`Reprint opened: ${r.document_no}`);
     } catch (e) {
-      try { w.close(); } catch { /* ignore */ }
       onError((e as Error).message);
     } finally {
       setBusy(false);

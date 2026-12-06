@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Icon } from '../../components/Icon';
 import { todayLocal } from '../../utils/date';
-import { trackPopup } from '../../ui/popupToast';
+import { printHtml } from '../../lib/printHtml';
 import { filterForExtension, saveBlob } from '../../lib/saveFile';
 
 type Props = {
@@ -52,17 +52,12 @@ export function RecoveryCodesDisplay({
   }
 
   function print() {
-    const w = trackPopup(window.open('', '_blank', 'width=800,height=600'));
-    if (!w) {
-      alert('Print popup was blocked. Please allow popups for this site and try again.');
-      return;
-    }
     const safeTitle = (title || 'Recovery Codes').replace(/[<>&"]/g, '');
     const safeSubtitle = (subtitle || '').replace(/[<>&"]/g, '');
     const codesHtml = codes
       .map((c, i) => `<div class="code"><span>${i + 1}.</span>${c}</div>`)
       .join('');
-    w.document.write(`<!DOCTYPE html>
+    const html = `<!DOCTYPE html>
 <html><head><title>Recovery Codes — Lovely Tech POS</title>
 <style>
   * { box-sizing: border-box; }
@@ -84,9 +79,8 @@ export function RecoveryCodesDisplay({
   <div class="warning"><b>Important:</b> Each code can be used ONCE. Save them somewhere safe — they will NOT be shown again.</div>
   <div class="codes">${codesHtml}</div>
   <div class="footer">Generated ${new Date().toLocaleString()} · Lovely Tech POS</div>
-  <script>window.onload = function(){ window.print(); };</script>
-</body></html>`);
-    w.document.close();
+</body></html>`;
+    void printHtml(html);
   }
   return (
     <div className="recovery-codes-container">
