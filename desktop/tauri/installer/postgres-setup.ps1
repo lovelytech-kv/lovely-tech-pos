@@ -33,6 +33,7 @@ $LogDir = Join-Path $DataRoot "logs"
 $LogFile = Join-Path $LogDir "install-postgres.log"
 $CredentialsFile = Join-Path $DataRoot "db_credentials.json"
 $ServerMarker = Join-Path $DataRoot "server-mode"
+$ClientMarker = Join-Path $DataRoot "client-mode"
 $ServiceName = "LovelyTechPOSPostgres"
 $FirewallRule = "Lovely Tech POS API"
 
@@ -284,6 +285,9 @@ try {
     })
 
     Set-Content -LiteralPath $ServerMarker -Value "1" -Encoding ASCII
+    # Chunk 33 — a machine explicitly provisioned as SERVER must not keep a
+    # stale client-mode marker from an earlier CLIENT install.
+    Remove-Item -LiteralPath $ClientMarker -Force -ErrorAction SilentlyContinue
 
     $envPath = Join-Path $DataRoot ".env"
     if (-not (Test-Path -LiteralPath $envPath)) {

@@ -14,16 +14,35 @@ fn main() {
         .manage(backend::BackendProcess::default())
         .setup(|app| {
             // Chunk 30b — launch the bundled PyInstaller backend before the
-            // window loads. Failure is non-fatal: the server may already be
-            // running from Task Scheduler, and the UI has an offline banner.
+            // window loads. Chunk 33 — on a CLIENT this is a no-op; the app
+            // discovers the SERVER on the LAN. Failure is non-fatal: the server
+            // may already be running from Task Scheduler, and the UI has an
+            // offline banner.
             if let Err(error) = backend::start_backend_impl(app.handle()) {
                 backend::log(&format!("[backend] startup failed: {error}"));
             }
             Ok(())
         })
+        // Chunk 33 — tell the frontend whether this PC is the SERVER or a
+        // CLIENT. discovery.ts reads `window.__LTPOS_ROLE__` and skips the
+        // loopback probe on CLIENT machines. Injecting on every page-load
+        // event covers both the initial navigation and reloads; the
+        // `get_machine_role` command is a fallback if the flag is not set yet.
+        .on_page_load(|webview, _payload| {
+            let role = backend::machine_role_name();
+            let script = format!(
+                "window.__LTPOS_ROLE__ = {role:?}; window.dispatchEvent(new Event('ltpos-role-ready'));"
+            );
+            if let Err(error) = webview.eval(script) {
+                backend::log(&format!(
+                    "[role] could not inject window.__LTPOS_ROLE__: {error}"
+                ));
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             mdns_discovery::discover_lovely_pos_servers,
-            backend::start_backend
+            backend::start_backend,
+            backend::get_machine_role
         ])
         .build(tauri::generate_context!())
         .expect("error while building Lovely Tech POS");

@@ -43,17 +43,34 @@ fn backend_port() -> u16 {
         .unwrap_or(DEFAULT_BACKEND_PORT)
 }
 
+#[derive(Clone, Copy)]
 enum StartMode {
     Auto,
     Always,
     Never,
 }
 
+/// This PC's role, as chosen on the Chunk 33 installer page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MachineRole {
+    Server,
+    Client,
+}
+
+impl MachineRole {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            MachineRole::Server => "SERVER",
+            MachineRole::Client => "CLIENT",
+        }
+    }
+}
+
 /// `LTPOS_EMBEDDED_BACKEND`:
-/// - `1/true/yes/on`  -> always spawn;
+/// - `1/true/yes/on`  -> always spawn (unless the installer wrote a CLIENT marker);
 /// - `0/false/no/off` -> never spawn;
-/// - unset/anything else -> AUTO: spawn only when a deployment `.env` exists,
-///   which keeps CLIENT machines (same installer, no local database) quiet.
+/// - unset/anything else -> AUTO: spawn only on a SERVER, which keeps CLIENT
+///   machines (same installer, no local database) quiet.
 fn embedded_start_mode() -> StartMode {
     match std::env::var("LTPOS_EMBEDDED_BACKEND") {
         Ok(value) => match value.trim().to_ascii_lowercase().as_str() {
@@ -94,8 +111,48 @@ fn server_marker_file() -> PathBuf {
     install_dir().join("server-mode")
 }
 
+/// Written by the Chunk 33 installer when the operator chooses CLIENT.
+fn client_marker_file() -> PathBuf {
+    install_dir().join("client-mode")
+}
+
 fn deployment_config_present() -> bool {
     deployment_env_file().is_file() || server_marker_file().is_file()
+}
+
+/// Resolve this PC's role.
+///
+/// Precedence:
+/// 1. `LTPOS_ROLE=SERVER|CLIENT` (explicit override for diagnostics/dev).
+/// 2. `client-mode` marker written by the Chunk 33 installer.
+/// 3. `server-mode` marker or deployment `.env` (Chunk 32 SERVER installs).
+/// 4. CLIENT: an unknown machine must never spawn a local backend.
+pub fn machine_role() -> MachineRole {
+    if let Ok(value) = std::env::var("LTPOS_ROLE") {
+        match value.trim().to_ascii_uppercase().as_str() {
+            "SERVER" => return MachineRole::Server,
+            "CLIENT" => return MachineRole::Client,
+            _ => {}
+        }
+    }
+    if client_marker_file().is_file() {
+        return MachineRole::Client;
+    }
+    if deployment_config_present() {
+        return MachineRole::Server;
+    }
+    MachineRole::Client
+}
+
+pub fn machine_role_name() -> &'static str {
+    machine_role().as_str()
+}
+
+/// Exposed to the webview so `discovery.ts` can skip the loopback probe on a
+/// CLIENT when the injected `window.__LTPOS_ROLE__` was not available yet.
+#[tauri::command]
+pub fn get_machine_role() -> String {
+    machine_role_name().to_string()
 }
 
 fn probe_backend(host: &str, port: u16) -> bool {
@@ -161,20 +218,24 @@ pub fn start_backend_impl(app: &AppHandle) -> Result<Option<u32>, String> {
         }
     }
 
-    match embedded_start_mode() {
-        StartMode::Never => {
-            log("[backend] embedded backend disabled by LTPOS_EMBEDDED_BACKEND");
-            return Ok(None);
-        }
-        StartMode::Auto if !deployment_config_present() => {
-            log(&format!(
-                "[backend] no deployment .env at {} and no server marker at {}; assuming CLIENT, not starting embedded backend",
-                deployment_env_file().display(),
-                server_marker_file().display()
-            ));
-            return Ok(None);
-        }
-        _ => {}
+    let start_mode = embedded_start_mode();
+    if matches!(start_mode, StartMode::Never) {
+        log("[backend] embedded backend disabled by LTPOS_EMBEDDED_BACKEND");
+        return Ok(None);
+    }
+
+    // Chunk 33 — a CLIENT must be a no-op: the app opens the webview and the
+    // frontend discovers the SERVER on the LAN. The explicit client-mode
+    // marker always wins, even when a developer sets LTPOS_EMBEDDED_BACKEND=1;
+    // without a marker, `Always` remains an escape hatch for dev machines.
+    if machine_role() == MachineRole::Client
+        && (client_marker_file().is_file() || !matches!(start_mode, StartMode::Always))
+    {
+        log(&format!(
+            "[backend] machine role is CLIENT (client marker: {}); not starting the embedded backend",
+            client_marker_file().display()
+        ));
+        return Ok(None);
     }
 
     let port = backend_port();

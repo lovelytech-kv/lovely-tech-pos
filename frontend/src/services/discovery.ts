@@ -31,6 +31,46 @@ export function getLocalServerApiBaseUrl(): string {
   return 'http://127.0.0.1:8000/api/v1';
 }
 
+/** This PC's role as chosen in the installer (Chunk 33). */
+export type MachineRole = 'SERVER' | 'CLIENT' | 'UNKNOWN';
+
+/**
+ * Role injected by the Tauri shell through `window.__LTPOS_ROLE__`.
+ *
+ * The shell writes this on every page-load event. Reading it synchronously
+ * lets discovery skip the loopback probe on a CLIENT without any IPC.
+ */
+export function getInjectedMachineRole(): MachineRole {
+  if (typeof window === 'undefined') return 'UNKNOWN';
+  const raw = (window as Window & { __LTPOS_ROLE__?: unknown }).__LTPOS_ROLE__;
+  if (typeof raw !== 'string') return 'UNKNOWN';
+  const normalized = raw.trim().toUpperCase();
+  if (normalized === 'SERVER' || normalized === 'CLIENT') return normalized;
+  return 'UNKNOWN';
+}
+
+/**
+ * Role for this PC.
+ *
+ * Prefers the injected window flag. If the page loaded before the injection
+ * landed, asks the Rust `get_machine_role` command. Returns UNKNOWN outside
+ * Tauri or when neither source is available, in which case callers keep the
+ * legacy localhost-first behaviour (and the 1.5s timeout still bounds it).
+ */
+export async function getMachineRole(): Promise<MachineRole> {
+  const injected = getInjectedMachineRole();
+  if (injected !== 'UNKNOWN') return injected;
+  if (!isTauriEnvironment()) return 'UNKNOWN';
+  try {
+    const role = await invoke<string>('get_machine_role');
+    const normalized = String(role ?? '').trim().toUpperCase();
+    if (normalized === 'SERVER' || normalized === 'CLIENT') return normalized;
+  } catch {
+    // Older shells without the command: fall back to probing loopback.
+  }
+  return 'UNKNOWN';
+}
+
 async function fetchLocalMachineRole(baseUrl: string, timeoutMs: number): Promise<any | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -59,6 +99,8 @@ async function fetchLocalMachineRole(baseUrl: string, timeoutMs: number): Promis
  * discovery: that would make every client talk to its own empty database.
  */
 export async function probeLocalServer(): Promise<ResolvedServer | null> {
+  // Chunk 33 — a CLIENT must never treat its own loopback as the SERVER.
+  if (getInjectedMachineRole() === 'CLIENT') return null;
   const baseUrl = getLocalServerApiBaseUrl();
   const data = await fetchLocalMachineRole(baseUrl, LOCAL_PROBE_TIMEOUT_MS);
   if (!data) return null;
@@ -180,11 +222,14 @@ export async function resolveServer(): Promise<ResolvedServer> {
     throw error;
   }
 
-  // Chunk 32 — loopback first. On the SERVER this is an instant 200 and no
-  // multicast traffic is needed. Only a failed/CLIENT loopback falls through
-  // to mDNS, then (in the UI) the Admin manual address.
-  const local = await probeLocalServer();
-  if (local) return local;
+  // Chunk 33 — a CLIENT skips the loopback probe entirely and goes straight
+  // to mDNS (then, in the UI, the Admin manual address). SERVER/UNKNOWN keep
+  // the Chunk 32 loopback-first path.
+  const role = await getMachineRole();
+  if (role !== 'CLIENT') {
+    const local = await probeLocalServer();
+    if (local) return local;
+  }
 
   let discovered: DiscoveredServer[];
   try {
