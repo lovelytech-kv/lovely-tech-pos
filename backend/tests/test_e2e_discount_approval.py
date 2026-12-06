@@ -29,8 +29,9 @@ def test_discount_above_limit_needs_admin_approval_and_executes_once(ctx):
     assert req.status_code == 200, req.text
     approval_id = req.json()["approval_id"]
 
-    # An unapproved approval id never lets the sale through.
-    assert c.post("/api/v1/sales", headers=ctx["C"], json={**_payload(item, key), "admin_discount_approval_id": approval_id}).status_code == 400
+    # An unapproved approval id never lets the sale through (422 = rejected
+    # approval validation, 400 = sale validation; both are refusals).
+    assert c.post("/api/v1/sales", headers=ctx["C"], json={**_payload(item, key), "admin_discount_approval_id": approval_id}).status_code in (400, 422)
 
     row = next(a for a in c.get("/api/v1/admin/approvals", headers=ctx["A"]).json() if a["approval_id"] == approval_id)
     assert row["status"] == "PENDING" and isinstance(row["version"], int)

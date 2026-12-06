@@ -60,7 +60,9 @@ def ctx():
 
 
 def _new_item(ctx, headers=None):
-    r = ctx["c"].post("/api/v1/items", headers=headers or ctx["C"], json={
+    # Chunk 36 — item master editing is Admin-only (ITEM_EDIT). Cashier users
+    # may view stock/items but cannot create or edit master records.
+    r = ctx["c"].post("/api/v1/items", headers=headers or ctx["A"], json={
         "description": f"E2E item {uuid.uuid4().hex[:6]}", "category_id": ctx["cat"], "item_type_id": ctx["ity"]})
     assert r.status_code == 200, r.text
     return r.json()
@@ -105,8 +107,13 @@ def _ensure_day(ctx):
     return c.get("/api/v1/day/status", headers=ctx["C"]).json()
 
 
-def test_cashier_can_create_item_with_lvt_code(ctx):
-    item = _new_item(ctx)  # Requirements 02/04: cashier basic item entry, code such as LVT0001
+def test_admin_creates_item_with_lvt_code_and_cashier_cannot(ctx):
+    denied = ctx["c"].post("/api/v1/items", headers=ctx["C"], json={
+        "description": f"Cashier item {uuid.uuid4().hex[:6]}",
+        "category_id": ctx["cat"], "item_type_id": ctx["ity"],
+    })
+    assert denied.status_code == 403
+    item = _new_item(ctx)  # Requirements 02/04: Admin basic item entry, code such as LVT0001
     assert item["item_code"].startswith("LVT") and item["item_code"][3:].isdigit() and len(item["item_code"]) >= 7
 
 

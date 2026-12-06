@@ -1,0 +1,129 @@
+"""Canonical security baseline for a Lovely Tech POS install.
+
+Both the first-run setup wizard (``POST /api/v1/setup/initialize``) and the
+standalone ``scripts/bootstrap_security.py`` helper seed roles from here, so a
+fresh install and a scripted bootstrap can never drift apart again.
+
+The functions are idempotent: existing roles and permission rows are reused and
+only missing links are inserted.  Nothing is deleted except the historical
+``CREDIT_SETTLE`` cashier grant, which the security baseline deliberately keeps
+Admin-only.
+"""
+from __future__ import annotations
+
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
+
+from app.models.master import Permission, Role, RolePermission
+
+# (code, display name, description)
+PERMISSIONS: list[tuple[str, str, str]] = [
+    ('SALE_CREATE', 'Create Sale', 'Complete normal POS sales'),
+    ('RETURN_CREATE', 'Create Return', 'Process returns/exchanges'),
+    ('REPAIR_CREATE', 'Create Repair', 'Create repair jobs'),
+    ('REPAIR_UPDATE', 'Update Repair', 'Change repair status/final amounts'),
+    ('REPAIR_PAYMENT', 'Repair Payment', 'Record repair payments'),
+    ('WARRANTY_CREATE', 'Create Warranty Claim', 'Create warranty claims'),
+    ('WARRANTY_DECIDE', 'Decide Warranty Claim', 'Admin warranty decision'),
+    ('DAY_MANAGE', 'Manage Business Day', 'Start/continue/shift-end/day-end'),
+    ('APPROVAL_REQUEST', 'Request Approval', 'Submit approval requests'),
+    ('APPROVAL_REVIEW', 'Review Approval', 'Approve/reject requests'),
+    ('CREDIT_SETTLE', 'Credit Settlement', 'Record customer credit settlements'),
+    ('REPORT_VIEW', 'View Reports', 'View sales/profit/report data'),
+    ('STOCK_VIEW', 'View Stock', 'View stock information'),
+    ('STOCK_ADJUST', 'Adjust Stock', 'Admin stock adjustment'),
+    ('PURCHASE_ENTRY', 'Purchase Entry', 'Enter purchase quantity'),
+    ('ITEM_EDIT', 'Item Master Edit', 'Create and edit item master records and barcodes'),
+    ('PURCHASE_COST', 'Purchase Cost', 'Enter/edit buy cost'),
+    ('TARGET_MANAGE', 'Manage Targets', 'Create/update daily and monthly targets'),
+    ('ADMIN_PANEL', 'Admin Panel', 'Manage users, roles and settings'),
+    ('EXPENSE_ENTRY', 'Expense Entry', 'Enter shop expenses'),
+    ('OTHER_INCOME_ENTRY', 'Other Income Entry', 'Enter other income'),
+    ('BACKUP_MANAGE', 'Backup/Restore', 'Create and manage backups'),
+    ('DOCUMENT_REPRINT', 'Document Reprint', 'Search and reprint documents'),
+    ('CASH_HANDS_VIEW', 'Cash In Hands', 'View cash-in-hands projection'),
+]
+
+# The standard POS permissions a cashier receives.  Buy cost, item master
+# editing, stock adjustment, approvals, admin controls and backups stay with
+# Admin (Requirements v2.0 baseline).
+CASHIER_PERMISSION_CODES: frozenset[str] = frozenset({
+    'SALE_CREATE',
+    'RETURN_CREATE',
+    'REPAIR_CREATE',
+    'REPAIR_UPDATE',
+    'REPAIR_PAYMENT',
+    'WARRANTY_CREATE',
+    'DAY_MANAGE',
+    'REPORT_VIEW',
+    'STOCK_VIEW',
+    'PURCHASE_ENTRY',
+    'APPROVAL_REQUEST',
+    'EXPENSE_ENTRY',
+    'OTHER_INCOME_ENTRY',
+    'DOCUMENT_REPRINT',
+})
+
+
+def _role(db: Session, code: str) -> Role | None:
+    return db.scalar(select(Role).where(func.upper(Role.code) == code))
+
+
+def ensure_permissions(db: Session) -> dict[str, Permission]:
+    """Create any missing permission rows and return the full code map."""
+    existing = {p.code: p for p in db.scalars(select(Permission))}
+    for code, name, description in PERMISSIONS:
+        permission = existing.get(code)
+        if permission is None:
+            permission = Permission(code=code, name=name, description=description)
+            db.add(permission)
+            existing[code] = permission
+    db.flush()
+    return existing
+
+
+def ensure_role(db: Session, code: str, name: str) -> Role:
+    role = _role(db, code)
+    if role is None:
+        role = Role(code=code, name=name, is_system=True)
+        db.add(role)
+        db.flush()
+    return role
+
+
+def seed_default_roles(db: Session) -> tuple[Role, Role]:
+    """Ensure ADMIN/CASHIER roles, permissions and grants exist.
+
+    Safe to call repeatedly (setup retries, scripted bootstrap, tests).
+    Returns ``(admin_role, cashier_role)``.
+    """
+    permission_map = ensure_permissions(db)
+    admin = ensure_role(db, 'ADMIN', 'Administrator')
+    cashier = ensure_role(db, 'CASHIER', 'Cashier')
+
+    # Include any custom permissions already present in the database so ADMIN
+    # keeps unrestricted access after an upgrade.
+    all_permissions = {p.code: p for p in db.scalars(select(Permission))}
+    existing_grants = {(rp.role_id, rp.permission_id) for rp in db.scalars(select(RolePermission))}
+
+    for permission in all_permissions.values():
+        if (admin.id, permission.id) not in existing_grants:
+            db.add(RolePermission(role_id=admin.id, permission_id=permission.id))
+
+    # Match the historical bootstrap: credit settlement is Admin-only.
+    credit_settle = permission_map.get('CREDIT_SETTLE')
+    if credit_settle is not None:
+        db.execute(
+            delete(RolePermission).where(
+                RolePermission.role_id == cashier.id,
+                RolePermission.permission_id == credit_settle.id,
+            )
+        )
+
+    for code in sorted(CASHIER_PERMISSION_CODES):
+        permission = permission_map.get(code)
+        if permission is not None and (cashier.id, permission.id) not in existing_grants:
+            db.add(RolePermission(role_id=cashier.id, permission_id=permission.id))
+
+    db.flush()
+    return admin, cashier

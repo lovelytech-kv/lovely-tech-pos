@@ -416,6 +416,14 @@ def create_user(
 
     role_obj = db.scalar(select(Role).where(func.upper(Role.code) == role_code))
     if role_obj is None:
+        # Chunk 36 — self-heal an install that completed setup before the
+        # CASHIER role was seeded.  The seed is idempotent and only adds the
+        # missing baseline rows inside this transaction.
+        from app.services.role_seed import seed_default_roles
+
+        seed_default_roles(db)
+        role_obj = db.scalar(select(Role).where(func.upper(Role.code) == role_code))
+    if role_obj is None:
         raise HTTPException(400, f'Role {role_code} not configured')
 
     branch_id = payload.branch_id or user.branch_id

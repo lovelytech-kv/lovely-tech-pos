@@ -21,6 +21,7 @@ export function UserCreateModal({ onClose, onSuccess }: Props) {
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
+  const [submitError, setSubmitError] = useState('');
 
   function vUsername(v: string) {
     if (!v.trim()) return 'Username is required';
@@ -78,6 +79,7 @@ export function UserCreateModal({ onClose, onSuccess }: Props) {
     try {
       setBusy(true);
       setServerErrors({});
+      setSubmitError('');
       await api(`/admin/users?admin_password=${encodeURIComponent(adminPassword)}`, {
         method: 'POST',
         body: JSON.stringify({
@@ -93,7 +95,10 @@ export function UserCreateModal({ onClose, onSuccess }: Props) {
       onSuccess();
     } catch (err) {
       const msg = (err as Error).message || '';
-      toast.error(msg || 'Create user failed');
+      // Keep the modal open and show the backend reason inline.  A global
+      // toast hid the context (and the "Role CASHIER not configured" case was
+      // impossible to act on once it disappeared).
+      setSubmitError(msg || 'Create user failed');
       if (/admin password|re-?auth|unauthorized|invalid/i.test(msg)) {
         setServerErrors((p) => ({ ...p, adminPassword: 'Incorrect admin password' }));
       } else if (/username.*taken|already exists|duplicate/i.test(msg)) {
@@ -180,6 +185,15 @@ export function UserCreateModal({ onClose, onSuccess }: Props) {
             <small className="muted" style={{ fontSize: '0.7rem' }}>Required to confirm this action</small>
             {showError('adminPassword') && <span className="field-error">{serverErr('adminPassword') || inlineErrs.adminPassword}</span>}
           </div>
+
+          {submitError && (
+            <div className="modal-error-banner" role="alert" aria-live="assertive">
+              <div className="modal-error-banner-title">
+                <span><Icon name="warning-triangle" size={14} /></span> Could not create user
+              </div>
+              <div>{submitError}</div>
+            </div>
+          )}
         </div>
         <div className="modal-actions">
           <button className="btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>

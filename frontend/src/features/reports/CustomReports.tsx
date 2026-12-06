@@ -3,6 +3,7 @@ import { api, apiBlob } from '../../api/client';
 import { money } from '../../services/money';
 import { todayLocal } from '../../utils/date';
 import { useModal } from '../../ui/modals';
+import { filterForExtension, saveBlob } from '../../lib/saveFile';
 
 type Props = { isAdmin: boolean; onError: (message: string) => void };
 
@@ -307,12 +308,11 @@ export function CustomReports({ isAdmin, onError }: Props) {
       setExporting(format);
       const params = new URLSearchParams({ from: result.from, to: result.to });
       const blob = await apiBlob(`/reports/custom/${encodeURIComponent(result.report_id)}/export/${format}?${params.toString()}`);
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = `lovely-tech-custom-${result.name.replace(/[^a-z0-9_-]+/gi, '-')}-${result.from}-to-${result.to}.${format}`;
-      anchor.click();
-      URL.revokeObjectURL(url);
+      await saveBlob(
+        `lovely-tech-custom-${result.name.replace(/[^a-z0-9_-]+/gi, '-')}-${result.from}-to-${result.to}.${format}`,
+        blob,
+        filterForExtension(format),
+      );
     } catch (error) {
       onError((error as Error).message);
     } finally {

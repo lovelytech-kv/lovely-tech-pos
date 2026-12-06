@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, apiBlob } from '../../api/client';
 import { money } from '../../services/money';
 import { todayLocal } from '../../utils/date';
+import { filterForExtension, saveBlob } from '../../lib/saveFile';
 
 type Props = { onError: (message: string) => void };
 
@@ -147,12 +148,11 @@ export function StockMovements({ onError }: Props) {
       if (movementType) params.set('movement_type', movementType);
       if (appliedQuery) params.set('q', appliedQuery);
       const blob = await apiBlob(`/inventory/movements/export/${format}?${params.toString()}`);
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = `lovely-tech-stock-movements-${from}-to-${to}.${format}`;
-      anchor.click();
-      URL.revokeObjectURL(url);
+      await saveBlob(
+        `lovely-tech-stock-movements-${from}-to-${to}.${format}`,
+        blob,
+        filterForExtension(format),
+      );
     } catch (error) {
       onError((error as Error).message);
     } finally {

@@ -13,36 +13,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
 from sqlalchemy import select
 from app.core.config import settings
 from app.db.session import get_session_factory
-from app.models.master import Branch, Role, Permission, RolePermission, User, ExpenseCategory
+from app.models.master import Branch, User, ExpenseCategory
 from app.security.passwords import hash_password
+from app.services.role_seed import seed_default_roles
 from _db_safety import assert_safe_target, print_target
-
-PERMISSIONS = [
-    ('SALE_CREATE','Create Sale','Complete normal POS sales'),
-    ('RETURN_CREATE','Create Return','Process returns/exchanges'),
-    ('REPAIR_CREATE','Create Repair','Create repair jobs'),
-    ('REPAIR_UPDATE','Update Repair','Change repair status/final amounts'),
-    ('REPAIR_PAYMENT','Repair Payment','Record repair payments'),
-    ('WARRANTY_CREATE','Create Warranty Claim','Create warranty claims'),
-    ('WARRANTY_DECIDE','Decide Warranty Claim','Admin warranty decision'),
-    ('DAY_MANAGE','Manage Business Day','Start/continue/shift-end/day-end'),
-    ('APPROVAL_REQUEST','Request Approval','Submit approval requests'),
-    ('APPROVAL_REVIEW','Review Approval','Approve/reject requests'),
-    ('CREDIT_SETTLE','Credit Settlement','Record customer credit settlements'),
-    ('REPORT_VIEW','View Reports','View sales/profit/report data'),
-    ('STOCK_VIEW','View Stock','View stock information'),
-    ('STOCK_ADJUST','Adjust Stock','Admin stock adjustment'),
-    ('PURCHASE_ENTRY','Purchase Entry','Enter purchase quantity'),
-    ('ITEM_EDIT','Item Master Edit','Create and edit item master records and barcodes'),
-    ('PURCHASE_COST','Purchase Cost','Enter/edit buy cost'),
-    ('TARGET_MANAGE','Manage Targets','Create/update daily and monthly targets'),
-    ('ADMIN_PANEL','Admin Panel','Manage users, roles and settings'),
-    ('EXPENSE_ENTRY','Expense Entry','Enter shop expenses'),
-    ('OTHER_INCOME_ENTRY','Other Income Entry','Enter other income'),
-    ('BACKUP_MANAGE','Backup/Restore','Create and manage backups'),
-    ('DOCUMENT_REPRINT','Document Reprint','Search and reprint documents'),
-    ('CASH_HANDS_VIEW','Cash In Hands','View cash-in-hands projection'),
-]
 
 def env(name, required=True):
     v=os.getenv(name)
@@ -71,23 +45,7 @@ def main() -> int:
         have={c.name for c in db.scalars(select(ExpenseCategory))}
         for n in ['Electricity','Rent','Internet','Transport','Repair Tools','Packing','Tea/Food','Other','Salaries']:
             if n not in have: db.add(ExpenseCategory(name=n,is_system=True,is_active=True))
-        roles={r.code:r for r in db.scalars(select(Role))}
-        admin=roles.get('ADMIN') or Role(code='ADMIN',name='Administrator',is_system=True)
-        cashier=roles.get('CASHIER') or Role(code='CASHIER',name='Cashier',is_system=True)
-        db.add_all([admin,cashier]); db.flush()
-        perms={p.code:p for p in db.scalars(select(Permission))}
-        for code,name,desc in PERMISSIONS:
-            perms.setdefault(code, Permission(code=code,name=name,description=desc))
-            db.add(perms[code])
-        db.flush()
-        existing={(rp.role_id,rp.permission_id) for rp in db.scalars(select(RolePermission))}
-        for code,p in perms.items():
-            if (admin.id,p.id) not in existing: db.add(RolePermission(role_id=admin.id,permission_id=p.id))
-        db.execute(__import__('sqlalchemy').delete(RolePermission).where(RolePermission.role_id==cashier.id, RolePermission.permission_id.in_([perms['CREDIT_SETTLE'].id] if 'CREDIT_SETTLE' in perms else [])))
-        cashier_codes={'SALE_CREATE','RETURN_CREATE','REPAIR_CREATE','REPAIR_UPDATE','REPAIR_PAYMENT','WARRANTY_CREATE','DAY_MANAGE','REPORT_VIEW','STOCK_VIEW','PURCHASE_ENTRY','APPROVAL_REQUEST','EXPENSE_ENTRY','OTHER_INCOME_ENTRY','DOCUMENT_REPRINT'}
-        for code in cashier_codes:
-            p=perms[code]
-            if (cashier.id,p.id) not in existing: db.add(RolePermission(role_id=cashier.id,permission_id=p.id))
+        admin, cashier = seed_default_roles(db)
         def ensure_user(prefix, role, required):
             if not required: return
             username=env(prefix+'_USERNAME'); password=env(prefix+'_PASSWORD'); display=env(prefix+'_DISPLAY_NAME',False) or username

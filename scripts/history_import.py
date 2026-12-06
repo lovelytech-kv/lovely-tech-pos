@@ -415,6 +415,11 @@ def main() -> int:
         if generated:  # same description already in the database (earlier import): reuse it, whatever code it got
             s2, found = api.call("GET", "/items/admin-list?q=" + urllib.parse.quote(spec["description"][:100]))
             hit = next((x for x in (found or []) if N(x.get("description")) == N(spec["description"])), None)
+        else:  # a catch-up import: reuse the item code created by the first run
+            s2, found = api.call("GET", "/items/admin-list?q=" + urllib.parse.quote(spec["code"]))
+            hit = next((x for x in (found or []) if x.get("item_code") == spec["code"]), None)
+            if hit and N(hit.get("description")) != N(spec["description"]):
+                note(f"item {spec['code']}", f"NOTE code already used by '{hit.get('description')}' (sheet says '{spec['description']}')")
         if hit:
             ids[key] = hit["item_id"]
         else:

@@ -5,6 +5,12 @@
   "windows": ["main"],
   "permissions": [
     "core:default",
-    "autostart:default"
+    "core:webview:allow-print",
+    "autostart:default",
+    "dialog:allow-save",
+    "fs:allow-write-file",
+    "fs:allow-write-text-file",
+    "fs:allow-download-write",
+    "fs:scope-download-recursive"
   ]
 }

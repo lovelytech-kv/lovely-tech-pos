@@ -8,6 +8,13 @@ from app.services.reports import ReportService
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 
+
+def _require_admin(user: User, report_name: str) -> None:
+    """Profit/cost-bearing reports are never exported to a cashier."""
+    if user.role.code.upper() != "ADMIN":
+        raise HTTPException(403, f"{report_name} is Admin-only")
+
+
 @router.post("/sales-summary", response_model=ReportOut)
 def sales_summary(payload: DateRangeIn, user: User = Depends(require_permission("REPORT_VIEW")), db: Session = Depends(db_session)):
     if payload.end < payload.start:
@@ -90,10 +97,21 @@ def report_comparison(payload: DateRangeIn, user: User = Depends(require_permiss
             prev_start=_date(s0.year-1,1,1); prev_end=_date(s0.year-1,12,31)
     current=ReportService(db).sales_summary(branch_id=user.branch_id,start=payload.start,end=payload.end)
     previous=ReportService(db).sales_summary(branch_id=user.branch_id,start=prev_start,end=prev_end)
-    return {'current':{'start':payload.start,'end':payload.end,'sales_total':current.sales_total,'gross_profit':current.gross_profit,'sales_count':current.sales_count,'net_profit':current.net_profit},'previous':{'start':prev_start,'end':prev_end,'sales_total':previous.sales_total,'gross_profit':previous.gross_profit,'sales_count':previous.sales_count,'net_profit':previous.net_profit}}
+    # Cashiers receive the sales comparison only.  Gross/net profit is buy-cost
+    # derived and must never leave the server for a non-Admin session.
+    is_admin=user.role.code.upper()=='ADMIN'
+    current_out={'start':payload.start,'end':payload.end,'sales_total':current.sales_total,'sales_count':current.sales_count}
+    previous_out={'start':prev_start,'end':prev_end,'sales_total':previous.sales_total,'sales_count':previous.sales_count}
+    if is_admin:
+        current_out['gross_profit']=current.gross_profit
+        current_out['net_profit']=current.net_profit
+        previous_out['gross_profit']=previous.gross_profit
+        previous_out['net_profit']=previous.net_profit
+    return {'current':current_out,'previous':previous_out}
 
 @router.post('/stock-age')
 def stock_age(payload: DateRangeIn, user: User = Depends(require_permission('STOCK_VIEW')), db: Session = Depends(db_session)):
+    _require_admin(user, 'Stock age report')
     from app.models.inventory import PurchaseLot
     from app.models.master import Item
     from datetime import date
@@ -103,6 +121,7 @@ def stock_age(payload: DateRangeIn, user: User = Depends(require_permission('STO
 
 @router.post('/purchases')
 def purchase_report(payload: DateRangeIn, user: User = Depends(require_permission('REPORT_VIEW')), db: Session = Depends(db_session)):
+    _require_admin(user, 'Purchase report')
     from app.models.inventory import Purchase, PurchaseLine
     rows=db.execute(select(Purchase.purchase_date,Purchase.reference_no,PurchaseLine.item_id,PurchaseLine.quantity,PurchaseLine.unit_cost).join(PurchaseLine,PurchaseLine.purchase_id==Purchase.id).where(Purchase.branch_id==user.branch_id,Purchase.purchase_date.between(payload.start,payload.end)).order_by(Purchase.purchase_date)).all()
     return [{'purchase_date':r.purchase_date,'reference_no':r.reference_no,'item_id':str(r.item_id),'quantity':r.quantity,'unit_cost':r.unit_cost} for r in rows]
@@ -122,6 +141,7 @@ def warranty_report(payload: DateRangeIn, user: User = Depends(require_permissio
 
 @router.post('/cash-drawer')
 def cash_drawer_report(payload: DateRangeIn, user: User = Depends(require_permission('DAY_MANAGE')), db: Session = Depends(db_session)):
+    _require_admin(user, 'Cash drawer report')
     from app.models.finance import DaySession, DayEnd
     rows=db.execute(select(DaySession,DayEnd).join(DayEnd,DayEnd.day_session_id==DaySession.id).where(DaySession.branch_id==user.branch_id,DaySession.business_date.between(payload.start,payload.end)).order_by(DaySession.business_date)).all()
     return [{'business_date':day.business_date,'opening_cash':day.opening_cash,'expected_cash':end.expected_cash,'actual_cash':end.actual_cash,'difference':end.difference,'reload_total':end.reload_total,'reason':end.reason} for day,end in rows]

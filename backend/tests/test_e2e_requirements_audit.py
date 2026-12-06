@@ -15,9 +15,12 @@ API = "/api/v1"
 def test_repeated_wrong_passwords_lock_the_account(ctx):
     c = ctx["c"]
     me = c.get(f"{API}/auth/me", headers=ctx["C"]).json()["username"]
-    for _ in range(5):
+    # The fifth consecutive failure locks the account (423); the correct
+    # password is rejected while the lock is active.
+    for _ in range(4):
         assert c.post(f"{API}/auth/login", json={"username": me, "password": "wrong-password-1"}).status_code == 401
-    assert c.post(f"{API}/auth/login", json={"username": me, "password": "E2eCashierPass#2026"}).status_code == 401   # now locked
+    assert c.post(f"{API}/auth/login", json={"username": me, "password": "wrong-password-1"}).status_code == 423
+    assert c.post(f"{API}/auth/login", json={"username": me, "password": "E2eCashierPass#2026"}).status_code == 423   # now locked
 
 
 def test_reports_export_xlsx_and_pdf_and_cashier_gets_no_profit_export(ctx):
@@ -100,8 +103,8 @@ def test_purchase_cost_correction_recalculates_profit(ctx):
 def test_in_stock_items_listed_before_out_of_stock(ctx):
     c = ctx["c"]
     tag = uuid.uuid4().hex[:6]
-    a = c.post(f"{API}/items", headers=ctx["C"], json={"description": f"AAA {tag} empty", "category_id": ctx["cat"], "item_type_id": ctx["ity"]}).json()
-    b = c.post(f"{API}/items", headers=ctx["C"], json={"description": f"ZZZ {tag} stocked", "category_id": ctx["cat"], "item_type_id": ctx["ity"]}).json()
+    a = c.post(f"{API}/items", headers=ctx["A"], json={"description": f"AAA {tag} empty", "category_id": ctx["cat"], "item_type_id": ctx["ity"]}).json()
+    b = c.post(f"{API}/items", headers=ctx["A"], json={"description": f"ZZZ {tag} stocked", "category_id": ctx["cat"], "item_type_id": ctx["ity"]}).json()
     _purchase(ctx, b["item_id"], 3, 50)
     rows = c.get(f"{API}/inventory/items/search", params={"q": tag}, headers=ctx["C"]).json()
     assert [x["item_id"] for x in rows][:2] == [b["item_id"], a["item_id"]]

@@ -44,13 +44,13 @@ def test_multiple_barcodes_find_the_item_and_duplicates_are_refused(ctx):
     c = ctx["c"]
     item = _new_item(ctx)
     b1, b2 = "BC" + uuid.uuid4().hex[:10], "BC" + uuid.uuid4().hex[:10]
-    assert c.post(f"{API}/items/{item['item_id']}/barcodes", headers=ctx["C"], json={"barcode": b1, "is_primary": True}).status_code == 200
-    assert c.post(f"{API}/items/{item['item_id']}/barcodes", headers=ctx["C"], json={"barcode": b2, "is_primary": False}).status_code == 200
+    assert c.post(f"{API}/items/{item['item_id']}/barcodes", headers=ctx["A"], json={"barcode": b1, "is_primary": True}).status_code == 200
+    assert c.post(f"{API}/items/{item['item_id']}/barcodes", headers=ctx["A"], json={"barcode": b2, "is_primary": False}).status_code == 200
     for b in (b1, b2):
         rows = c.get(f"{API}/inventory/items/search", params={"q": b}, headers=ctx["C"]).json()
         assert [x["item_id"] for x in rows] == [item["item_id"]]
     other = _new_item(ctx)
-    assert c.post(f"{API}/items/{other['item_id']}/barcodes", headers=ctx["C"], json={"barcode": b1, "is_primary": True}).status_code == 409
+    assert c.post(f"{API}/items/{other['item_id']}/barcodes", headers=ctx["A"], json={"barcode": b1, "is_primary": True}).status_code == 409
 
 
 def test_item_codes_are_sequential(ctx):
@@ -152,7 +152,7 @@ def test_day_end_needs_reason_and_reopen_is_admin_reauth_only(ctx):
 def test_repair_part_compatible_models_are_searchable(ctx):
     c = ctx["c"]
     tag = uuid.uuid4().hex[:6].upper()
-    r = c.post(f"{API}/items", headers=ctx["C"], json={"description": f"Display {tag}", "category_id": ctx["cat"], "item_type_id": ctx["ity"],
+    r = c.post(f"{API}/items", headers=ctx["A"], json={"description": f"Display {tag}", "category_id": ctx["cat"], "item_type_id": ctx["ity"],
                                                        "model": f"A15-{tag}", "compatible_models": f"A16-{tag}, M14-{tag}"})
     assert r.status_code == 200 and r.json()["compatible_models"] == f"A16-{tag}, M14-{tag}", r.text
     for q in (f"A15-{tag}", f"M14-{tag}"):

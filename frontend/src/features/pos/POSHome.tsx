@@ -17,6 +17,7 @@ import { UserManagement } from '../users/UserManagement';
 import { moneyInputProps, intInputProps, signedIntInputProps } from '../../utils/numberInput';
 import { todayLocal } from '../../utils/date';
 import { nowServer } from '../../lib/time';
+import { filterForExtension, saveBlob } from '../../lib/saveFile';
 import { escapeHtml } from '../../utils/escapeHtml';
 import { toast } from '../../ui/toast';
 import { restorePopupToasts, trackPopup } from '../../ui/popupToast';
@@ -1045,7 +1046,7 @@ function ReportsTab({isAdmin,onError}:{isAdmin:boolean,onError:(x:string)=>void}
  useEffect(()=>{void load();},[]);
  async function exportReport(fmt:'xlsx'|'pdf'){
   if(rangeError){onError(rangeError);return}
-  try{const b=await apiBlob(`/reports/export/${reportType}/${fmt}`,{method:'POST',body:JSON.stringify({start,end})});const u=URL.createObjectURL(b);const a=document.createElement('a');a.href=u;a.download=`lovely-tech-${reportType}-${start}-to-${end}.${fmt}`;a.click();URL.revokeObjectURL(u)}catch(e){onError((e as Error).message)}
+  try{const b=await apiBlob(`/reports/export/${reportType}/${fmt}`,{method:'POST',body:JSON.stringify({start,end})});await saveBlob(`lovely-tech-${reportType}-${start}-to-${end}.${fmt}`,b,filterForExtension(fmt))}catch(e){onError((e as Error).message)}
  }
  function changeType(value:string){setReportType(value);setRows([]);setSummary(undefined);setDrawerDays([]);setComparison(undefined);setD(undefined);setCashiers([])}
  function preset(kind:string){const now=nowServer();if(kind==='today'){const x=today();setStart(x);setEnd(x)}else if(kind==='yesterday'){now.setDate(now.getDate()-1);const x=todayLocal(now);setStart(x);setEnd(x)}else if(kind==='month'){const x=today();setStart(x.slice(0,7)+'-01');setEnd(x)}else if(kind==='year'){const x=today();setStart(x.slice(0,4)+'-01-01');setEnd(x)}else{now.setMonth(now.getMonth()-1);const x=todayLocal(now);const e=todayLocal(new Date(now.getFullYear(),now.getMonth()+1,0));setStart(x.slice(0,7)+'-01');setEnd(e)}}
