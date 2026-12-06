@@ -4,7 +4,7 @@ import { Icon } from '../../components/Icon';
 import { money } from '../../services/money';
 import { useModal } from '../../ui/modals';
 import { toast } from '../../ui/toast';
-import { restorePopupToasts, trackPopup } from '../../ui/popupToast';
+import { printHtml } from '../../lib/printHtml';
 import { todayLocal } from '../../utils/date';
 import { nowServer } from '../../lib/time';
 import { useShopProfile } from '../settings/ShopContext';
@@ -291,11 +291,6 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
   }
 
   async function printReceipt(detail: SaleDetail) {
-    const w = trackPopup(window.open('', '_blank', 'width=420,height=640'));
-    if (!w) {
-      toast.error('Print popup blocked. Allow popups for this site.');
-      return;
-    }
     // Receipt must use the shop profile, not a hardcoded product name.
     let fullShop: { address?: string | null; phone?: string | null; email?: string | null } | null = null;
     try {
@@ -303,10 +298,13 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
     } catch {
       // Contact block is optional; the receipt still prints with the shop name/logo.
     }
-    const template = await loadDefaultTemplate(paperSize);
-    w.document.write(await buildReceiptHTML(detail, shop, fullShop, template));
-    w.document.close();
-    restorePopupToasts(w);
+    try {
+      const template = await loadDefaultTemplate(paperSize);
+      const html = await buildReceiptHTML(detail, shop, fullShop, template, { autoPrint: false });
+      await printHtml(html, { onError });
+    } catch (e) {
+      onError((e as Error).message);
+    }
   }
 
   async function voidSale() {

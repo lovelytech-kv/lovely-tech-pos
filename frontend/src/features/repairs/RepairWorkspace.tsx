@@ -4,6 +4,7 @@ import { money } from '../../services/money';
 import { moneyInputProps, intInputProps } from '../../utils/numberInput';
 import { escapeHtml } from '../../utils/escapeHtml';
 import { useModal } from '../../ui/modals';
+import { printHtml } from '../../lib/printHtml';
 
 export type RepairRow = {
   repair_id: string;
@@ -270,22 +271,7 @@ export function RepairWorkspace({ isAdmin, onError }: Props) {
     } catch {
       // The list row still has enough information for a minimal job sheet.
     }
-    const win = window.open('', '_blank', 'width=760,height=900');
-    if (!win) {
-      onError('Print popup was blocked. Allow popups for this site and try again.');
-      return;
-    }
-    win.document.open();
-    win.document.write(jobSheetHTML(data));
-    win.document.close();
-    win.focus();
-    window.setTimeout(() => {
-      try {
-        win.print();
-      } catch {
-        // The user can still print from the preview window.
-      }
-    }, 250);
+    await printHtml(jobSheetHTML(data), { onError });
   }
 
   async function cancel() {
