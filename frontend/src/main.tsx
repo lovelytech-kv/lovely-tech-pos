@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { currentUser, logout, ensureApiBaseResolved, resetApiBaseResolution, api } from './api/client';
 import { Icon } from './components/Icon';
@@ -8,17 +8,19 @@ import { POSHome } from './features/pos/POSHome';
 import { DiscoveryStatus } from './components/DiscoveryStatus';
 import { AdminManualServerPanel } from './components/AdminManualServerPanel';
 import { SetupRequired } from './components/SetupRequired';
-import { isTauriEnvironment } from './services/discovery';
+import { RecoveryCodesDisplay } from './features/users/RecoveryCodesDisplay';
+import {
+  getInjectedMachineRole,
+  getMachineRole as resolveMachineRole,
+  isTauriEnvironment,
+} from './services/discovery';
 import {
   getOrCreateMachineConfig,
-  setMachineRole,
   setSetupState,
   clearTransientSetupState,
   loadMachineConfig,
   computeClientSetupState,
-  computeServerSetupState,
   isReadySetupState,
-  requiresAdminSetup,
   isTransientSetupState,
   fetchMachineIdentityFromBackend,
   syncLocalFromBackend,
@@ -108,6 +110,8 @@ function App() {
   const [machineRole, setMachineRoleState] = useState<MachineRole | null>(null);
   const [machineConfig, setMachineConfig] = useState<MachineConfig | null>(null);
   const [setupState, setSetupStateLocal] = useState<SetupState | null>(null);
+  const [pendingRecoveryCodes, setPendingRecoveryCodes] = useState<string[]>([]);
+  const skipMachineCheckRef = useRef(false);
 
   useEffect(() => {
     const h = () => { logout(); setUser(null); };
@@ -126,10 +130,23 @@ function App() {
       setSetupStateLocal(null);
       return;
     }
-    const config = getOrCreateMachineConfig('CLIENT');
-    setMachineRoleState(config.machine_role);
-    setMachineConfig(config);
-    setSetupStateLocal(config.setup_state);
+
+    let alive = true;
+    (async () => {
+      // Chunk 34 — never assume CLIENT on first run. The shell injects
+      // SERVER when the installer wrote the server-mode marker; the command
+      // fallback covers a page load that beat the injection.
+      const injected = getInjectedMachineRole();
+      const resolved = injected === 'UNKNOWN' ? await resolveMachineRole() : injected;
+      if (!alive) return;
+      const role: MachineRole = resolved === 'CLIENT' ? 'CLIENT' : 'SERVER';
+      const config = getOrCreateMachineConfig(role);
+      setMachineRoleState(config.machine_role);
+      setMachineConfig(config);
+      setSetupStateLocal(config.setup_state);
+    })();
+
+    return () => { alive = false; };
   }, []);
 
   useEffect(() => {
@@ -179,13 +196,10 @@ function App() {
     let alive = true;
     (async () => {
       try {
-        const result = await api<{ is_initialized: boolean; reason: string; user_count: number; has_admin: boolean; join_mode?: string }>('/setup/status');
+        const result = await api<{ is_initialized?: boolean; initialized?: boolean; reason: string; user_count: number; has_admin: boolean; join_mode?: string }>('/setup/status');
         if (!alive) return;
-        if (!result.is_initialized) {
-          setSetupStatus('required');
-        } else {
-          setSetupStatus('ready');
-        }
+        const initialized = result.is_initialized ?? result.initialized ?? false;
+        setSetupStatus(initialized ? 'ready' : 'required');
       } catch {
         if (alive) setSetupStatus('ready');
       }
@@ -196,6 +210,13 @@ function App() {
   // Chunk 12b — Machine identity check after setup is ready
   useEffect(() => {
     if (setupStatus !== 'ready') return;
+    if (skipMachineCheckRef.current) {
+      // Setup just finished; go straight to Login instead of flashing a
+      // "Verifying machine…" screen.
+      skipMachineCheckRef.current = false;
+      setMachineStatus('ready');
+      return;
+    }
     let alive = true;
     (async () => {
       setMachineStatus('checking');
@@ -276,8 +297,18 @@ function App() {
     setBootPhase('failed');
   };
 
-  const handleSetupComplete = () => {
-    window.location.reload();
+  const handleSetupComplete = (recoveryCodes?: string[]) => {
+    // Chunk 34 — after POST /setup/initialize, go straight to Login instead of
+    // reloading (or leaving the operator on a "Setup in progress" screen).
+    // Recovery codes stay visible over the login screen until dismissed.
+    skipMachineCheckRef.current = true;
+    setUser(null);
+    setMachineStatus('ready');
+    setSetupStatus('ready');
+    setSetupState('READY');
+    if (recoveryCodes && recoveryCodes.length > 0) {
+      setPendingRecoveryCodes(recoveryCodes);
+    }
   };
 
   const handleRetryMachineCheck = () => {
@@ -315,39 +346,6 @@ function App() {
     );
   }
 
-  if (isTauriEnvironment() && machineRole) {
-    const config = loadMachineConfig();
-    const currentSetupState = config?.setup_state ?? 'UNINITIALIZED';
-
-    if (machineRole === 'CLIENT' && !isReadySetupState(currentSetupState)) {
-      const isAdmin = user?.role.toUpperCase() === 'ADMIN';
-      return (
-        <SetupRequired
-          state={currentSetupState}
-          isAdmin={isAdmin}
-          onRetryDiscovery={handleRetryDiscovery}
-          onConfigureManual={handleConfigureManual}
-          onBackToDiscovery={handleBackToDiscovery}
-        />
-      );
-    }
-
-    if (machineRole === 'SERVER' && !isReadySetupState(currentSetupState)) {
-      const isAdmin = user?.role.toUpperCase() === 'ADMIN';
-      if (requiresAdminSetup(currentSetupState) && !isAdmin) {
-        return (
-          <SetupRequired
-            state={currentSetupState}
-            isAdmin={false}
-            onRetryDiscovery={handleRetryDiscovery}
-            onConfigureManual={handleConfigureManual}
-            onBackToDiscovery={handleBackToDiscovery}
-          />
-        );
-      }
-    }
-  }
-
   if (setupStatus === 'checking') {
     return (
       <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: 'var(--page)', color: 'var(--muted)' }}>
@@ -359,8 +357,29 @@ function App() {
     );
   }
 
+  // Chunk 34 — on a SERVER with `initialized: false`, show the wizard itself.
+  // The old machine-state gate put "Setup in progress" here instead, which
+  // left a fresh install stuck until an Admin signed in somewhere else.
   if (setupStatus === 'required') {
     return <SetupWizard onComplete={handleSetupComplete} />;
+  }
+
+  if (isTauriEnvironment() && machineRole === 'CLIENT') {
+    const config = loadMachineConfig();
+    const currentSetupState = config?.setup_state ?? 'UNINITIALIZED';
+
+    if (!isReadySetupState(currentSetupState)) {
+      const isAdmin = user?.role.toUpperCase() === 'ADMIN';
+      return (
+        <SetupRequired
+          state={currentSetupState}
+          isAdmin={isAdmin}
+          onRetryDiscovery={handleRetryDiscovery}
+          onConfigureManual={handleConfigureManual}
+          onBackToDiscovery={handleBackToDiscovery}
+        />
+      );
+    }
   }
 
   if (machineStatus === 'checking' || machineStatus === 'idle') {
@@ -399,14 +418,31 @@ function App() {
     );
   }
 
-  return user ? (
-    user.must_change_password ? (
-      <ChangePassword user={user} onDone={setUser} onLogout={() => { logout(); setUser(null); }} />
-    ) : (
-      <POSHome user={user} onLogout={() => setUser(null)} />
-    )
-  ) : (
-    <Login onLogin={setUser} />
+  return (
+    <>
+      {user ? (
+        user.must_change_password ? (
+          <ChangePassword user={user} onDone={setUser} onLogout={() => { logout(); setUser(null); }} />
+        ) : (
+          <POSHome user={user} onLogout={() => setUser(null)} />
+        )
+      ) : (
+        <Login onLogin={setUser} />
+      )}
+
+      {pendingRecoveryCodes.length > 0 && (
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Save your recovery codes">
+          <div className="modal-card" style={{ width: 'min(720px, 100%)', maxHeight: '90vh', overflowY: 'auto', padding: '1.5rem' }}>
+            <RecoveryCodesDisplay
+              codes={pendingRecoveryCodes}
+              title="Save Your Recovery Codes"
+              subtitle="Setup is complete. Save these one-time codes somewhere safe before signing in — they will NOT be shown again."
+              onClose={() => setPendingRecoveryCodes([])}
+            />
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 

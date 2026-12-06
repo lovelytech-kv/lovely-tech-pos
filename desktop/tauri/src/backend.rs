@@ -122,12 +122,20 @@ fn deployment_config_present() -> bool {
 
 /// Resolve this PC's role.
 ///
-/// Precedence:
-/// 1. `LTPOS_ROLE=SERVER|CLIENT` (explicit override for diagnostics/dev).
-/// 2. `client-mode` marker written by the Chunk 33 installer.
-/// 3. `server-mode` marker or deployment `.env` (Chunk 32 SERVER installs).
-/// 4. CLIENT: an unknown machine must never spawn a local backend.
+/// Chunk 34 precedence:
+/// 1. `server-mode` marker. The installer writes this only after the bundled
+///    PostgreSQL cluster was provisioned, so it always means SERVER and must
+///    win over a stale `client-mode` marker or a leftover env override.
+/// 2. `LTPOS_ROLE=SERVER|CLIENT` (explicit override for diagnostics/dev).
+/// 3. `client-mode` marker written by the installer for a till PC.
+/// 4. Deployment `.env` (a SERVER install may be mid-provisioning).
+/// 5. SERVER by default. The installer always writes one of the markers, so an
+///    unknown first run means provisioning was interrupted; defaulting to
+///    CLIENT there would leave the main shop PC with no backend and no UI.
 pub fn machine_role() -> MachineRole {
+    if server_marker_file().is_file() {
+        return MachineRole::Server;
+    }
     if let Ok(value) = std::env::var("LTPOS_ROLE") {
         match value.trim().to_ascii_uppercase().as_str() {
             "SERVER" => return MachineRole::Server,
@@ -141,7 +149,7 @@ pub fn machine_role() -> MachineRole {
     if deployment_config_present() {
         return MachineRole::Server;
     }
-    MachineRole::Client
+    MachineRole::Server
 }
 
 pub fn machine_role_name() -> &'static str {
@@ -219,7 +227,11 @@ pub fn start_backend_impl(app: &AppHandle) -> Result<Option<u32>, String> {
     }
 
     let start_mode = embedded_start_mode();
-    if matches!(start_mode, StartMode::Never) {
+    // Chunk 34 — a provisioned SERVER must never be left without its local
+    // backend. The marker is written by the installer after PostgreSQL is
+    // ready, so it also overrides an accidental LTPOS_EMBEDDED_BACKEND=0.
+    let provisioned_server = server_marker_file().is_file();
+    if matches!(start_mode, StartMode::Never) && !provisioned_server {
         log("[backend] embedded backend disabled by LTPOS_EMBEDDED_BACKEND");
         return Ok(None);
     }

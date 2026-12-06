@@ -3,6 +3,10 @@
 interface ImportMetaEnv {
   readonly VITE_API_BASE?: string
   readonly VITE_API_TIMEOUT_MS?: string
+  readonly VITE_DISCOVERY_TIMEOUT_MS?: string
+  readonly VITE_LOCAL_PROBE_TIMEOUT_MS?: string
+  readonly VITE_SERVER_START_TIMEOUT_MS?: string
+  readonly VITE_SERVER_RETRY_INTERVAL_MS?: string
 }
 
 interface ImportMeta {

@@ -5,7 +5,7 @@ import { Icon } from '../../components/Icon';
 import { RecoveryCodesDisplay } from '../users/RecoveryCodesDisplay';
 import { RestoreFlow } from './RestoreFlow';
 
-type Props = { onComplete: () => void };
+type Props = { onComplete: (recoveryCodes?: string[]) => void };
 
 type MachineRole = 'SERVER' | 'CLIENT';
 type JoinMode = 'SERVER_READY' | 'CLIENT_REQUIRES_AUTH' | 'SERVER_REQUIRES_SETUP';
@@ -207,6 +207,10 @@ export function SetupWizard({ onComplete }: Props) {
         body: JSON.stringify({
           shop: {
             name: shop.name.trim(),
+            // Chunk 34 — the install contract sends both keys. `name` is the
+            // current backend field; `branch_name` keeps the nested payload
+            // forward-compatible with the documented setup schema.
+            branch_name: shop.name.trim(),
             address: shop.address.trim() || null,
             phone: shop.phone.trim() || null,
             email: shop.email.trim() || null,
@@ -222,11 +226,14 @@ export function SetupWizard({ onComplete }: Props) {
         localStorage.removeItem('ltpos_token');
         localStorage.removeItem('ltpos_user');
       } catch { /* ignore */ }
+      const codes = result.recovery_codes || [];
       setDoneMode('SERVER');
       setDoneShopName(shop.name.trim());
       setDoneAdminUsername(admin.username.trim());
-      setRecoveryCodes(result.recovery_codes || []);
-      setStep(4);
+      setRecoveryCodes(codes);
+      // Chunk 34 — transition to Login immediately. The App shows the codes
+      // in a modal over the login form so they are not lost.
+      onComplete(codes);
     } catch (err) {
       const msg = (err as Error).message || '';
       if (/already init|409/i.test(msg)) {
@@ -622,7 +629,7 @@ export function SetupWizard({ onComplete }: Props) {
               )}
             </div>
             <div className="setup-actions" style={{ justifyContent: 'center' }}>
-              <button className="btn-primary" onClick={onComplete}>Go to Login <Icon name="arrow-right" size={16} /></button>
+              <button className="btn-primary" onClick={() => onComplete()}>Go to Login <Icon name="arrow-right" size={16} /></button>
             </div>
           </>
         )}
