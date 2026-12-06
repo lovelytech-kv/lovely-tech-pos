@@ -32,6 +32,10 @@ export function UserCreateModal({ onClose, onSuccess }: Props) {
   function vPassword(v: string) {
     if (!v) return 'Password is required';
     if (v.length < MIN_PWD) return `At least ${MIN_PWD} characters (${v.length}/${MIN_PWD})`;
+    if (!v.trim()) return 'Password cannot be only spaces';
+    if (username.trim() && v.toLowerCase() === username.trim().toLowerCase()) {
+      return 'Password must be different from the username';
+    }
     return null;
   }
   function vConfirm(c: string, p: string) {
@@ -146,7 +150,7 @@ export function UserCreateModal({ onClose, onSuccess }: Props) {
               <input type={showPwd ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} onBlur={() => markTouched('password')} maxLength={200} autoComplete="new-password" className={showError('password') ? 'input-error' : ''} />
               <button type="button" className="pwd-toggle-btn" onClick={() => setShowPwd((v) => !v)} aria-label={showPwd ? 'Hide password' : 'Show password'}>{showPwd ? <Icon name="eye-off" size={16} /> : <Icon name="eye" size={16} />}</button>
             </div>
-            <small className="muted" style={{ fontSize: '0.7rem' }}>At least {MIN_PWD} characters <span style={{ color: password.length >= MIN_PWD ? '#16a34a' : 'var(--muted)' }}>({password.length}/{MIN_PWD})</span></small>
+            <small className="muted" style={{ fontSize: '0.7rem' }}>At least {MIN_PWD} characters, not only spaces <span style={{ color: password.length >= MIN_PWD ? '#16a34a' : 'var(--muted)' }}>({password.length}/{MIN_PWD})</span></small>
             {showError('password') && <span className="field-error">{inlineErrs.password}</span>}
           </div>
 
@@ -179,7 +183,7 @@ export function UserCreateModal({ onClose, onSuccess }: Props) {
         </div>
         <div className="modal-actions">
           <button className="btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
-          <button className="primary" onClick={submit} disabled={busy || !canSubmit}>{busy ? 'Creating…' : 'Create User'}</button>
+          <button className="primary" onClick={submit} disabled={busy || !canSubmit}>{busy ? <><span className="spinner" /> Creating…</> : 'Create User'}</button>
         </div>
       </div>
     </div>

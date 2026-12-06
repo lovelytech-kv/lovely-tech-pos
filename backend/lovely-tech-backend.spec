@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec for the shop backend (onedir, console build).
+"""PyInstaller spec for the shop backend (onedir, windowed build).
 
 Build from ``backend/``:
 
@@ -88,7 +88,10 @@ exe = EXE(
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,
-    console=True,  # keep logs visible: the shop server runs this in a console
+    # Windowed build: the backend is started by the desktop shell and must not
+    # open a console window on the shop laptop. ``run.py`` redirects stdout and
+    # stderr to <install>/logs/backend.log when no console is attached.
+    console=False,
 )
 coll = COLLECT(
     exe,

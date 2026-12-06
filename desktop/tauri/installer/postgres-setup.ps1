@@ -294,9 +294,13 @@ try {
         $backendExe = Join-Path $InstallDir "backend\lovely-tech-backend.exe"
         if (Test-Path -LiteralPath $backendExe) {
             Write-Log "Generating deployment environment with $backendExe"
-            & $backendExe --generate-env 2>&1 | ForEach-Object { Write-Log $_ }
-            if ($LASTEXITCODE -ne 0) {
-                Write-Log "Backend env generation returned $LASTEXITCODE"
+            # console=False makes this a GUI-subsystem EXE, so PowerShell will
+            # not reliably wait for a `&` invocation. Start-Process -Wait keeps
+            # the installer from racing the generated file and writing the
+            # fallback .env over it.
+            $envProcess = Start-Process -FilePath $backendExe -ArgumentList "--generate-env" -Wait -PassThru -WindowStyle Hidden
+            if ($envProcess.ExitCode -ne 0) {
+                Write-Log "Backend env generation returned $($envProcess.ExitCode)"
             }
         }
     }
