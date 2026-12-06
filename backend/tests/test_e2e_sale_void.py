@@ -45,7 +45,9 @@ def test_void_restores_stock_and_money_and_never_reuses_invoice_no(ctx):
     assert D(str(sum1["sales_total"])) == D(str(sum0["sales_total"])) and D(str(sum1["cost_total"])) == D(str(sum0["cost_total"]))
     assert D(str(c.get(f"{API}/day/status", headers=ctx["C"]).json()["expected_cash"])) == D(str(expected0))   # drawer back
     assert c.post(f"{API}/sales/{sale['sale_id']}/void", params={"reason": "again", "version": detail["version"] + 1, "admin_password": PASSWORD_ADMIN}, headers=ctx["A"]).status_code == 400
-    assert c.get(f"{API}/sales/{sale['sale_id']}", headers=ctx["A"]).status_code == 404       # not returnable any more
+    # A voided sale can no longer be loaded for a return (409 Conflict is the
+    # explicit "only completed sales can be returned" response).
+    assert c.get(f"{API}/sales/{sale['sale_id']}", headers=ctx["A"]).status_code in (404, 409)
 
     nxt = _sale(ctx, ctx["C"], item["item_id"], 300).json()
     assert nxt["invoice_no"] != sale["invoice_no"]

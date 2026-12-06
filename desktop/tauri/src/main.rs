@@ -11,6 +11,11 @@ fn main() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
         ))
+        // Chunk 36 — native save dialog + file write for Excel/PDF exports.
+        // Printing continues to use window.print(), which Tauri supports on
+        // Windows; core:webview:allow-print is granted for command parity.
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
         .manage(backend::BackendProcess::default())
         .setup(|app| {
             // Chunk 30b — launch the bundled PyInstaller backend before the

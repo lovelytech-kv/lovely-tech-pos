@@ -32,6 +32,7 @@ from app.models.security import AuditLog
 from app.models.shop_identity import ShopIdentity
 from app.schemas.setup import SetupInitializeIn, SetupInitializeOut
 from app.security.passwords import hash_password
+from app.services.role_seed import seed_default_roles
 
 router = APIRouter(prefix='/setup', tags=['setup'])
 
@@ -547,11 +548,11 @@ def setup_initialize(
             branch.phone = (payload.shop.phone or '').strip() or None
             branch.email = (payload.shop.email or '').strip() or None
 
-        admin_role = db.scalar(select(Role).where(func.upper(Role.code) == 'ADMIN'))
-        if admin_role is None:
-            admin_role = Role(code='ADMIN', name='Administrator', is_system=True)
-            db.add(admin_role)
-            db.flush()
+        # Seed the full security baseline (ADMIN + CASHIER roles, every system
+        # permission and role grants) before creating the first user.  Without
+        # this a fresh install has only an ADMIN role and user creation fails
+        # with "Role CASHIER not configured".
+        admin_role, _cashier_role = seed_default_roles(db)
 
         existing_user = db.scalar(
             select(User).where(User.username == payload.admin.username.strip())

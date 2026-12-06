@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Icon } from '../../components/Icon';
 import { todayLocal } from '../../utils/date';
 import { trackPopup } from '../../ui/popupToast';
+import { filterForExtension, saveBlob } from '../../lib/saveFile';
 
 type Props = {
   codes: string[];
@@ -43,14 +44,11 @@ export function RecoveryCodesDisplay({
     const header = `Lovely Tech POS - Admin Recovery Codes\nGenerated: ${new Date().toLocaleString()}\n\n`;
     const content = header + codes.map((c, i) => `${i + 1}. ${c}`).join('\n') + '\n\nKeep these codes safe. Each can be used only once.\n';
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `lovely-tech-recovery-codes-${todayLocal()}.txt`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    void saveBlob(
+      `lovely-tech-recovery-codes-${todayLocal()}.txt`,
+      blob,
+      filterForExtension('txt'),
+    );
   }
 
   function print() {

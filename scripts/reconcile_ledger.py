@@ -194,10 +194,15 @@ def expected_counts(db) -> dict[str, int]:
     for rec in db.scalars(select(DamageLossRecord)):
         status = (rec.review_status or "").upper()
         prior = restock_prior_status(db, rec.id) if status == "RESTOCKED" else None
+        # A zero-cost damage has no financial effect and intentionally posts no
+        # ledger row, so it must not be counted as a missing source.
+        has_cost = ledger._damage_loss_cost(db, rec) > ZERO
         if rec.source_type != "RETURN" and (status == "APPROVED" or (status == "RESTOCKED" and prior == "APPROVED")):
-            damages += 1
+            if has_cost:
+                damages += 1
         if status == "RESTOCKED" and (prior == "APPROVED" or rec.source_type == "RETURN"):
-            restocks += 1
+            if has_cost:
+                restocks += 1
     counts["DAMAGE_LOSS"] = damages
     counts["DAMAGE_RESTOCK"] = restocks
     return counts
