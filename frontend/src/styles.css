@@ -3975,6 +3975,8 @@ button[aria-label*="close" i]:hover svg,
 @media(max-width:900px){.repair-card-grid{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}}
 
 /* ── Dashboard widget preferences (Chunk 27) ─────────────────────────────── */
+.dashboard-hero{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:1rem;align-items:center;padding:1.25rem}
+@media(max-width:760px){.dashboard-hero{grid-template-columns:1fr}.dashboard-hero .date-time-display{align-items:flex-start!important;text-align:left!important}.dashboard-hero>:last-child{justify-content:flex-start!important}}
 .dashboard-widgets-head{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-top:2px}
 .dashboard-widgets-head .btn-secondary{display:inline-flex;align-items:center;gap:7px}
 .home-widget-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:7px}

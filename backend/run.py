@@ -38,6 +38,44 @@ else:
     BASE_DIR = Path(__file__).resolve().parent
 
 
+def _runtime_log_path() -> Path:
+    """Durable log used when the windowed EXE has no console streams."""
+    configured = os.environ.get("LTPOS_BACKEND_LOG")
+    if configured and configured.strip():
+        return Path(configured.strip())
+    install_dir = os.environ.get("LTPOS_INSTALL_DIR", r"C:\ProgramData\LovelyTechPOS")
+    return Path(install_dir) / "logs" / "backend.log"
+
+
+def _ensure_console_streams() -> None:
+    """Give ``console=False`` builds a place to write diagnostics.
+
+    A PyInstaller windowed EXE has ``sys.stdout``/``sys.stderr`` set to
+    ``None``. Unhandled logging calls either drop the message or, worse, hide
+    the reason a fresh install refused to start. Point both streams at a
+    per-install log file (never the read-only bundle) so startup and migration
+    failures remain reportable by the shop operator.
+    """
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+
+    try:
+        path = _runtime_log_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        stream = open(path, "a", encoding="utf-8", buffering=1)
+    except OSError:
+        # Last resort: never let a missing stream crash the backend.
+        stream = open(os.devnull, "w", encoding="utf-8")
+
+    if sys.stdout is None:
+        sys.stdout = stream
+    if sys.stderr is None:
+        sys.stderr = stream
+
+
+_ensure_console_streams()
+
+
 def _handle_generate_env(argv: list[str]) -> None:
     """Support ``lovely-tech-backend.exe --generate-env`` from the installer.
 
@@ -270,6 +308,89 @@ def run_auto_migrate() -> dict[str, str]:
     return result
 
 
+def _parent_pid() -> int | None:
+    raw = os.environ.get("LTPOS_PARENT_PID", "").strip()
+    if not raw:
+        return None
+    try:
+        pid = int(raw)
+    except ValueError:
+        return None
+    return pid if pid > 0 else None
+
+
+def _parent_is_alive(pid: int) -> bool:
+    """True when the desktop-shell process that spawned us is still running.
+
+    ``os.kill(pid, 0)`` is unsafe on Windows (Python implements non-console
+    signals with TerminateProcess), so query the process handle directly.
+    """
+    if sys.platform != "win32":
+        return True
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+
+    synchronize = 0x00100000
+    wait_timeout = 0x00000102
+    error_access_denied = 5
+
+    handle = kernel32.OpenProcess(synchronize, False, pid)
+    if not handle:
+        # Access denied still means the process exists.
+        return ctypes.get_last_error() == error_access_denied
+    try:
+        return kernel32.WaitForSingleObject(handle, 0) == wait_timeout
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def _start_parent_watchdog() -> None:
+    """Exit the backend if the desktop shell crashes.
+
+    Tauri calls ``stop_backend`` on a normal exit. An unhandled shell crash
+    skips that hook, so the backend would otherwise keep the API port and
+    PostgreSQL work alive as an orphan. The shell passes ``LTPOS_PARENT_PID``
+    when it spawns this EXE (Task Scheduler starts have no parent id and are
+    left alone).
+    """
+    pid = _parent_pid()
+    if pid is None or sys.platform != "win32":
+        return
+
+    import threading
+    import time
+
+    def watch() -> None:
+        misses = 0
+        while True:
+            time.sleep(2)
+            if _parent_is_alive(pid):
+                misses = 0
+                continue
+            misses += 1
+            if misses >= 2:
+                log.warning(
+                    "desktop shell process %s exited; stopping orphaned backend",
+                    pid,
+                )
+                try:
+                    sys.stdout.flush()
+                    sys.stderr.flush()
+                except Exception:
+                    pass
+                os._exit(0)
+
+    threading.Thread(target=watch, name="ltpos-parent-watchdog", daemon=True).start()
+
+
 def main() -> None:
     try:
         run_auto_migrate()
@@ -290,6 +411,10 @@ def main() -> None:
         except Exception:
             pass
         sys.exit(1)
+
+    # A crash of the Tauri shell must not orphan this process for the next
+    # boot (the shell also kills us on a graceful exit).
+    _start_parent_watchdog()
 
     uvicorn.run(
         app,

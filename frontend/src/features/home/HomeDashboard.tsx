@@ -272,16 +272,7 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
   return (
     <div style={{ display: 'grid', gap: '1rem' }}>
       {/* SECTION 1 — Hero */}
-      <div
-        className="glass-panel"
-        style={{
-          padding: '1.25rem',
-          display: 'grid',
-          gridTemplateColumns: 'minmax(0,1fr) auto minmax(0,1fr)',
-          gap: '1rem',
-          alignItems: 'center',
-        }}
-      >
+      <div className="glass-panel dashboard-hero">
         <div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '4px' }}>
         {shopLogo && <img src={shopLogo} alt="" style={{ width: 22, height: 22, borderRadius: 6, objectFit: 'contain', background: 'var(--surface-2)' }} />}
@@ -328,7 +319,7 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
       </div>
 
       {/* SECTION 2 — Today's stats */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.75rem' }}>
         {isAdmin && (
           <button
             type="button"
@@ -408,7 +399,7 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
             gap: '0.75rem',
             marginTop: '1rem',
           }}

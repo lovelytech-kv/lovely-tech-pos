@@ -11,9 +11,10 @@
 //! failed spawn is logged but never blocks the UI: the frontend already has an
 //! offline banner and the operator can start the backend manually.
 
+use std::fs;
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::PathBuf;
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -101,6 +102,27 @@ fn deployment_env_file() -> PathBuf {
         }
     }
     install_dir().join(".env")
+}
+
+/// Durable backend log. The shipped EXE is built with `console=False`, so both
+/// the PyInstaller bootloader and the child's redirected stdout/stderr need a
+/// file sink for diagnosis on the shop laptop.
+fn backend_log_file() -> PathBuf {
+    install_dir().join("logs").join("backend.log")
+}
+
+/// Opening the same path twice is intentional: stdout and stderr need separate
+/// handles so the OS cannot truncate the file when the second stream opens.
+fn open_backend_log() -> Option<fs::File> {
+    let path = backend_log_file();
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .ok()
 }
 
 /// Written by `postgres-setup.ps1` after the bundled cluster is provisioned.
@@ -279,17 +301,58 @@ pub fn start_backend_impl(app: &AppHandle) -> Result<Option<u32>, String> {
     // Chunk 32 — pass the installer-created deployment environment explicitly
     // so the bundled backend resolves the same ProgramData path regardless of
     // the working directory or the desktop shell's process environment.
-    let child = Command::new(&exe)
+    let log_path = backend_log_file();
+    let mut command = Command::new(&exe);
+    command
         .current_dir(&working_dir)
         .env("LTPOS_ENV_FILE", deployment_env_file())
         .env("LTPOS_INSTALL_DIR", install_dir())
         .env("LTPOS_APP_DIR", app_install_dir)
+        .env("LTPOS_BACKEND_LOG", &log_path)
+        // Chunk 35 — lets run.py notice an ungraceful shell crash and exit
+        // instead of leaving an orphaned API server behind.
+        .env("LTPOS_PARENT_PID", std::process::id().to_string());
+
+    // Chunk 35 — console=False already builds a GUI-subsystem EXE; this flag
+    // remains a belt-and-braces guard for anyone building with console=True.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    // Bootloader failures happen before Python configures logging, so give the
+    // child real stdout/stderr handles instead of inheriting the GUI shell's
+    // absent console.
+    match open_backend_log() {
+        Some(file) => {
+            command.stdout(Stdio::from(file));
+        }
+        None => {
+            command.stdout(Stdio::null());
+        }
+    }
+    match open_backend_log() {
+        Some(file) => {
+            command.stderr(Stdio::from(file));
+        }
+        None => {
+            command.stderr(Stdio::null());
+        }
+    }
+
+    let child = command
         .spawn()
         .map_err(|error| format!("Could not start {}: {error}", exe.display()))?;
 
     let pid = child.id();
     *child_slot = Some(child);
-    log(&format!("[backend] started {} (pid {pid})", exe.display()));
+    log(&format!(
+        "[backend] started {} (pid {pid}); log {}",
+        exe.display(),
+        log_path.display()
+    ));
     Ok(Some(pid))
 }
 

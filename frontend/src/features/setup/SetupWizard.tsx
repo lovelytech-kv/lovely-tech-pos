@@ -23,6 +23,26 @@ const STEP_LABELS: Record<0 | 0.5 | 1 | 2 | 3 | 4 | 5, string> = {
 };
 
 const URL_REGEX = /^https?:\/\/.+:\d+$/;
+const USERNAME_REGEX = /^[A-Za-z0-9_.-]+$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function validateAccountUsername(value: string): string | null {
+  const username = value.trim();
+  if (username.length < 3) return 'At least 3 characters';
+  if (username.length > 80) return 'Too long (max 80)';
+  if (!USERNAME_REGEX.test(username)) return 'Only letters, digits, dot, underscore and dash';
+  return null;
+}
+
+function validateAdminPassword(value: string, username: string): string | null {
+  if (value.length < 8) return 'At least 8 characters';
+  if (value.length > 200) return 'Too long (max 200)';
+  if (!value.trim()) return 'Password cannot be only spaces';
+  if (username.trim() && value.toLowerCase() === username.trim().toLowerCase()) {
+    return 'Password must be different from the username';
+  }
+  return null;
+}
 
 async function verifyAdmin(serverUrl: string, username: string, password: string): Promise<{ valid: boolean; shopName?: string; message?: string }> {
   try {
@@ -183,17 +203,22 @@ export function SetupWizard({ onComplete }: Props) {
     const e: Record<string, string> = {};
     if (!shop.name.trim()) e.name = 'Shop name is required';
     else if (shop.name.trim().length > 150) e.name = `Too long (${shop.name.trim().length}/150)`;
+    if (shop.email.trim() && !EMAIL_REGEX.test(shop.email.trim())) {
+      e.email = 'Enter a valid email address (name@example.com)';
+    }
     setErrors(e);
     return Object.keys(e).length === 0;
   }
 
   function validateAdmin(): boolean {
     const e: Record<string, string> = {};
-    if (admin.username.trim().length < 3) e.username = 'At least 3 characters';
-    else if (admin.username.trim().length > 80) e.username = 'Too long (max 80)';
+    const usernameError = validateAccountUsername(admin.username);
+    if (usernameError) e.username = usernameError;
     if (!admin.display_name.trim()) e.display_name = 'Display name is required';
-    if (admin.password.length < 8) e.password = 'At least 8 characters';
-    if (admin.password !== admin.confirm) e.confirm = 'Passwords do not match';
+    const passwordError = validateAdminPassword(admin.password, admin.username);
+    if (passwordError) e.password = passwordError;
+    if (!admin.confirm) e.confirm = 'Please confirm the password';
+    else if (admin.password !== admin.confirm) e.confirm = 'Passwords do not match';
     setErrors(e);
     return Object.keys(e).length === 0;
   }
@@ -330,7 +355,7 @@ export function SetupWizard({ onComplete }: Props) {
                     onClick={() => void testClientConn()}
                     disabled={!canClientTest}
                   >
-                    {testingClient ? 'Testing…' : 'Test'}
+                    {testingClient ? <><span className="spinner" /> Testing…</> : 'Test'}
                   </button>
                 </div>
                 <small className="muted" style={{ fontSize: '0.7rem' }}>{clientServerUrl.length}/255 · Format: http://host:port</small>
@@ -401,7 +426,7 @@ export function SetupWizard({ onComplete }: Props) {
                 <button className="btn-secondary" onClick={() => setStep(0)} disabled={joiningClient}><Icon name="arrow-left" size={16} /> Back</button>
               )}
               <button className="btn-primary" onClick={() => void submitClientJoin()} disabled={!canClientJoin || joiningClient}>
-                {joiningClient ? 'Joining…' : 'Join as Client'}
+                {joiningClient ? <><span className="spinner" /> Joining…</> : 'Join as Client'}
               </button>
             </div>
           </>
@@ -513,7 +538,7 @@ export function SetupWizard({ onComplete }: Props) {
               <p className="muted" style={{ fontSize: '0.85rem', margin: 0 }}>This appears on receipts, login and header.</p>
               <div className="setup-form-row">
                 <label>Shop Name *</label>
-                <input autoFocus value={shop.name} onChange={(e) => setShop({ ...shop, name: e.target.value })} placeholder="e.g. Lovely Tech" maxLength={150} className={errors.name ? 'input-error' : ''} />
+                <input autoFocus value={shop.name} onChange={(e) => { setShop({ ...shop, name: e.target.value }); if (errors.name) setErrors((p) => ({ ...p, name: '' })); }} placeholder="e.g. Lovely Tech" maxLength={150} aria-invalid={!!errors.name} className={errors.name ? 'input-error' : ''} />
                 <small className="muted" style={{ fontSize: '0.7rem' }}>{shop.name.length}/150</small>
                 {errors.name && <span className="setup-error">{errors.name}</span>}
               </div>
@@ -530,8 +555,9 @@ export function SetupWizard({ onComplete }: Props) {
                 </div>
                 <div className="setup-form-row">
                   <label>Email</label>
-                  <input type="email" value={shop.email} onChange={(e) => setShop({ ...shop, email: e.target.value })} placeholder="shop@example.com" maxLength={120} />
+                  <input type="email" value={shop.email} onChange={(e) => { setShop({ ...shop, email: e.target.value }); if (errors.email) setErrors((p) => ({ ...p, email: '' })); }} placeholder="shop@example.com" maxLength={120} aria-invalid={!!errors.email} className={errors.email ? 'input-error' : ''} />
                   <small className="muted" style={{ fontSize: '0.7rem' }}>{shop.email.length}/120</small>
+                  {errors.email && <span className="setup-error">{errors.email}</span>}
                 </div>
               </div>
             </div>
@@ -549,13 +575,13 @@ export function SetupWizard({ onComplete }: Props) {
               <p className="muted" style={{ fontSize: '0.85rem', margin: 0 }}>First admin account. Use this to log in after setup.</p>
               <div className="setup-form-row">
                 <label>Username *</label>
-                <input autoFocus value={admin.username} onChange={(e) => setAdmin({ ...admin, username: e.target.value })} placeholder="admin" maxLength={80} autoComplete="off" className={errors.username ? 'input-error' : ''} />
-                <small className="muted" style={{ fontSize: '0.7rem' }}>At least 3 characters, must be unique</small>
+                <input autoFocus value={admin.username} onChange={(e) => { setAdmin({ ...admin, username: e.target.value }); if (errors.username) setErrors((p) => ({ ...p, username: '' })); }} placeholder="admin" maxLength={80} autoComplete="off" aria-invalid={!!errors.username} className={errors.username ? 'input-error' : ''} />
+                <small className="muted" style={{ fontSize: '0.7rem' }}>3+ characters: letters, digits, dot, underscore or dash</small>
                 {errors.username && <span className="setup-error">{errors.username}</span>}
               </div>
               <div className="setup-form-row">
                 <label>Display Name *</label>
-                <input value={admin.display_name} onChange={(e) => setAdmin({ ...admin, display_name: e.target.value })} placeholder="Your name" maxLength={150} className={errors.display_name ? 'input-error' : ''} />
+                <input value={admin.display_name} onChange={(e) => { setAdmin({ ...admin, display_name: e.target.value }); if (errors.display_name) setErrors((p) => ({ ...p, display_name: '' })); }} placeholder="Your name" maxLength={150} aria-invalid={!!errors.display_name} className={errors.display_name ? 'input-error' : ''} />
                 {errors.display_name && <span className="setup-error">{errors.display_name}</span>}
               </div>
               <div className="setup-form-row">
@@ -564,28 +590,29 @@ export function SetupWizard({ onComplete }: Props) {
                   <input
                     type={showPassword ? 'text' : 'password'}
                     value={admin.password}
-                    onChange={(e) => setAdmin({ ...admin, password: e.target.value })}
+                    onChange={(e) => { setAdmin({ ...admin, password: e.target.value }); if (errors.password) setErrors((p) => ({ ...p, password: '' })); }}
                     placeholder="At least 8 characters"
                     maxLength={200}
                     autoComplete="new-password"
+                    aria-invalid={!!errors.password}
                     className={errors.password ? 'input-error' : ''}
                   />
                   <button type="button" className="pwd-toggle-btn" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? 'Hide password' : 'Show password'}>
                     {showPassword ? <Icon name="eye-off" size={16} /> : <Icon name="eye" size={16} />}
                   </button>
                 </div>
-                <small className="muted" style={{ fontSize: '0.7rem' }}>At least 8 characters ({admin.password.length}/8)</small>
+                <small className="muted" style={{ fontSize: '0.7rem' }}>At least 8 characters, not only spaces, different from the username ({admin.password.length}/8)</small>
                 {errors.password && <span className="setup-error">{errors.password}</span>}
               </div>
               <div className="setup-form-row">
                 <label>Confirm Password *</label>
-                <input type={showPassword ? 'text' : 'password'} value={admin.confirm} onChange={(e) => setAdmin({ ...admin, confirm: e.target.value })} placeholder="Re-enter password" maxLength={200} autoComplete="new-password" className={errors.confirm ? 'input-error' : ''} />
+                <input type={showPassword ? 'text' : 'password'} value={admin.confirm} onChange={(e) => { setAdmin({ ...admin, confirm: e.target.value }); if (errors.confirm) setErrors((p) => ({ ...p, confirm: '' })); }} placeholder="Re-enter password" maxLength={200} autoComplete="new-password" aria-invalid={!!errors.confirm} className={errors.confirm ? 'input-error' : ''} />
                 {errors.confirm && <span className="setup-error">{errors.confirm}</span>}
               </div>
             </div>
             <div className="setup-actions">
               <button className="btn-secondary" onClick={() => setStep(2)} disabled={submitting}><Icon name="arrow-left" size={16} /> Back</button>
-              <button className="btn-primary" onClick={submitServer} disabled={submitting}>{submitting ? 'Creating account…' : 'Create Account & Continue'}</button>
+              <button className="btn-primary" onClick={submitServer} disabled={submitting}>{submitting ? <><span className="spinner" /> Creating account…</> : 'Create Account & Continue'}</button>
             </div>
           </>
         )}

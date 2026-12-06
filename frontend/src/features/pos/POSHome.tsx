@@ -431,17 +431,21 @@ useEffect(() => {
   function edit(id:string,k:'quantity'|'price'|'discount',v:string){setCart(c=>c.map(x=>x.line_id===id?{...x,[k]:v}:x))}
   function setWarrantyOverride(id:string, value:string){setCart(c=>c.map(x=>x.line_id===id?{...x,warranty_override:value==='DEFAULT'?null:{...(x.warranty_default||{warranty_type:'NONE'}),warranty_type:value,duration_value:value==='DAYS'||value==='MONTHS'?(x.warranty_override?.duration_value||x.warranty_default?.duration_value||null):null,custom_rule:value==='CUSTOM'?(x.warranty_override?.custom_rule||x.warranty_default?.custom_rule||''):null}}:x))}
 
-  async function writeReceipt(w: Window, sale: any, shop: { getShopName: () => string; getLogoDataUrl: (forcedTheme?: 'light' | 'dark') => string | null }, fullShop?: any, template?: ReceiptTemplate) {
+  async function writeReceipt(w: Window, sale: any, shop: { getShopName: () => string; getLogoDataUrl: (forcedTheme?: 'light' | 'dark') => string | null }, fullShop?: any, template?: ReceiptTemplate): Promise<boolean> {
   try {
-    if (!w || w.closed) return;
+    if (!w || w.closed) return false;
     const html = await buildReceiptHTML(sale, shop, fullShop, template ?? invoiceTemplate);
-    if (!w || w.closed) return;
+    if (!w || w.closed) return false;
     w.document.open();
     w.document.write(html);
     w.document.close();
     restorePopupToasts(w);
-  } catch {
-    // ignore
+    return true;
+  } catch (e) {
+    // A silent failure here left the operator with a blank "Preparing receipt…"
+    // window after a completed sale. Surface the reason instead.
+    onError(`Could not prepare the receipt: ${(e as Error).message}`);
+    return false;
   }
 }
 
@@ -451,7 +455,11 @@ useEffect(() => {
     onError('Print popup was blocked. Please allow popups for this site and try again.');
     return;
   }
-  void writeReceipt(w, sale, shop, fullShop, invoiceTemplate);
+  void writeReceipt(w, sale, shop, fullShop, invoiceTemplate).then((ok) => {
+    if (!ok) {
+      try { w.close(); } catch { /* ignore */ }
+    }
+  });
 }
   function openPrintWindow(): Window | null {
     try {
@@ -539,8 +547,7 @@ useEffect(() => {
           // apply without restarting the app. Falls back to cache/built-in.
           const printTemplate = await loadDefaultTemplate('80mm');
           setInvoiceTemplate(printTemplate);
-          await writeReceipt(preOpenedPrintWindow, result, shop, fullShop, printTemplate);
-          printed = true;
+          printed = await writeReceipt(preOpenedPrintWindow, result, shop, fullShop, printTemplate);
         }
       } catch(e) {
         const msg = (e as Error).message;
