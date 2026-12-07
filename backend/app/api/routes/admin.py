@@ -260,6 +260,9 @@ def reset_user_password(payload: CashierResetIn, user: User=Depends(admin_user),
 def create_expense_category(payload:dict,user:User=Depends(admin_user),db:Session=Depends(db_session)):
     name=str(payload.get('name','')).strip()
     if not name: raise HTTPException(400,'Category name is required')
+    if len(name)>120: raise HTTPException(400,'Category name is too long (max 120 characters)')
+    existing=db.scalar(select(ExpenseCategory).where(func.lower(ExpenseCategory.name)==name.lower()))
+    if existing is not None: raise HTTPException(409,'An expense category with this name already exists')
     row=ExpenseCategory(name=name,is_system=False,is_active=True); db.add(row); db.flush()
     db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='EXPENSE_CATEGORY_CREATED',entity_type='EXPENSE_CATEGORY',entity_id=row.id,timestamp=datetime.now(timezone.utc),after_json={'name':row.name,'is_system':row.is_system,'is_active':row.is_active}))
     db.commit(); return {'id':str(row.id),'name':row.name}

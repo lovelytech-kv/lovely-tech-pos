@@ -149,17 +149,17 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
       } catch (e) {
         console.warn('[HomeDashboard] recent sales failed:', e);
       }
+      try {
+        setTargets(
+          await api('/reports/target-progress', {
+            method: 'POST',
+            body: JSON.stringify({ start: today, end: today }),
+          }),
+        );
+      } catch (e) {
+        console.warn('[HomeDashboard] target-progress failed:', e);
+      }
       if (isAdmin) {
-        try {
-          setTargets(
-            await api('/reports/target-progress', {
-              method: 'POST',
-              body: JSON.stringify({ start: today, end: today }),
-            }),
-          );
-        } catch (e) {
-          console.warn('[HomeDashboard] target-progress failed:', e);
-        }
         try {
           setPendingCosts(await api('/purchases/pending-costs'));
         } catch (e) {
@@ -268,6 +268,15 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
       return Number.isFinite(stock) && Number.isFinite(threshold) && stock <= threshold;
     })
     .sort((a, b) => Number(a?.stock ?? 0) - Number(b?.stock ?? 0));
+
+  // Cashiers see sales targets only.  The backend nulls profit fields for
+  // non-Admin roles, but filtering here also guarantees no profit row leaks
+  // through if a future target type is added.
+  const targetRows = targets.filter((t: any) => {
+    if (t?.target_value == null || t?.percentage == null) return false;
+    if (!isAdmin && String(t?.target_type || '').toUpperCase().includes('PROFIT')) return false;
+    return true;
+  });
 
   return (
     <div style={{ display: 'grid', gap: '1rem' }}>
@@ -520,17 +529,17 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
           </div>
         )}
 
-        {isAdmin && isWidgetOn('target_progress') && (
+        {isWidgetOn('target_progress') && (
           <div className="surface-card" style={{ padding: '1rem' }}>
             <WidgetHead title="Target Progress" onClose={() => closeWidget(WIDGET_HIDDEN.target_progress)} />
-            {targets.length === 0 ? (
+            {targetRows.length === 0 ? (
               <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>No active targets.</p>
             ) : (
-              targets.map((t: any) => (
+              targetRows.map((t: any) => (
                 <div key={t.target_id} className="target-row">
                   <span>{String(t.target_type).replaceAll('_', ' ')}</span>
                   <progress max="100" value={Math.min(100, Number(t.percentage) || 0)} />
-                  <b>{t.percentage == null ? 'Active' : `${Number(t.percentage).toFixed(1)}%`}</b>
+                  <b>{Number(t.percentage).toFixed(1)}%</b>
                 </div>
               ))
             )}

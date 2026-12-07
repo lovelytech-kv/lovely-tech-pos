@@ -4,6 +4,7 @@ import { Icon } from '../../components/Icon';
 import { todayLocal } from '../../utils/date';
 import { moneyInputProps, intInputProps } from '../../utils/numberInput';
 import { useModal } from '../../ui/modals';
+import { notifyCashChanged } from '../../lib/cashEvents';
 
 const DENOMS = [5000, 2000, 1000, 500, 100, 50, 20] as const;
 const today = () => todayLocal();
@@ -55,6 +56,7 @@ export function DayEnd({ isAdmin = false, onError }: Props) {
     try {
       setBusy(true);
       await api('/day/start', { method: 'POST', body: JSON.stringify({ business_date: today(), opening_cash: openingCash, denominations: Object.fromEntries(DENOMS.map(d => [String(d), Number(openingDenoms[String(d)] || 0)])) }) });
+      notifyCashChanged();
       await load();
     } catch (e) { onError?.((e as Error).message); } finally { setBusy(false); }
   }
@@ -75,7 +77,7 @@ export function DayEnd({ isAdmin = false, onError }: Props) {
 
   async function shiftEnd() {
     if (!status?.day_session_id || busy) return;
-    try { setBusy(true); await closeAfterBackup('/day/shift-end', { start: status.business_date, end: status.business_date }, 'Shift End'); await load(); }
+    try { setBusy(true); await closeAfterBackup('/day/shift-end', { start: status.business_date, end: status.business_date }, 'Shift End'); notifyCashChanged(); await load(); }
     catch (e) { onError?.((e as Error).message); } finally { setBusy(false); }
   }
 
@@ -87,13 +89,13 @@ export function DayEnd({ isAdmin = false, onError }: Props) {
 
   async function addReload() {
     if (!status?.day_session_id || !reload || busy) return;
-    try { setBusy(true); await api('/day/reload', { method: 'POST', body: JSON.stringify({ day_session_id: status.day_session_id, provider: reloadProvider, amount: reload }) }); setReload(''); await load(); }
+    try { setBusy(true); await api('/day/reload', { method: 'POST', body: JSON.stringify({ day_session_id: status.day_session_id, provider: reloadProvider, amount: reload }) }); notifyCashChanged(); setReload(''); await load(); }
     catch (e) { onError?.((e as Error).message); } finally { setBusy(false); }
   }
 
   async function addCashIn() {
     if (!cashIn || busy) return;
-    try { setBusy(true); await api('/day/cash-in', { method: 'POST', body: JSON.stringify({ amount: cashIn, note: 'POS cash-in' }) }); setCashIn(''); await load(); }
+    try { setBusy(true); await api('/day/cash-in', { method: 'POST', body: JSON.stringify({ amount: cashIn, note: 'POS cash-in' }) }); notifyCashChanged(); setCashIn(''); await load(); }
     catch (e) { onError?.((e as Error).message); } finally { setBusy(false); }
   }
 
@@ -105,6 +107,7 @@ export function DayEnd({ isAdmin = false, onError }: Props) {
       setBusy(true);
       const done = await closeAfterBackup(`/day/${status.day_session_id}/end`, { actual_cash: String(counted), denominations: Object.fromEntries(DENOMS.map(d => [String(d), Number(counts[String(d)] || 0)])), reason: reason.trim(), note: note.trim() || null, version: status.version }, 'Day End');
       if (!done) return;
+      notifyCashChanged();
       setCounts({}); setCashCountStarted(false); setReason(''); setNote(''); await load();
     } catch (e) { onError?.((e as Error).message); } finally { setBusy(false); }
   }

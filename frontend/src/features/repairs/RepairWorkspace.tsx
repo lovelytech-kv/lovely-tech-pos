@@ -5,6 +5,7 @@ import { moneyInputProps, intInputProps } from '../../utils/numberInput';
 import { escapeHtml } from '../../utils/escapeHtml';
 import { useModal } from '../../ui/modals';
 import { printHtml } from '../../lib/printHtml';
+import { notifyCashChanged } from '../../lib/cashEvents';
 
 export type RepairRow = {
   repair_id: string;
@@ -520,6 +521,7 @@ function RepairDetailPanel({
       payment_type: 'RECEIPT',
       idempotency_key: paymentKey,
     });
+    notifyCashChanged();
 
     setPaymentAmount('');
     setPaymentReference('');
@@ -589,6 +591,7 @@ function RepairDetailPanel({
         `/repairs/${detail.repair_id}/payments/${payment.id}/reverse?reason=${encodeURIComponent(reason.trim())}&admin_password=${encodeURIComponent(pw)}`,
         { method: 'POST' },
       );
+      notifyCashChanged();
       await onReload();
     } catch (error) {
       onError((error as Error).message);

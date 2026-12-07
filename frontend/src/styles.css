@@ -2056,11 +2056,20 @@ html[data-theme="dark"] .sh-status-ok { color: #4ade80 !important; }
 }
 .return-line > div {
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 .return-line > input,
-.return-line > select {
+.return-line > select,
+.exchange-new-line > input {
   width: 100%;
   min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
 }
 @media (max-width: 1100px) {
   .return-line {
@@ -2756,6 +2765,215 @@ html[data-theme="dark"] .sh-status-ok { color: #4ade80 !important; }
     0 2px 20px rgba(var(--accent-rgb), 0.38),
     inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
+
+/* Chunk 40 — Live Expected Cash badge in the header. */
+.header-cash-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border-radius: var(--radius-full);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  backdrop-filter: blur(8px);
+  background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.12), rgba(var(--accent-rgb), 0.03));
+  border: 1px solid rgba(var(--accent-rgb), 0.32);
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+.header-cash-pill-icon {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.header-cash-pill-label {
+  color: var(--muted);
+  font-weight: var(--fw-medium);
+}
+.header-cash-pill-label-short {
+  display: none;
+  color: var(--muted);
+  font-weight: var(--fw-medium);
+}
+.header-cash-pill-value {
+  color: var(--text);
+  font-weight: var(--fw-bold);
+  letter-spacing: -0.01em;
+}
+[data-theme="dark"] .header-cash-pill {
+  background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.24), rgba(var(--accent-rgb), 0.06));
+  border-color: rgba(var(--accent-rgb), 0.46);
+}
+@media (max-width: 1240px) {
+  .header-cash-pill-label { display: none; }
+  .header-cash-pill-label-short { display: inline; }
+}
+/* Keep the cash label and amount readable on narrow header widths by dropping
+   the secondary date pill and the duplicated user name (avatar + role remain). */
+@media (max-width: 1080px) {
+  .header-date-pill { display: none; }
+  .app-header-user-text { display: none; }
+  .app-header-title h1 { max-width: min(200px, 22vw); }
+  .header-time-pill { font-size: var(--text-base); padding: 5px 10px 5px 9px; }
+  .header-cash-pill { gap: 5px; padding: 5px 10px; }
+}
+
+/* Chunk 40 — Guided exchange modal (Returns tab). */
+.exchange-modal {
+  width: min(820px, 96vw);
+  max-height: 92vh;
+  overflow-y: auto;
+}
+.exchange-modal .modal-body { display: flex; flex-direction: column; gap: 0.75rem; }
+.exchange-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.exchange-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+.exchange-step b {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--line);
+  color: var(--text);
+  font-size: 10px;
+}
+.exchange-step.active {
+  border-color: rgba(var(--accent-rgb), 0.5);
+  background: rgba(var(--accent-rgb), 0.12);
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+}
+.exchange-step.active b { background: var(--accent); color: #fff; }
+.exchange-step.done { color: var(--text); }
+.exchange-step.done b { background: rgba(var(--accent-rgb), 0.2); color: var(--accent); }
+.exchange-step-body { display: grid; gap: 0.65rem; }
+.exchange-label { font-size: var(--text-sm); font-weight: var(--fw-semibold); color: var(--text); }
+.exchange-result { width: 100%; text-align: left; }
+.exchange-result > span { display: inline-flex; align-items: center; gap: 8px; }
+.exchange-result > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.exchange-result > div b,
+.exchange-result > div small { overflow: hidden; text-overflow: ellipsis; }
+.exchange-result > div small { color: var(--muted); }
+.exchange-serial-picker {
+  padding: 0.65rem;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-md);
+}
+.exchange-new-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) 74px 120px auto;
+  gap: 8px;
+  align-items: center;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+.exchange-new-line > div { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.exchange-new-line b,
+.exchange-new-line small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exchange-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0.35rem 0 0.75rem;
+}
+.exchange-summary.single { grid-template-columns: minmax(0, 1fr); }
+.exchange-summary > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+.exchange-summary span {
+  font-size: var(--text-xs);
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.exchange-summary b { font-size: var(--text-lg); font-variant-numeric: tabular-nums; }
+.exchange-summary .positive { border-color: rgba(var(--accent-rgb), 0.4); }
+.exchange-summary .negative { border-color: var(--color-danger); }
+.exchange-summary .negative b { color: var(--color-danger); }
+.exchange-review-meta { display: flex; flex-direction: column; gap: 2px; font-size: var(--text-sm); }
+.exchange-review-meta small { color: var(--muted); }
+.exchange-success { display: grid; gap: 0.85rem; }
+@media (max-width: 720px) {
+  .exchange-new-line { grid-template-columns: minmax(0, 1fr) 70px; }
+  .exchange-summary { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Chunk 40 — Customer unified history timeline. */
+.customer-timeline { display: flex; flex-direction: column; gap: 6px; }
+.panel .timeline-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto 18px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 11px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.panel .timeline-row:hover {
+  border-color: rgba(var(--accent-rgb), 0.42);
+  background: rgba(var(--accent-rgb), 0.08);
+  color: var(--text);
+}
+.timeline-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(var(--accent-rgb), 0.14);
+  color: var(--accent);
+}
+.timeline-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.panel .timeline-title { display: inline-flex; align-items: center; gap: 8px; font-weight: var(--fw-semibold); font-size: var(--text-sm); min-width: 0; color: var(--text); }
+.timeline-badge {
+  padding: 1px 7px;
+  border-radius: var(--radius-full);
+  border: 1px solid rgba(var(--accent-rgb), 0.34);
+  background: rgba(var(--accent-rgb), 0.1);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: var(--fw-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.panel .timeline-meta { color: var(--muted); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel .timeline-amount { color: var(--text); font-variant-numeric: tabular-nums; font-size: var(--text-sm); }
+[data-theme="dark"] .panel .timeline-row { background: rgba(255, 255, 255, 0.03); border-color: var(--line); }
+[data-theme="dark"] .panel .timeline-row:hover { background: rgba(var(--accent-rgb), 0.14); border-color: rgba(var(--accent-rgb), 0.42); }
+
+/* Chunk 40 — New expense category button sits beside the dropdown. */
+.category-select-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.category-select-row > select { flex: 1 1 auto; min-width: 0; }
 
 /* ── Phase D — Micro-animations (targeted). ── */
 @keyframes fadeIn {
