@@ -438,5 +438,14 @@ describe('discovery resolver', () => {
       const promise = getApiBaseUrl();
       await expect(promise).rejects.toThrow('Automatic server discovery failed');
     });
+
+    it('preserves the discovery error code so the boot screen can offer manual fallback (Chunk 41)', async () => {
+      vi.stubEnv('VITE_API_BASE', '/api/v1');
+      Object.defineProperty(window, 'location', { value: { protocol: 'tauri:', hostname: 'localhost' }, writable: true, configurable: true });
+      vi.mocked(invoke).mockResolvedValue([]);
+      installRemoteFetch(() => Promise.reject(new TypeError('unreachable')));
+
+      await expect(getApiBaseUrl()).rejects.toMatchObject({ code: 'NO_SERVERS', candidatesTried: 0 });
+    });
   });
 });

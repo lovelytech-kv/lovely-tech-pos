@@ -4,6 +4,7 @@ import { Icon } from '../../components/Icon';
 import { UserCreateModal } from './UserCreateModal';
 import { UserEditModal } from './UserEditModal';
 import { UserResetPasswordModal } from './UserResetPasswordModal';
+import { RolePermissionsManager } from './RolePermissionsManager';
 
 type Props = {
   isAdmin: boolean;
@@ -59,6 +60,7 @@ export function UserManagement({ isAdmin, onError }: Props) {
   const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
+  const [showRoles, setShowRoles] = useState(false);
   const [editUser, setEditUser] = useState<UserRow | null>(null);
   const [resetUser, setResetUser] = useState<UserRow | null>(null);
   const debounceRef = useRef<number | null>(null);
@@ -103,7 +105,12 @@ export function UserManagement({ isAdmin, onError }: Props) {
           <h2>Users</h2>
           <p className="muted">Create and manage cashier and admin accounts.</p>
         </div>
-        <button className="primary" onClick={() => setShowCreate(true)}>+ Create User</button>
+        <div className="button-row">
+          <button className="ghost" onClick={() => setShowRoles(true)}>
+            <Icon name="shield-check" size={15} /> Manage Roles
+          </button>
+          <button className="primary" onClick={() => setShowCreate(true)}>+ Create User</button>
+        </div>
       </div>
 
       <div className="form-grid compact" style={{ marginBottom: '0.75rem' }}>
@@ -207,6 +214,9 @@ export function UserManagement({ isAdmin, onError }: Props) {
           onClose={() => setResetUser(null)}
           onSuccess={() => { setResetUser(null); void load(offset); }}
         />
+      )}
+      {showRoles && (
+        <RolePermissionsManager onClose={() => setShowRoles(false)} />
       )}
     </section>
   );

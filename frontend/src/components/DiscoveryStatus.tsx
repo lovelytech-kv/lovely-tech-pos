@@ -5,6 +5,26 @@ import type { DiscoveryError } from '../services/discovery';
 
 type Phase = 'discovering' | 'ready' | 'failed';
 
+/** Chunk 41 — a CLIENT must never wait forever on identity verification. */
+const CLIENT_VERIFY_TIMEOUT_MS = 5000;
+
+function withDeadline<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      const error = new Error(
+        `The server was found but its identity could not be verified within ${Math.round(timeoutMs / 1000)} seconds.`,
+      ) as DiscoveryError;
+      error.code = 'TIMEOUT';
+      error.candidatesTried = 0;
+      reject(error);
+    }, timeoutMs);
+    promise.then(
+      (value) => { window.clearTimeout(timer); resolve(value); },
+      (err) => { window.clearTimeout(timer); reject(err); },
+    );
+  });
+}
+
 export function DiscoveryStatus({ onReady, onConfigureManual }: { onReady: () => void; onConfigureManual: () => void }) {
   const [phase, setPhase] = useState<Phase>('discovering');
   const [error, setError] = useState<DiscoveryError | null>(null);
@@ -16,7 +36,13 @@ export function DiscoveryStatus({ onReady, onConfigureManual }: { onReady: () =>
     setBusy(true);
     setError(null);
     try {
-      await ensureApiBaseResolved();
+      const effectiveRole = getInjectedMachineRole();
+      // SERVER startup may take up to 30s while migrations run. A CLIENT is
+      // capped at 5s so a changed Shop UUID / failed identity check cannot
+      // leave the boot screen hanging forever.
+      await (effectiveRole === 'CLIENT'
+        ? withDeadline(ensureApiBaseResolved(), CLIENT_VERIFY_TIMEOUT_MS)
+        : ensureApiBaseResolved());
       setPhase('ready');
       onReady();
     } catch (err) {
@@ -25,6 +51,15 @@ export function DiscoveryStatus({ onReady, onConfigureManual }: { onReady: () =>
       (discoveryError as any).candidatesTried = (discoveryError as any).candidatesTried ?? 0;
       setError(discoveryError);
       setPhase('failed');
+      // Verification failed (e.g. the Shop UUID changed). Do not strand the
+      // user on a dead retry loop — offer the manual IP form immediately.
+      // A SERVER startup timeout is different: the local backend must start.
+      if (
+        discoveryError.code === 'IDENTITY_MISMATCH' ||
+        (discoveryError.code === 'TIMEOUT' && getInjectedMachineRole() !== 'SERVER')
+      ) {
+        onConfigureManual();
+      }
     } finally {
       setBusy(false);
     }
@@ -64,8 +99,20 @@ export function DiscoveryStatus({ onReady, onConfigureManual }: { onReady: () =>
             <p className="muted">
               {serverStarting
                 ? 'Waiting for the local Lovely Tech POS backend to finish starting (up to 30 seconds)…'
-                : 'Looking for the Lovely Tech POS server on the LAN…'}
+                : 'Looking for the Lovely Tech POS server on the LAN and verifying its identity…'}
             </p>
+            {!serverStarting && (
+              <>
+                <p className="muted discovery-hint">
+                  Verification stops automatically after 5 seconds. If the server IP changed, connect manually.
+                </p>
+                <div className="discovery-actions">
+                  <button type="button" className="ghost" onClick={onConfigureManual}>
+                    Force Manual Connection
+                  </button>
+                </div>
+              </>
+            )}
           </>
         ) : (
           <>
@@ -79,9 +126,11 @@ export function DiscoveryStatus({ onReady, onConfigureManual }: { onReady: () =>
                 ? ' No advertised servers were found on the network.'
                 : error?.code === 'IDENTITY_MISMATCH'
                   ? ' A reachable server did not identify itself as a Lovely Tech POS server.'
-                  : serverStarting
-                    ? ''
-                    : ' Check that the server laptop is on and on the same LAN.'}
+                  : error?.code === 'TIMEOUT'
+                    ? ' Identity verification took too long. Enter the server IP manually to continue.'
+                    : serverStarting
+                      ? ''
+                      : ' Check that the server laptop is on and on the same LAN.'}
             </p>
             <div className="discovery-actions">
               <button className="primary" disabled={busy} onClick={retry}>
@@ -89,7 +138,7 @@ export function DiscoveryStatus({ onReady, onConfigureManual }: { onReady: () =>
               </button>
               {!serverStarting && (
                 <button className="ghost" disabled={busy} onClick={onConfigureManual}>
-                  Configure server manually
+                  Force Manual Connection
                 </button>
               )}
             </div>
