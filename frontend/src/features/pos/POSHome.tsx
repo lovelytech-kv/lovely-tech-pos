@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { api, apiBlob, serverLogout } from '../../api/client';
 import { money, moneyAdd, moneySub, moneyTimesQty, moneyPositive } from '../../services/money';
 import { DashboardLayout } from '../../layouts/DashboardLayout';
@@ -17,6 +17,7 @@ import { UserManagement } from '../users/UserManagement';
 import { moneyInputProps, intInputProps, signedIntInputProps } from '../../utils/numberInput';
 import { todayLocal } from '../../utils/date';
 import { nowServer } from '../../lib/time';
+import { notifyCashChanged } from '../../lib/cashEvents';
 import { filterForExtension, saveBlob } from '../../lib/saveFile';
 import { escapeHtml } from '../../utils/escapeHtml';
 import { toast } from '../../ui/toast';
@@ -146,19 +147,172 @@ export function POSHome({user,onLogout}:{user:User,onLogout:()=>void}) {
   }
   return <DashboardLayout user={user} activeKey={tab} onNavigate={navigate} onLogout={doLogout} headerActions={tab!=='Sales'&&<button type="button" className="app-header-action" onClick={()=>navigate('Sales')}>+ New Sale</button>}>
     {error&&<div className="error-banner" role="alert"><span>{error}</span><button className="error-dismiss" aria-label="Dismiss error" onClick={()=>setError('')}><Icon name="close-x" size={16} /></button></div>}
-    {tab==='Dashboard'&&<HomeDashboard user={user} onNavigate={navigate}/>} {tab==='Customers'&&<CustomersTab onError={setError}/>} {tab==='Items'&&<ItemsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Sales'&&<SalesTab isAdmin={isAdmin} onError={setError} onNavigate={setTab}/>} {tab==='SalesHistory'&&<SalesHistory isAdmin={isAdmin} onError={setError} onNavigate={setTab} user={user}/>} {tab==='Returns'&&<ReturnsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Repairs'&&<><RepairForm onError={setError} /><RepairWorkspace isAdmin={isAdmin} onError={setError}/></>} {tab==='Warranty'&&<WarrantyWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Stock'&&<StockMovements onError={setError}/>} {tab==='Purchases'&&<Purchases isAdmin={isAdmin} onError={setError} initialStatusFilter={purchasesNavStatus}/>} {tab==='Expenses'&&<ExpensesTab onError={setError}/>} {tab==='Cash/Day'&&<DayEnd isAdmin={isAdmin} onError={setError}/>} {tab==='Reports'&&<ReportsTab isAdmin={isAdmin} onError={setError}/>} {tab==='Documents'&&<DocumentsTab onError={setError}/>} {tab==='Settings'&&<SettingsPanel isAdmin={isAdmin}/>} {tab==='Admin'&&isAdmin&&<AdminTab onError={setError}/>} {tab==='Users'&&isAdmin&&<UserManagement isAdmin={isAdmin} onError={setError}/>} {tab==='Backup'&&isAdmin&&<BackupTab isAdmin={isAdmin} onError={setError} onNavigate={navigate}/>} {tab==='ErrorLogs'&&isAdmin&&<ErrorLogPanel onError={setError}/>}
+    {tab==='Dashboard'&&<HomeDashboard user={user} onNavigate={navigate}/>} {tab==='Customers'&&<CustomersTab onError={setError}/>} {tab==='Items'&&<ItemsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Sales'&&<SalesTab isAdmin={isAdmin} onError={setError} onNavigate={setTab}/>} {tab==='SalesHistory'&&<SalesHistory isAdmin={isAdmin} onError={setError} onNavigate={setTab} user={user}/>} {tab==='Returns'&&<ReturnsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Repairs'&&<><RepairForm onError={setError} /><RepairWorkspace isAdmin={isAdmin} onError={setError}/></>} {tab==='Warranty'&&<WarrantyWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Stock'&&<StockMovements onError={setError}/>} {tab==='Purchases'&&<Purchases isAdmin={isAdmin} onError={setError} initialStatusFilter={purchasesNavStatus}/>} {tab==='Expenses'&&<ExpensesTab isAdmin={isAdmin} onError={setError}/>} {tab==='Cash/Day'&&<DayEnd isAdmin={isAdmin} onError={setError}/>} {tab==='Reports'&&<ReportsTab isAdmin={isAdmin} onError={setError}/>} {tab==='Documents'&&<DocumentsTab onError={setError}/>} {tab==='Settings'&&<SettingsPanel isAdmin={isAdmin}/>} {tab==='Admin'&&isAdmin&&<AdminTab onError={setError}/>} {tab==='Users'&&isAdmin&&<UserManagement isAdmin={isAdmin} onError={setError}/>} {tab==='Backup'&&isAdmin&&<BackupTab isAdmin={isAdmin} onError={setError} onNavigate={navigate}/>} {tab==='ErrorLogs'&&isAdmin&&<ErrorLogPanel onError={setError}/>}
   </DashboardLayout>;
 }
 
+type CustomerEventKind = 'SALE' | 'RETURN' | 'REPAIR' | 'WARRANTY' | 'SETTLEMENT';
+type CustomerEvent = {
+  key: string;
+  kind: CustomerEventKind;
+  date: string | null;
+  title: string;
+  subtitle: string;
+  amount: string | number | null;
+  raw: any;
+};
+
+const CUSTOMER_EVENT_META: Record<CustomerEventKind, { label: string; icon: 'receipt' | 'return-undo' | 'wrench' | 'shield-check' | 'wallet' }> = {
+  SALE: { label: 'Sale', icon: 'receipt' },
+  RETURN: { label: 'Return', icon: 'return-undo' },
+  REPAIR: { label: 'Repair', icon: 'wrench' },
+  WARRANTY: { label: 'Warranty', icon: 'shield-check' },
+  SETTLEMENT: { label: 'Settlement', icon: 'wallet' },
+};
+
+function customerTimestamp(value: string | null | undefined): number {
+  const ms = Date.parse(String(value || ''));
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function buildCustomerTimeline(history: any): CustomerEvent[] {
+  const events: CustomerEvent[] = [];
+  for (const x of history?.sales || []) {
+    events.push({
+      key: `sale-${x.sale_id}`,
+      kind: 'SALE',
+      date: x.date,
+      title: x.invoice_no,
+      subtitle: 'Completed sale',
+      amount: x.total,
+      raw: x,
+    });
+  }
+  for (const x of history?.returns || []) {
+    events.push({
+      key: `return-${x.return_id}`,
+      kind: 'RETURN',
+      date: x.date,
+      title: x.return_no,
+      subtitle: `Refund on ${x.invoice_no}`,
+      amount: x.refund_total,
+      raw: x,
+    });
+  }
+  for (const x of history?.repairs || []) {
+    events.push({
+      key: `repair-${x.repair_id}`,
+      kind: 'REPAIR',
+      date: x.date,
+      title: x.repair_no,
+      subtitle: `Repair · ${String(x.status || '').replaceAll('_', ' ')}`,
+      amount: x.total,
+      raw: x,
+    });
+  }
+  for (const x of history?.warranty_claims || []) {
+    events.push({
+      key: `warranty-${x.claim_id}`,
+      kind: 'WARRANTY',
+      date: x.date,
+      title: x.claim_no,
+      subtitle: [x.invoice_no ? `Invoice ${x.invoice_no}` : '', x.decision || x.outcome || 'Warranty claim'].filter(Boolean).join(' · '),
+      amount: null,
+      raw: x,
+    });
+  }
+  for (const x of history?.settlements || []) {
+    events.push({
+      key: `settlement-${x.settlement_id}`,
+      kind: 'SETTLEMENT',
+      date: x.date,
+      title: `Settlement · ${x.method}`,
+      subtitle: Number(x.remaining) > 0 ? `Remaining Rs. ${money(x.remaining)}` : 'Credit settled in full',
+      amount: x.amount,
+      raw: x,
+    });
+  }
+  return events.sort((a, b) => customerTimestamp(b.date) - customerTimestamp(a.date));
+}
+
+function customerEventDetailRows(event: CustomerEvent): Array<[string, string]> {
+  const raw = event.raw || {};
+  const rows: Array<[string, string]> = [['Date', event.date ? new Date(event.date).toLocaleString() : '—']];
+  if (event.amount !== null) rows.push(['Amount', `Rs. ${money(event.amount)}`]);
+  if (event.kind === 'SALE') {
+    rows.push(['Invoice', raw.invoice_no || '—'], ['Sale ID', raw.sale_id || '—']);
+  } else if (event.kind === 'RETURN') {
+    rows.push(['Return', raw.return_no || '—'], ['Original invoice', raw.invoice_no || '—'], ['Status', raw.status || '—'], ['Return charge', `Rs. ${money(raw.return_charge)}`]);
+  } else if (event.kind === 'REPAIR') {
+    rows.push(['Repair', raw.repair_no || '—'], ['Status', raw.status || '—'], ['Repair ID', raw.repair_id || '—']);
+  } else if (event.kind === 'WARRANTY') {
+    rows.push(['Claim', raw.claim_no || '—'], ['Invoice', raw.invoice_no || '—'], ['Warranty', raw.warranty_no || '—'], ['Decision', raw.decision || '—'], ['Outcome', raw.outcome || '—']);
+  } else {
+    rows.push(['Method', raw.method || '—'], ['Remaining outstanding', `Rs. ${money(raw.remaining)}`], ['Settlement ID', raw.settlement_id || '—']);
+  }
+  return rows;
+}
+
 function CustomersTab({onError}:{onError:(x:string)=>void}){
-  const [q,setQ]=useState(''),[rows,setRows]=useState<any[]>([]),[selected,setSelected]=useState<any|null>(null),[history,setHistory]=useState<any|null>(null),[busy,setBusy]=useState(false);
+  const [q,setQ]=useState(''),[rows,setRows]=useState<any[]>([]),[selected,setSelected]=useState<any|null>(null),[history,setHistory]=useState<any|null>(null),[busy,setBusy]=useState(false),[selectedEvent,setSelectedEvent]=useState<CustomerEvent|null>(null);
   const [form,setForm]=useState({name:'',contact_no:'',notes:'',version:0});
   async function search(){try{setRows(await api<any[]>(`/customers?q=${encodeURIComponent(q.trim())}`))}catch(e){onError((e as Error).message)}}
-  async function open(c:any){setSelected(c);setForm({name:c.name||'',contact_no:c.contact_no||'',notes:c.notes||'',version:Number(c.version||0)});setHistory(null)}
+  async function open(c:any){setSelected(c);setForm({name:c.name||'',contact_no:c.contact_no||'',notes:c.notes||'',version:Number(c.version||0)});setHistory(null);setSelectedEvent(null)}
   async function save(){if(!selected)return;try{setBusy(true);const r=await api<any>(`/customers/${selected.customer_id}`,{method:'PUT',body:JSON.stringify(form)});setSelected(r);setRows(x=>x.map(c=>c.customer_id===r.customer_id?r:c));setForm({name:r.name||'',contact_no:r.contact_no||'',notes:r.notes||'',version:r.version});toast.success('Customer updated.')}catch(e){onError((e as Error).message)}finally{setBusy(false)}}
   async function create(){try{setBusy(true);const r=await api<any>('/customers',{method:'POST',body:JSON.stringify({name:form.name||null,contact_no:form.contact_no||null,notes:form.notes||null})});await search();open(r)}catch(e){onError((e as Error).message)}finally{setBusy(false)}}
   async function loadHistory(){if(!selected)return;try{setHistory(await api<any>(`/customers/${selected.customer_id}/history`))}catch(e){onError((e as Error).message)}}
-  return <section className="split"><div className="glass panel"><div className="section-head"><div><span className="eyebrow">CUSTOMERS</span><h2>Customer directory</h2><p className="muted">Customer details are optional. History covers sales, repairs, warranty claims and settlements.</p></div><button onClick={search}>Search</button></div><div className="search-row"><input value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>e.key==='Enter'&&search()} placeholder="Name or contact number"/><button onClick={search}>Find</button></div><div className="list-stack">{rows.map(c=><button className="list-row customer-row" key={c.customer_id} onClick={()=>open(c)}><span><b>{c.name||'Unnamed customer'}</b><small>{c.contact_no||'No contact'} · Version {c.version}</small></span><span><Icon name="chevron-right" size={16} /></span></button>)}{rows.length===0&&<p className="muted">No customers loaded.</p>}</div></div><div className="glass panel"><div className="section-head"><div><span className="eyebrow">CUSTOMER PROFILE</span><h2>{selected?selected.name||selected.contact_no||'Customer':'Create customer'}</h2></div>{selected&&<button onClick={loadHistory}>History</button>}</div><div className="form-grid compact"><input placeholder="Name" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/><input placeholder="Contact no." value={form.contact_no} onChange={e=>setForm({...form,contact_no:e.target.value})}/><textarea className="wide-field" placeholder="Notes" value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})}/></div>{selected?<button disabled={busy} onClick={save}>Save Customer</button>:<button disabled={busy||(!form.name.trim()&&!form.contact_no.trim())} onClick={create}>Create Customer</button>}{selected&&<p className="muted">Optimistic lock version: {form.version}. A stale save is rejected by the backend.</p>}{history&&<div className="history-card"><h3>History</h3><div className="status-strip"><div><span>Sales</span><b>{history.sales?.length||0}</b></div><div><span>Repairs</span><b>{history.repairs?.length||0}</b></div><div><span>Warranty</span><b>{history.warranty_claims?.length||0}</b></div></div><h4>Sales</h4>{(history.sales||[]).slice(0,20).map((x:any)=><div className="stock-row" key={x.sale_id}><span>{x.invoice_no} · {new Date(x.date).toLocaleString()}</span><b>Rs. {money(x.total)}</b></div>)}<h4>Settlements</h4>{(history.settlements||[]).slice(0,20).map((x:any)=><div className="stock-row" key={x.settlement_id}><span>{new Date(x.date).toLocaleString()} · {x.method}</span><b>Rs. {money(x.amount)}</b></div>)}<h4>Repairs</h4>{(history.repairs||[]).slice(0,20).map((x:any)=><div className="stock-row" key={x.repair_id}><span>{x.repair_no} · {x.status}</span><b>Rs. {money(x.total)}</b></div>)}</div>}</div></section>
+  const timeline=history?buildCustomerTimeline(history):[];
+  const selectedMeta=selectedEvent?CUSTOMER_EVENT_META[selectedEvent.kind]:null;
+  return <section className="split">
+    <div className="glass panel">
+      <div className="section-head"><div><span className="eyebrow">CUSTOMERS</span><h2>Customer directory</h2><p className="muted">Customer details are optional. History covers sales, returns, repairs, warranty claims and settlements.</p></div><button onClick={search}>Search</button></div>
+      <div className="search-row"><input value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>e.key==='Enter'&&search()} placeholder="Name or contact number"/><button onClick={search}>Find</button></div>
+      <div className="list-stack">{rows.map(c=><button className="list-row customer-row" key={c.customer_id} onClick={()=>open(c)}><span><b>{c.name||'Unnamed customer'}</b><small>{c.contact_no||'No contact'} · Version {c.version}</small></span><span><Icon name="chevron-right" size={16} /></span></button>)}{rows.length===0&&<p className="muted">No customers loaded.</p>}</div>
+    </div>
+    <div className="glass panel">
+      <div className="section-head"><div><span className="eyebrow">CUSTOMER PROFILE</span><h2>{selected?selected.name||selected.contact_no||'Customer':'Create customer'}</h2></div>{selected&&<button onClick={loadHistory}>History</button>}</div>
+      <div className="form-grid compact"><input placeholder="Name" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/><input placeholder="Contact no." value={form.contact_no} onChange={e=>setForm({...form,contact_no:e.target.value})}/><textarea className="wide-field" placeholder="Notes" value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})}/></div>
+      {selected?<button disabled={busy} onClick={save}>Save Customer</button>:<button disabled={busy||(!form.name.trim()&&!form.contact_no.trim())} onClick={create}>Create Customer</button>}
+      {selected&&<p className="muted">Optimistic lock version: {form.version}. A stale save is rejected by the backend.</p>}
+      {history&&<div className="history-card">
+        <h3>History</h3>
+        <div className="status-strip">
+          <div><span>Sales</span><b>{history.sales?.length||0}</b></div>
+          <div><span>Returns</span><b>{history.returns?.length||0}</b></div>
+          <div><span>Repairs</span><b>{history.repairs?.length||0}</b></div>
+          <div><span>Warranty</span><b>{history.warranty_claims?.length||0}</b></div>
+          <div><span>Settlements</span><b>{history.settlements?.length||0}</b></div>
+        </div>
+        <h4>Unified timeline</h4>
+        {timeline.length===0?<p className="muted">No activity recorded for this customer yet.</p>:<div className="customer-timeline">{timeline.map(event=>{
+          const meta=CUSTOMER_EVENT_META[event.kind];
+          return <button type="button" className="timeline-row" key={event.key} onClick={()=>setSelectedEvent(event)} title={`Open ${meta.label.toLowerCase()} ${event.title}`}>
+            <span className="timeline-icon"><Icon name={meta.icon} size={16}/></span>
+            <span className="timeline-main">
+              <span className="timeline-title">{event.title}<span className="timeline-badge">{meta.label}</span></span>
+              <span className="timeline-meta">{event.subtitle}</span>
+            </span>
+            {event.amount!==null&&<b className="timeline-amount">Rs. {money(event.amount)}</b>}
+            <Icon name="chevron-right" size={15}/>
+          </button>;
+        })}</div>}
+      </div>}
+    </div>
+    {selectedEvent&&selectedMeta&&<div className="modal-overlay" role="dialog" aria-modal="true" onClick={()=>setSelectedEvent(null)}>
+      <div className="modal-card" onClick={e=>e.stopPropagation()}>
+        <div className="modal-header">
+          <h3>{selectedMeta.label} detail · {selectedEvent.title}</h3>
+          <button type="button" className="modal-close" aria-label="Close" onClick={()=>setSelectedEvent(null)}><Icon name="close-x" size={18}/></button>
+        </div>
+        <div className="modal-body">
+          <div className="day-card">
+            {customerEventDetailRows(selectedEvent).map(([label,value])=><Fragment key={label}><span>{label}</span><b>{value}</b></Fragment>)}
+          </div>
+          <div className="modal-actions"><button type="button" onClick={()=>setSelectedEvent(null)}>Close</button></div>
+        </div>
+      </div>
+    </div>}
+  </section>
 }
 
 export function SalesTab({isAdmin,onError,onNavigate}:{isAdmin:boolean,onError:(x:string)=>void,onNavigate:(key:string)=>void}){
@@ -496,6 +650,7 @@ useEffect(() => {
       try {
         const result = await api<any>('/sales', { method: 'POST', body: JSON.stringify(salePayload) });
         setLast(result);
+        notifyCashChanged();
         setCart([]);
         setCash('');
         setCard('');
@@ -913,6 +1068,7 @@ useEffect(() => {
                   <button type="button" disabled={!customer || !settleAmount} onClick={async () => {
                     try {
                       const r = await api<any>('/settlements', { method: 'POST', body: JSON.stringify({ idempotency_key: settlementKey, customer_id: customer, amount: settleAmount, payment_method: settleMethod }) });
+                      notifyCashChanged();
                       setSettleAmount('');
                       setSettlementKey(crypto.randomUUID());
                       alert(`Settlement ${r.proof_no} recorded · Remaining Rs. ${money(r.remaining_outstanding)}`);
@@ -969,12 +1125,37 @@ useEffect(() => {
 }
 
 
-function ExpensesTab({onError}:{onError:(x:string)=>void}){
+function ExpensesTab({isAdmin,onError}:{isAdmin:boolean;onError:(x:string)=>void}){
   const [mode,setMode]=useState<'EXPENSE'|'INCOME'>('EXPENSE'),[cats,setCats]=useState<any[]>([]),[category,setCategory]=useState(''),[date,setDate]=useState(today()),[amount,setAmount]=useState(''),[method,setMethod]=useState('CASH'),[description,setDescription]=useState(''),[busy,setBusy]=useState(false),[last,setLast]=useState<any>();
+  const modal=useModal();
   async function load(){try{const c=await api<any[]>('/admin/expense-categories');setCats(c);if(!category&&c[0])setCategory(c[0].id)}catch(e){onError((e as Error).message)}}
   useEffect(()=>{load()},[]);
+  async function addCategory(){
+    const name=await modal.prompt({title:'New expense category',message:'Enter a name for the new expense category:',placeholder:'e.g. Rent, Transport, Utilities',confirmText:'Create'});
+    if(!name||!name.trim())return;
+    try{
+      const created=await api<any>('/admin/expense-categories',{method:'POST',body:JSON.stringify({name:name.trim()})});
+      setCats(await api<any[]>('/admin/expense-categories'));
+      setCategory(created.id);
+      toast.success('Expense category created.');
+    }catch(e){onError((e as Error).message)}
+  }
   async function save(){if(!amount)return;setBusy(true);try{const path=mode==='EXPENSE'?'/admin/expenses':'/admin/other-income';const body=mode==='EXPENSE'?{category_id:category,expense_date:date,amount,payment_method:method,description:description||null}:{income_date:date,amount,payment_method:method,description:description||null};const r=await api(path,{method:'POST',body:JSON.stringify(body)});setLast({...r,mode});setAmount('');setDescription('')}catch(e){onError((e as Error).message)}finally{setBusy(false)}}
-  return <section className="glass panel"><div className="section-head"><h2>Expenses / Other Income</h2><button onClick={load}>Refresh</button></div><div className="button-row"><button className={mode==='EXPENSE'?'':'ghost'} onClick={()=>setMode('EXPENSE')}>Expense</button><button className={mode==='INCOME'?'':'ghost'} onClick={()=>setMode('INCOME')}>Other Income</button></div><div className="form-grid compact">{mode==='EXPENSE'&&<select value={category} onChange={e=>setCategory(e.target.value)}><option value="">Category</option>{cats.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>}<input type="date" value={date} onChange={e=>setDate(e.target.value)}/><input {...moneyInputProps(amount, setAmount)} placeholder="Amount"/><select value={method} onChange={e=>setMethod(e.target.value)}><option>CASH</option><option>CARD</option><option>ONLINE</option></select><input placeholder="Description / note" value={description} onChange={e=>setDescription(e.target.value)}/><button disabled={busy||!amount||(mode==='EXPENSE'&&!category)} onClick={save}>{busy?'Saving…':mode==='EXPENSE'?'Add Expense':'Add Other Income'}</button></div>{last&&<div className="success-banner">{mode==='EXPENSE'?'Expense':'Other income'} saved · {last.status==='PENDING_APPROVAL'?'Pending Admin approval':'Approved'}</div>}<p className="muted">Cashier entries remain pending until Admin approval. Expenses are monthly outflows and do not automatically reduce the Day-End drawer.</p></section>}
+  return <section className="glass panel">
+    <div className="section-head"><h2>Expenses / Other Income</h2><button onClick={load}>Refresh</button></div>
+    <div className="button-row"><button className={mode==='EXPENSE'?'':'ghost'} onClick={()=>setMode('EXPENSE')}>Expense</button><button className={mode==='INCOME'?'':'ghost'} onClick={()=>setMode('INCOME')}>Other Income</button></div>
+    <div className="form-grid compact">
+      {mode==='EXPENSE'&&<div className="category-select-row"><select value={category} onChange={e=>setCategory(e.target.value)} aria-label="Expense category"><option value="">Category</option>{cats.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>{isAdmin&&<button type="button" className="ghost btn-sm" onClick={()=>void addCategory()} title="Create a new expense category">+ New Category</button>}</div>}
+      <input type="date" value={date} onChange={e=>setDate(e.target.value)}/>
+      <input {...moneyInputProps(amount, setAmount)} placeholder="Amount"/>
+      <select value={method} onChange={e=>setMethod(e.target.value)}><option>CASH</option><option>CARD</option><option>ONLINE</option></select>
+      <input placeholder="Description / note" value={description} onChange={e=>setDescription(e.target.value)}/>
+      <button disabled={busy||!amount||(mode==='EXPENSE'&&!category)} onClick={save}>{busy?'Saving…':mode==='EXPENSE'?'Add Expense':'Add Other Income'}</button>
+    </div>
+    {last&&<div className="success-banner">{last.mode==='EXPENSE'?'Expense':'Other income'} saved · {last.status==='PENDING_APPROVAL'?'Pending Admin approval':'Approved'}</div>}
+    <p className="muted">Cashier entries remain pending until Admin approval. Expenses are monthly outflows and do not automatically reduce the Day-End drawer.</p>
+  </section>;
+}
 
 function daySpan(start:string,end:string){const a=Date.parse(start),b=Date.parse(end);if(Number.isNaN(a)||Number.isNaN(b))return 0;return Math.floor((b-a)/86400000)+1}
 
@@ -1375,7 +1556,7 @@ function AdminTab({onError}:{onError:(x:string)=>void}){
   <div className="glass panel"><h3>Pending Expense Approvals</h3>{expenses.length===0?<p className="muted">No pending expenses.</p>:expenses.map(x=><div className="claim-row" key={x.expense_id}><span>{x.expense_date} · Rs. {money(x.amount)} · {x.description||'Expense'}</span><button onClick={()=>reviewExpense(x,true)}>Approve</button><button className="btn-danger" onClick={()=>reviewExpense(x,false)}>Reject</button></div>)}</div>
   <div className="glass panel"><h3>Pending Other Income Approvals</h3>{otherIncome.length===0?<p className="muted">No pending other income.</p>:otherIncome.map(x=><div className="claim-row" key={x.other_income_id}><span>{x.income_date} · Rs. {money(x.amount)} · {x.description||'Other income'}</span><button onClick={()=>reviewOtherIncome(x,true)}>Approve</button><button className="btn-danger" onClick={()=>reviewOtherIncome(x,false)}>Reject</button></div>)}</div>
   <div className="glass panel"><h3>Approval Requests</h3>{approvals.filter(x=>x.status==='PENDING').length===0?<p className="muted">No pending approval requests.</p>:approvals.filter(x=>x.status==='PENDING').map(x=><div className="claim-row" key={x.approval_id}><span><b>{x.approval_action_id||x.action_type}</b> · {String(x.action_type).replaceAll('_',' ')}{x.payload?.discount_percent!=null&&<> · discount {money(x.payload.discount_percent)}%</>}{Array.isArray(x.payload?.sale?.lines)&&<> · {x.payload.sale.lines.length} line(s), Rs. {money(x.payload.sale.payments?.reduce((t:string,p:any)=>moneyAdd(t,p.amount),'0')||'0')} to pay</>}<small> requested {x.requested_at?new Date(x.requested_at).toLocaleString():''}</small></span><button onClick={()=>reviewApproval(x,true)}>Approve</button><button className="btn-danger" onClick={()=>reviewApproval(x,false)}>Reject</button></div>)}</div>
-  <div className="glass panel"><h3>Targets</h3><div className="form-grid compact"><select value={target.target_type} onChange={e=>setTarget({...target,target_type:e.target.value})}>{['SALES_AMOUNT','ITEM_SALES_PROFIT','REPAIR_INCOME','REPAIR_PROFIT','BILLS_COUNT','ITEMS_SOLD_COUNT'].map(x=><option key={x}>{x}</option>)}</select><input {...moneyInputProps(target.target_value, (v)=>setTarget({...target,target_value:v}))} placeholder="Target value"/><select value={target.period_type} onChange={e=>setTarget({...target,period_type:e.target.value})}><option>DAILY</option><option>MONTHLY</option></select><input type="date" value={target.period_start} onChange={e=>setTarget({...target,period_start:e.target.value})}/><input type="date" value={target.period_end} onChange={e=>setTarget({...target,period_end:e.target.value})}/><button onClick={addTarget}>Add Target</button></div>{targets.map(t=><div className="stock-row" key={t.target_id}><span>{t.target_type} · {t.period_start} → {t.period_end}</span><b>{t.target_value}</b></div>)}<h4>Target Progress History</h4>{targetHistory.length===0?<p className="muted">No target history.</p>:targetHistory.map(t=><div className="stock-row" key={`history-${t.target_id}`}><span>{t.target_type} · {t.period_start} → {t.period_end}</span><b>{t.progress==null?'Not calculated':`${money(t.progress)}%`}</b></div>)}</div>
+  <div className="glass panel"><h3>Targets</h3><div className="form-grid compact"><select value={target.target_type} onChange={e=>setTarget({...target,target_type:e.target.value})}>{['SALES_AMOUNT','ITEM_SALES_PROFIT','REPAIR_INCOME','REPAIR_PROFIT','BILLS_COUNT','ITEMS_SOLD_COUNT'].map(x=><option key={x}>{x}</option>)}</select><input {...moneyInputProps(target.target_value, (v)=>setTarget({...target,target_value:v}))} placeholder="Target value"/><select value={target.period_type} onChange={e=>setTarget({...target,period_type:e.target.value})}><option>DAILY</option><option>MONTHLY</option></select><input type="date" value={target.period_start} onChange={e=>setTarget({...target,period_start:e.target.value})}/><input type="date" value={target.period_end} onChange={e=>setTarget({...target,period_end:e.target.value})}/><button onClick={addTarget}>Add Target</button></div>{targets.map(t=><div className="stock-row" key={t.target_id}><span>{t.target_type} · {t.period_start} → {t.period_end}</span><b>{t.target_value}</b></div>)}<h4>Target Progress History</h4>{targetHistory.length===0?<p className="muted">No target history.</p>:targetHistory.map(t=><div className="stock-row" key={`history-${t.target_id}`}><span>{t.target_type} · {t.period_start} → {t.period_end}</span><b>{t.percentage==null?'Not calculated':`${money(t.percentage)}%`}</b></div>)}</div>
   <div className="glass panel"><h3>Stock Adjustment</h3><StockAdjustPanel onError={onError}/></div>
   <div className="glass panel"><h3>Damage / Loss Records</h3><DamageRestockPanel onError={onError}/></div>
   <div className="glass panel"><h3>Void Sale</h3><VoidSalePanel onError={onError}/></div>

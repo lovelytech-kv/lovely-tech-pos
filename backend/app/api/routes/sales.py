@@ -380,6 +380,64 @@ def request_discount_approval(payload: SaleIn, user: User = Depends(require_perm
     return {"approval_id": str(req.id), "status": req.status, "approval_action_id": req.approval_action_id, "discount_percent": pct}
 
 
+@router.get("/exchange-search")
+def exchange_search(
+    q: str = "",
+    limit: int = 20,
+    user: User = Depends(require_permission("RETURN_CREATE")),
+    db: Session = Depends(db_session),
+):
+    """Completed-sale lookup for the exchange workflow.
+
+    Unlike the cashier-scoped sales list, this search is branch-wide so a
+    cashier can process a return/exchange for any invoice in the shop.  It
+    matches invoice number, sale id, customer name/phone and item text.
+    """
+    term = q.strip()
+    if not term:
+        return []
+    limit = max(1, min(int(limit), 50))
+    like = f"%{term}%"
+    matches = [
+        Sale.invoice_no.ilike(like),
+        Sale.customer_id.in_(
+            select(Customer.id).where(
+                or_(Customer.name.ilike(like), Customer.contact_no.ilike(like))
+            )
+        ),
+        Sale.id.in_(
+            select(SaleLine.sale_id)
+            .join(Item, Item.id == SaleLine.item_id)
+            .where(or_(Item.item_code.ilike(like), Item.description.ilike(like)))
+        ),
+    ]
+    try:
+        matches.append(Sale.id == uuid.UUID(term))
+    except ValueError:
+        pass
+    stmt = select(Sale).where(
+        Sale.branch_id == user.branch_id,
+        Sale.status == "COMPLETED",
+        or_(*matches),
+    )
+    rows = db.scalars(stmt.order_by(Sale.sale_datetime.desc()).limit(limit)).all()
+    customer_ids = {row.customer_id for row in rows if row.customer_id}
+    customer_map = {}
+    if customer_ids:
+        customer_map = {c.id: c for c in db.scalars(select(Customer).where(Customer.id.in_(customer_ids))).all()}
+    return [
+        {
+            "sale_id": str(row.id),
+            "invoice_no": row.invoice_no,
+            "sale_datetime": row.sale_datetime,
+            "grand_total": row.grand_total,
+            "customer_name": customer_map[row.customer_id].name if row.customer_id in customer_map else None,
+            "customer_contact": customer_map[row.customer_id].contact_no if row.customer_id in customer_map else None,
+        }
+        for row in rows
+    ]
+
+
 @router.get("/{sale_id}")
 def get_sale_detail(sale_id: str, user: User = Depends(require_permission("RETURN_CREATE")), db: Session = Depends(db_session)):
     key = sale_id.strip()

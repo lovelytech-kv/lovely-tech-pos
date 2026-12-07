@@ -4,7 +4,7 @@ from sqlalchemy import select, or_, func
 from sqlalchemy.orm import Session
 from app.api.deps import db_session, require_permission
 from app.models.master import User
-from app.models.sales import Customer, Sale, CreditSettlement, Repair, SaleLine
+from app.models.sales import Customer, Sale, CreditSettlement, Repair, SaleLine, Return
 from app.schemas.api import CustomerIn, CustomerUpdateIn
 from app.models.security import AuditLog
 from app.models.warranty import WarrantyClaim, ProductWarranty
@@ -57,6 +57,12 @@ def customer_history(customer_id:str, user:User=Depends(require_permission("REPO
     sales=db.scalars(select(Sale).where(Sale.branch_id==user.branch_id,Sale.customer_id==customer.id,Sale.status=="COMPLETED").order_by(Sale.sale_datetime.desc()).limit(100)).all()
     settlements=db.scalars(select(CreditSettlement).where(CreditSettlement.branch_id==user.branch_id,CreditSettlement.customer_id==customer.id).order_by(CreditSettlement.settlement_datetime.desc()).limit(100)).all()
     repairs=db.scalars(select(Repair).where(Repair.branch_id==user.branch_id,Repair.customer_id==customer.id).order_by(Repair.date_in.desc()).limit(100)).all()
+    returns=db.execute(
+        select(Return, Sale)
+        .join(Sale, Sale.id==Return.original_sale_id)
+        .where(Return.branch_id==user.branch_id, Sale.customer_id==customer.id)
+        .order_by(Return.return_datetime.desc()).limit(100)
+    ).all()
     claims=db.execute(
         select(WarrantyClaim, ProductWarranty, Sale, SaleLine)
         .join(ProductWarranty, ProductWarranty.id==WarrantyClaim.product_warranty_id)
@@ -68,6 +74,7 @@ def customer_history(customer_id:str, user:User=Depends(require_permission("REPO
     return {"customer":{"customer_id":str(customer.id),"name":customer.name,"contact_no":customer.contact_no},
             "sales":[{"sale_id":str(x.id),"invoice_no":x.invoice_no,"date":x.sale_datetime,"total":x.grand_total} for x in sales],
             "settlements":[{"settlement_id":str(x.id),"date":x.settlement_datetime,"amount":x.amount,"method":x.payment_method,"remaining":x.remaining_outstanding} for x in settlements],
+            "returns":[{"return_id":str(ret.id),"return_no":ret.return_no,"date":ret.return_datetime,"refund_total":ret.refund_total,"return_charge":ret.return_charge,"status":ret.status,"invoice_no":sale.invoice_no} for ret,sale in returns],
             "repairs":[{"repair_id":str(x.id),"repair_no":x.repair_no,"date":x.date_in,"status":x.status,"total":x.total_amount} for x in repairs],
             "warranty_claims":[{"claim_id":str(c.id),"claim_no":c.claim_no,"date":c.created_at,"decision":c.admin_decision,
                                "outcome":c.replacement_outcome,"item_id":str(c.item_id),"warranty_no":w.warranty_no,

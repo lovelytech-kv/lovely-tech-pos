@@ -35,16 +35,22 @@ class TargetService:
         out=[]
         for t in targets:
             code=t.target_type
-            sales_q=select(func.coalesce(func.sum(Sale.grand_total),0)).where(Sale.branch_id==branch_id,func.date(Sale.sale_datetime).between(start,end),Sale.status=='COMPLETED')
-            sales_cost_q=select(func.coalesce(func.sum(Sale.total_cost),0)).where(Sale.branch_id==branch_id,func.date(Sale.sale_datetime).between(start,end),Sale.status=='COMPLETED')
+            # Progress is cumulative for the target's own period.  A monthly
+            # target opened on the dashboard must show month-to-date progress,
+            # not just the dashboard's single-day query window.  For a completed
+            # period the effective end is the target's own end date.
+            period_start = t.period_start
+            period_end = min(t.period_end, end)
+            sales_q=select(func.coalesce(func.sum(Sale.grand_total),0)).where(Sale.branch_id==branch_id,func.date(Sale.sale_datetime).between(period_start,period_end),Sale.status=='COMPLETED')
+            sales_cost_q=select(func.coalesce(func.sum(Sale.total_cost),0)).where(Sale.branch_id==branch_id,func.date(Sale.sale_datetime).between(period_start,period_end),Sale.status=='COMPLETED')
             if code=='SALES_AMOUNT': achieved=Decimal(self.session.scalar(sales_q) or 0)
             elif code=='ITEM_SALES_PROFIT': achieved=Decimal(self.session.scalar(sales_q) or 0)-Decimal(self.session.scalar(sales_cost_q) or 0)
-            elif code=='BILLS_COUNT': achieved=Decimal(self.session.scalar(select(func.count(Sale.id)).where(Sale.branch_id==branch_id,func.date(Sale.sale_datetime).between(start,end),Sale.status=='COMPLETED')) or 0)
-            elif code=='ITEMS_SOLD_COUNT': achieved=Decimal(self.session.scalar(select(func.coalesce(func.sum(SaleLine.quantity),0)).join(Sale,Sale.id==SaleLine.sale_id).where(Sale.branch_id==branch_id,func.date(Sale.sale_datetime).between(start,end),Sale.status=='COMPLETED')) or 0)
-            elif code=='REPAIR_INCOME': achieved=Decimal(self.session.scalar(select(func.coalesce(func.sum(Repair.final_amount),0)).where(Repair.branch_id==branch_id,func.date(Repair.date_in).between(start,end),Repair.status.in_(['DELIVERED','RETURNED TO CUSTOMER']))) or 0)
+            elif code=='BILLS_COUNT': achieved=Decimal(self.session.scalar(select(func.count(Sale.id)).where(Sale.branch_id==branch_id,func.date(Sale.sale_datetime).between(period_start,period_end),Sale.status=='COMPLETED')) or 0)
+            elif code=='ITEMS_SOLD_COUNT': achieved=Decimal(self.session.scalar(select(func.coalesce(func.sum(SaleLine.quantity),0)).join(Sale,Sale.id==SaleLine.sale_id).where(Sale.branch_id==branch_id,func.date(Sale.sale_datetime).between(period_start,period_end),Sale.status=='COMPLETED')) or 0)
+            elif code=='REPAIR_INCOME': achieved=Decimal(self.session.scalar(select(func.coalesce(func.sum(Repair.final_amount),0)).where(Repair.branch_id==branch_id,func.date(Repair.date_in).between(period_start,period_end),Repair.status.in_(['DELIVERED','RETURNED TO CUSTOMER']))) or 0)
             elif code=='REPAIR_PROFIT':
-                achieved=Decimal(self.session.scalar(select(func.coalesce(func.sum(Repair.final_amount),0)).where(Repair.branch_id==branch_id,func.date(Repair.date_in).between(start,end),Repair.status.in_(['DELIVERED','RETURNED TO CUSTOMER']))) or 0)
-                part_cost=Decimal(self.session.scalar(select(func.coalesce(func.sum(RepairPart.fifo_cost),0)).join(Repair,Repair.id==RepairPart.repair_id).where(Repair.branch_id==branch_id,func.date(Repair.date_in).between(start,end),Repair.status.in_(['DELIVERED','RETURNED TO CUSTOMER']))) or 0)
+                achieved=Decimal(self.session.scalar(select(func.coalesce(func.sum(Repair.final_amount),0)).where(Repair.branch_id==branch_id,func.date(Repair.date_in).between(period_start,period_end),Repair.status.in_(['DELIVERED','RETURNED TO CUSTOMER']))) or 0)
+                part_cost=Decimal(self.session.scalar(select(func.coalesce(func.sum(RepairPart.fifo_cost),0)).join(Repair,Repair.id==RepairPart.repair_id).where(Repair.branch_id==branch_id,func.date(Repair.date_in).between(period_start,period_end),Repair.status.in_(['DELIVERED','RETURNED TO CUSTOMER']))) or 0)
                 achieved-=part_cost
             else: achieved=Decimal('0')
             target=Decimal(t.target_value)

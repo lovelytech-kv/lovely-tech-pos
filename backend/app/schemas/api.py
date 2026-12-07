@@ -203,6 +203,22 @@ class ExchangeIn(BaseModel):
     exchange_datetime: datetime | None = None
     version: int | None = None
 
+class ExchangeProcessIn(BaseModel):
+    """One atomic return + replacement sale + exchange link."""
+    model_config = ConfigDict(extra="forbid")
+    original_sale_id: UUID
+    return_lines: list[ReturnLineIn] = Field(min_length=1)
+    new_lines: list[SaleLineIn] = Field(min_length=1)
+    customer_id: UUID | None = None
+    payment_method: Literal["CASH", "CARD", "ONLINE"] = "CASH"
+    document_type: Literal["SYSTEM_PRINTED", "MANUAL", "NO_PRINT"] = "SYSTEM_PRINTED"
+    manual_invoice_ref: str | None = None
+    reason: str | None = None
+    return_charge: Decimal = Field(default=Decimal("0"), ge=0)
+    exchange_datetime: datetime | None = None
+    sale_datetime: datetime | None = None
+    idempotency_key: str | None = Field(default=None, min_length=8, max_length=100)
+
 class WarrantyClaimIn(BaseModel):
     item_id: UUID
     product_warranty_id: UUID | None = None
