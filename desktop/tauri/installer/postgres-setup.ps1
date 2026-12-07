@@ -152,6 +152,23 @@ function Resolve-PostgresHome {
     }
 }
 
+function Get-PostgresMajorVersion {
+    param([string]$PgHome)
+    $postgres = Join-Path $PgHome "bin\postgres.exe"
+    if (-not (Test-Path -LiteralPath $postgres)) {
+        return $null
+    }
+    try {
+        $text = (& $postgres --version 2>&1 | Out-String).Trim()
+        if ($text -match '(\d+)\.') {
+            return [int]$Matches[1]
+        }
+    } catch {
+        Write-Log "Could not read bundled PostgreSQL version: $($_.Exception.Message)"
+    }
+    return $null
+}
+
 function Wait-ForPostgres {
     param(
         [string]$PgIsReady,
@@ -200,6 +217,29 @@ try {
 
     New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
     $clusterInitialized = Test-Path -LiteralPath (Join-Path $DataDir "PG_VERSION")
+
+    # PostgreSQL major versions are not binary-compatible.  Release builds now
+    # bundle PostgreSQL 18, while a machine installed from an older build can
+    # still have a PostgreSQL 16 data directory.  Never start the new binaries
+    # against the old cluster: stop with a clear, actionable message instead of
+    # failing later with an opaque "database files are incompatible" error.
+    $bundledMajor = Get-PostgresMajorVersion -PgHome $pgHome
+    if ($bundledMajor) {
+        Write-Log "Bundled PostgreSQL major version: $bundledMajor"
+    }
+    if ($clusterInitialized -and $bundledMajor) {
+        $versionText = (Get-Content -LiteralPath (Join-Path $DataDir "PG_VERSION") -TotalCount 1 -ErrorAction SilentlyContinue)
+        if ($versionText -match '^\s*(\d+)') {
+            $existingMajor = [int]$Matches[1]
+            if ($existingMajor -ne $bundledMajor) {
+                throw ("Existing PostgreSQL data directory $DataDir was created by PostgreSQL $existingMajor, " +
+                    "but this installer bundles PostgreSQL $bundledMajor. PostgreSQL major upgrades need a clean " +
+                    "cluster. Stop the '$ServiceName' service, delete '$DataDir', then re-run this installer. " +
+                    "Repositories can use scripts/reset_postgres_cluster.ps1 -Force. This deletes local POS data; " +
+                    "take a backup first if the shop still needs it.")
+            }
+        }
+    }
 
     if (-not $clusterInitialized) {
         if (-not $superPassword) { $superPassword = New-Secret 24 }

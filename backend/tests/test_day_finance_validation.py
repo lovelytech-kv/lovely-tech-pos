@@ -129,11 +129,19 @@ def test_day_operations_use_row_locking():
     assert ".with_for_update()" in content
 
 
-def test_day_auto_close_after_shift_end():
-    """Day should auto-close after 1 hour of shift end."""
+def test_day_never_lazily_auto_closes_after_shift_end():
+    """Chunk 39: closing a day requires an audited Admin Day End record.
+
+    The old one-hour lazy close ran on the next API call and flipped the session
+    to CLOSED without a DayEnd row, discarding any cash difference.  Shift End
+    must stay SHIFT_ENDED until Admin runs Day End (or explicitly continues).
+    """
     from pathlib import Path
     service_code = Path(__file__).parents[1] / "app" / "services" / "day_finance.py"
     content = service_code.read_text()
-    
-    assert "timedelta(hours=1)" in content
-    assert "row.status = 'CLOSED'" in content
+
+    assert "timedelta(hours=1)" not in content
+    assert "row.status = 'CLOSED'" not in content
+    # Only end_day (Admin Day End) may move a session to CLOSED.
+    assert content.count("day.status='CLOSED'") == 1
+    assert "DayEnd(" in content

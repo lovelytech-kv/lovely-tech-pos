@@ -38,7 +38,9 @@ def test_credit_settlement_settle_creates_with_default_version():
     settlements = (BACKEND / "app" / "services" / "settlements.py").read_text()
     # CreditSettlement is created without an explicit version; VersionMixin
     # default + migration server_default both set it to 1.
-    assert "CreditSettlement(branch_id=branch_id" in settlements
+    assert "CreditSettlement(" in settlements
+    constructor = settlements.split("CreditSettlement(", 1)[1].split(")", 1)[0]
+    assert "version" not in constructor
 
 
 # ---------------------------------------------------------------------------
