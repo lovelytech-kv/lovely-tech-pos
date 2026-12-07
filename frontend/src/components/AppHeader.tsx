@@ -10,7 +10,6 @@ type HeaderUser = { display_name: string; role: string };
 type AppHeaderProps = {
   title: string;
   user: HeaderUser;
-  onLogout: () => void;
   children?: ReactNode;
 };
 
@@ -42,7 +41,7 @@ function pad2(value: number): string {
   return String(value).padStart(2, '0');
 }
 
-export function AppHeader({ title, user, onLogout, children }: AppHeaderProps) {
+export function AppHeader({ title, user, children }: AppHeaderProps) {
   const [now, setNow] = useState<Date>(() => nowServer());
   const [expectedCash, setExpectedCash] = useState<string | number | null>(null);
 
@@ -136,7 +135,6 @@ export function AppHeader({ title, user, onLogout, children }: AppHeaderProps) {
             <small>{user.role}</small>
           </span>
         </span>
-        <button type="button" className="app-header-logout btn-ghost" onClick={onLogout}>Logout</button>
       </div>
     </header>
   );

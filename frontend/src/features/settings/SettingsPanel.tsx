@@ -1,6 +1,5 @@
-import { useState } from 'react';
+import { ReactNode, useState } from 'react';
 import { AdminManualServerPanel } from '../../components/AdminManualServerPanel';
-import { PermissionMatrix } from './PermissionMatrix';
 import { StartupSettings } from './StartupSettings';
 import { ShopProfile } from './ShopProfile';
 import { InvoiceTemplatesCard } from './InvoiceTemplatesCard';
@@ -11,7 +10,7 @@ import { RecoveryCodesPanel } from '../users/RecoveryCodesPanel';
 import { BackupSettings } from '../backup/BackupSettings';
 import { AboutCard } from './AboutCard';
 import { useTheme, type Theme } from '../../theme/ThemeProvider';
-import { Icon } from '../../components/Icon';
+import { Icon, type IconName } from '../../components/Icon';
 
 const DEFAULT_DOC_KEY = 'ltpos_default_doc_type';
 type DocType = 'SYSTEM_PRINTED' | 'MANUAL' | 'NO_PRINT';
@@ -22,6 +21,46 @@ function getDefaultDocType(): DocType {
     if (v === 'SYSTEM_PRINTED' || v === 'MANUAL' || v === 'NO_PRINT') return v;
   } catch { /* ignore */ }
   return 'SYSTEM_PRINTED';
+}
+
+/** Chunk 41 — one clean, collapsible container per settings group. */
+function SettingsSection({
+  title,
+  description,
+  icon,
+  defaultOpen = false,
+  children,
+}: {
+  title: string;
+  description: string;
+  icon: IconName;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+
+  return (
+    <section className="glass-panel settings-section">
+      <button
+        type="button"
+        className="settings-section-head"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span className="settings-symbol"><Icon name={icon} size={20} /></span>
+        <span className="settings-section-text">
+          <h3>{title}</h3>
+          <p className="muted">{description}</p>
+        </span>
+        <span className="settings-section-chevron">
+          <Icon name={open ? 'chevron-up' : 'chevron-down'} size={18} />
+        </span>
+      </button>
+      <div className="settings-section-body" hidden={!open}>
+        {children}
+      </div>
+    </section>
+  );
 }
 
 export function SettingsPanel({ isAdmin }: { isAdmin: boolean }) {
@@ -48,86 +87,112 @@ export function SettingsPanel({ isAdmin }: { isAdmin: boolean }) {
       <span className="feature-badge">{isAdmin ? 'ADMIN + DEVICE' : 'DEVICE'}</span>
     </div>
 
-    <div className="settings-grid">
-      <ShopProfile isAdmin={isAdmin} />
-      {isAdmin && <BackupSettings />}
-      {isAdmin && <InvoiceTemplatesCard isAdmin={isAdmin} />}
-      <MachineSettings isAdmin={isAdmin} onConfigureServer={() => setShowManualConfig(true)} />
-      <StartupSettings isAdmin={isAdmin} />
-      <AccentPicker />
-      <div className="glass-panel settings-card">
-        <div className="settings-card-title">
-          <div><h3>Theme</h3><p className="muted">Switch the workspace between light and dark.</p></div>
-          <span className="settings-symbol"><Icon name="sun-moon" size={20} /></span>
+    <div className="settings-sections">
+      <SettingsSection
+        title="Shop Profile"
+        description="Shop name, address, logos and receipt appearance."
+        icon="store"
+        defaultOpen
+      >
+        <div className="settings-embedded-profile">
+          <ShopProfile isAdmin={isAdmin} />
         </div>
-        <div className="segmented-control" role="group" aria-label="Theme">
-          {(['light', 'dark', 'system'] as Theme[]).map((x) => (
-            <button key={x} className={theme === x ? 'selected' : ''} onClick={() => setTheme(x)}>
-              {x === 'light' ? <><Icon name="sun" size={14} /> Light</> : x === 'dark' ? <><Icon name="moon" size={14} /> Dark</> : <><Icon name="sun-moon" size={14} /> System</>}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="glass-panel settings-card">
-        <div className="settings-card-title">
-          <div><h3>Workspace density</h3><p className="muted">Use compact spacing when the POS screen needs more information.</p></div>
-          <span className="settings-symbol"><Icon name="dashboard" size={20} /></span>
-        </div>
-        <label className="toggle-row">
-          <span><b>{compact ? 'Compact' : 'Comfortable'}</b><small>Card and control spacing</small></span>
-          <input type="checkbox" checked={compact} onChange={(e) => setDensity(e.target.checked ? 'compact' : 'comfortable')} />
-          <i />
-        </label>
-      </div>
-      <div className="glass-panel settings-card">
-        <div className="settings-card-title">
-          <div>
-            <h3>Default invoice type</h3>
-            <p className="muted">Applied to every new sale. You can still change it per sale.</p>
+        {isAdmin && <InvoiceTemplatesCard isAdmin={isAdmin} />}
+        <div className="settings-card">
+          <div className="settings-card-title">
+            <div>
+              <h3>Default invoice type</h3>
+              <p className="muted">Applied to every new sale. You can still change it per sale.</p>
+            </div>
+            <span className="settings-symbol"><Icon name="print" size={20} /></span>
           </div>
-          <span className="settings-symbol"><Icon name="print" size={20} /></span>
+          <div className="segmented-control" role="group" aria-label="Default invoice type">
+            {(['SYSTEM_PRINTED', 'MANUAL', 'NO_PRINT'] as DocType[]).map((x) => (
+              <button
+                key={x}
+                type="button"
+                className={defaultDoc === x ? 'selected' : ''}
+                onClick={() => {
+                  setDefaultDoc(x);
+                  try { localStorage.setItem(DEFAULT_DOC_KEY, x); } catch { /* ignore */ }
+                }}
+              >
+                {x === 'SYSTEM_PRINTED' ? <><Icon name="print" size={14} /> Thermal</> : x === 'MANUAL' ? <><Icon name="edit-pencil" size={14} /> Manual</> : <><Icon name="close-x" size={14} /> None</>}
+              </button>
+            ))}
+          </div>
+          <p className="muted" style={{ marginTop: '0.5rem', fontSize: '0.75rem' }}>
+            {defaultDoc === 'SYSTEM_PRINTED'
+              ? 'Receipt dialog will open automatically after every sale.'
+              : defaultDoc === 'MANUAL'
+              ? 'You must enter a handwritten invoice number for every sale.'
+              : 'No receipt will be printed.'}
+          </p>
         </div>
-        <div className="segmented-control" role="group" aria-label="Default invoice type">
-          {(['SYSTEM_PRINTED', 'MANUAL', 'NO_PRINT'] as DocType[]).map((x) => (
-            <button
-              key={x}
-              type="button"
-              className={defaultDoc === x ? 'selected' : ''}
-              onClick={() => {
-                setDefaultDoc(x);
-                try { localStorage.setItem(DEFAULT_DOC_KEY, x); } catch { /* ignore */ }
-              }}
-            >
-              {x === 'SYSTEM_PRINTED' ? <><Icon name="print" size={14} /> Thermal</> : x === 'MANUAL' ? <><Icon name="edit-pencil" size={14} /> Manual</> : <><Icon name="close-x" size={14} /> None</>}
-            </button>
-          ))}
-        </div>
-        <p className="muted" style={{ marginTop: '0.5rem', fontSize: '0.75rem' }}>
-          {defaultDoc === 'SYSTEM_PRINTED'
-            ? 'Receipt dialog will open automatically after every sale.'
-            : defaultDoc === 'MANUAL'
-            ? 'You must enter a handwritten invoice number for every sale.'
-            : 'No receipt will be printed.'}
+      </SettingsSection>
+
+      <SettingsSection
+        title="Machine & Server"
+        description="This machine's role, server discovery and Windows autostart."
+        icon="monitor"
+        defaultOpen
+      >
+        <MachineSettings isAdmin={isAdmin} onConfigureServer={() => setShowManualConfig(true)} />
+        <StartupSettings isAdmin={isAdmin} />
+      </SettingsSection>
+
+      <SettingsSection
+        title="Security & Users"
+        description="Session timeouts, recovery codes and account access."
+        icon="shield-check"
+      >
+        <SessionTimeoutSettings isAdmin={isAdmin} />
+        {isAdmin && <RecoveryCodesPanel isAdmin={isAdmin} />}
+        <p className="muted" style={{ margin: 0, fontSize: '0.75rem' }}>
+          Create users and manage role permissions from the <b>Users</b> page in the sidebar.
         </p>
-      </div>
-      <div className="glass-panel settings-card settings-about">
-        <div className="settings-card-title">
-          <div>
-            <h3>Lovely Tech POS</h3>
-            <p className="muted">UI preferences only. Business rules, permissions and financial calculations remain server-controlled.</p>
+      </SettingsSection>
+
+      <SettingsSection
+        title="Backup & Integrations"
+        description="Google Drive, backup schedule, update checker and software information."
+        icon="database-upload"
+      >
+        {isAdmin && <BackupSettings />}
+        <AboutCard isAdmin={isAdmin} />
+      </SettingsSection>
+
+      <SettingsSection
+        title="Appearance"
+        description="Theme, accent color and workspace density."
+        icon="sliders"
+      >
+        <AccentPicker />
+        <div className="settings-card">
+          <div className="settings-card-title">
+            <div><h3>Theme</h3><p className="muted">Switch the workspace between light and dark.</p></div>
+            <span className="settings-symbol"><Icon name="sun-moon" size={20} /></span>
           </div>
-          <span className="brand-mark">LT</span>
+          <div className="segmented-control" role="group" aria-label="Theme">
+            {(['light', 'dark', 'system'] as Theme[]).map((x) => (
+              <button key={x} className={theme === x ? 'selected' : ''} onClick={() => setTheme(x)}>
+                {x === 'light' ? <><Icon name="sun" size={14} /> Light</> : x === 'dark' ? <><Icon name="moon" size={14} /> Dark</> : <><Icon name="sun-moon" size={14} /> System</>}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="settings-facts">
-          <span><small>Role</small><b>{isAdmin ? 'Administrator' : 'Cashier'}</b></span>
-          <span><small>Theme</small><b>{theme}</b></span>
-          <span><small>Density</small><b>{density}</b></span>
+        <div className="settings-card">
+          <div className="settings-card-title">
+            <div><h3>Workspace density</h3><p className="muted">Use compact spacing when the POS screen needs more information.</p></div>
+            <span className="settings-symbol"><Icon name="dashboard" size={20} /></span>
+          </div>
+          <label className="toggle-row">
+            <span><b>{compact ? 'Compact' : 'Comfortable'}</b><small>Card and control spacing</small></span>
+            <input type="checkbox" checked={compact} onChange={(e) => setDensity(e.target.checked ? 'compact' : 'comfortable')} />
+            <i />
+          </label>
         </div>
-      </div>
-      <PermissionMatrix />
-      <SessionTimeoutSettings isAdmin={isAdmin} />
-      <RecoveryCodesPanel isAdmin={isAdmin} />
-      <AboutCard isAdmin={isAdmin} />
+      </SettingsSection>
     </div>
   </section>;
 }

@@ -12,6 +12,9 @@ This module implements the client-side discovery + HTTP identity verification fl
 import { invoke } from '@tauri-apps/api/core';
 
 const DISCOVERY_HTTP_TIMEOUT_MS = Number(import.meta.env.VITE_DISCOVERY_TIMEOUT_MS ?? 5000);
+// Chunk 41 — identity verification must never hang the CLIENT startup screen.
+// Every HTTP verification and the whole candidate loop share this hard deadline.
+export const VERIFY_IDENTITY_TIMEOUT_MS = Number(import.meta.env.VITE_VERIFY_IDENTITY_TIMEOUT_MS ?? 5000);
 const LOCAL_PROBE_TIMEOUT_MS = Number(import.meta.env.VITE_LOCAL_PROBE_TIMEOUT_MS ?? 1500);
 // Chunk 34 — the bundled backend may still be running Alembic migrations when
 // the webview loads. On a SERVER we keep probing loopback for up to 30s.
@@ -165,6 +168,40 @@ export function isTauriEnvironment(): boolean {
     (window.location.protocol === 'tauri:' || window.location.hostname.endsWith('tauri.localhost'));
 }
 
+/**
+ * Chunk 41 — hard deadline for one discovery step.
+ *
+ * AbortController alone is not enough: a stalled mDNS bridge or a fetch
+ * implementation that ignores `abort()` would leave the CLIENT stuck forever
+ * on "Verifying identity…". Racing the promise guarantees the caller settles
+ * within the deadline and can show the manual-connection fallback.
+ */
+function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  message: string,
+  code: DiscoveryError['code'] = 'TIMEOUT',
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      const error = new Error(message) as DiscoveryError;
+      error.code = code;
+      error.candidatesTried = 0;
+      reject(error);
+    }, Math.max(0, timeoutMs));
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
 function getDiscoveryEndpoint(baseUrl: string): string {
   const url = new URL(baseUrl);
   url.pathname = '/discovery/info';
@@ -194,13 +231,23 @@ export function hasRequiredTxtFields(txt: Record<string, string>): boolean {
 
 async function fetchDiscoveryInfo(baseUrl: string, timeoutMs: number): Promise<DiscoveryInfo> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const res = await fetch(getDiscoveryEndpoint(baseUrl), {
+    // Race the HTTP request against a hard deadline. `controller.abort()`
+    // cancels the socket; the raced rejection guarantees the caller returns
+    // even if the runtime/plugin ignores the abort signal.
+    const request = fetch(getDiscoveryEndpoint(baseUrl), {
       method: 'GET',
       cache: 'no-store',
       signal: controller.signal,
     });
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new Error('Server identity verification timed out.'));
+      }, Math.max(0, timeoutMs));
+    });
+    const res = await Promise.race([request, deadline]);
     if (!res.ok) {
       throw new Error(`HTTP ${res.status}`);
     }
@@ -273,7 +320,11 @@ export async function resolveServer(): Promise<ResolvedServer> {
 
   let discovered: DiscoveredServer[];
   try {
-    discovered = await invoke('discover_lovely_pos_servers');
+    discovered = await withTimeout(
+      invoke<DiscoveredServer[]>('discover_lovely_pos_servers'),
+      VERIFY_IDENTITY_TIMEOUT_MS,
+      'LAN discovery timed out. You can connect to the server manually.',
+    );
   } catch (err) {
     const error = new Error(`mDNS discovery failed: ${err}`) as DiscoveryError;
     error.code = 'TIMEOUT';
@@ -299,14 +350,23 @@ export async function resolveServer(): Promise<ResolvedServer> {
   let lastError: Error | null = null;
   let lastErrorWasIdentityMismatch = false;
   let verified: ResolvedServer | null = null;
+  // One hard deadline for the whole identity-verification phase. Multiple
+  // advertised addresses must not multiply the 5s timeout into a 30s hang.
+  const verifyDeadline = Date.now() + VERIFY_IDENTITY_TIMEOUT_MS;
 
   for (const server of candidates) {
     // Try IPv4 first: it is the common LAN case and avoids slow IPv6 link-local timeouts.
     const addresses = [...server.addresses].sort((a, b) => Number(a.includes(':')) - Number(b.includes(':')));
     for (const address of addresses) {
+      const remaining = verifyDeadline - Date.now();
+      if (remaining <= 0) {
+        lastError = new Error('Server identity verification timed out.');
+        lastErrorWasIdentityMismatch = false;
+        break;
+      }
       const baseUrl = buildBaseUrl(address, server.port);
       try {
-        const info = await fetchDiscoveryInfo(baseUrl, DISCOVERY_HTTP_TIMEOUT_MS);
+        const info = await fetchDiscoveryInfo(baseUrl, Math.min(DISCOVERY_HTTP_TIMEOUT_MS, remaining));
         if (!identityMatches(server.txt_records, info)) {
           lastError = new Error(`Identity mismatch for ${baseUrl}: advertised TXT does not match /discovery/info`);
           lastErrorWasIdentityMismatch = true;
@@ -352,11 +412,17 @@ export async function getApiBaseUrl(): Promise<string> {
     const error = err as DiscoveryError;
     if (error.code === 'NO_TAURI') throw err;
     console.warn('Automatic LAN discovery failed, falling back to manual configuration:', error.message);
-    throw new Error(
+    // Chunk 41 — preserve the resolver's error code so the boot screen can
+    // distinguish an identity mismatch / timeout from "no servers at all"
+    // and open the manual connection form immediately.
+    const wrapped = new Error(
       'Automatic server discovery failed. ' +
       'Please ensure the POS server is running on the same LAN, ' +
       'or configure VITE_API_BASE manually during build.'
-    );
+    ) as DiscoveryError;
+    wrapped.code = error.code ?? 'ALL_UNREACHABLE';
+    wrapped.candidatesTried = error.candidatesTried ?? 0;
+    throw wrapped;
   }
 }
 
