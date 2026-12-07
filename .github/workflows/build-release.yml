@@ -33,7 +33,9 @@ jobs:
       - name: Download portable PostgreSQL
         shell: pwsh
         run: |
-          $url = "https://get.enterprisedb.com/postgresql/postgresql-16.4-1-windows-x64-binaries.zip"
+          # PostgreSQL 18 x64 Windows portable binaries (EnterpriseDB build).
+          # The bundled cluster and installer are version-checked against this.
+          $url = "https://get.enterprisedb.com/postgresql/postgresql-18.4-1-windows-x64-binaries.zip"
           $zip = Join-Path $env:RUNNER_TEMP "pgsql.zip"
           $extract = Join-Path $env:RUNNER_TEMP "pgsql-extract"
           curl.exe -L --fail --retry 3 --retry-delay 5 -o $zip $url

@@ -1,7 +1,7 @@
 from __future__ import annotations
 import uuid
 from dataclasses import dataclass
-from datetime import date, datetime, timezone, timedelta
+from datetime import date, datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -55,15 +55,13 @@ class DayFinanceService:
     @staticmethod
     def money(v: Decimal)->Decimal: return Decimal(v).quantize(CENT, rounding=ROUND_HALF_UP)
     def _open(self, branch_id, business_date):
-        row = self.session.scalar(select(DaySession).where(DaySession.branch_id==branch_id,DaySession.business_date==business_date,DaySession.status.in_(['OPEN','SHIFT_ENDED'])).with_for_update())
-        # Lazy auto-close: the API is the authoritative clock boundary, so a
-        # cashier shift cannot remain reopenable indefinitely when nobody is
-        # actively running a scheduler on the LAN server.
-        if row and row.status == 'SHIFT_ENDED' and row.shift_end_at and row.shift_end_at + timedelta(hours=1) <= datetime.now(timezone.utc):
-            row.status = 'CLOSED'
-            self.session.flush()
-            return None
-        return row
+        # Shift End deliberately leaves the day in SHIFT_ENDED so Admin can
+        # continue it, correct it, or run the proper Day End.  There is no lazy
+        # auto-close on the next API call: closing a day is an audited Admin
+        # action that records expected cash, actual cash and the difference in
+        # a DayEnd row.  Auto-closing here would silently discard a cash
+        # difference and leave no Day End record to reconcile.
+        return self.session.scalar(select(DaySession).where(DaySession.branch_id==branch_id,DaySession.business_date==business_date,DaySession.status.in_(['OPEN','SHIFT_ENDED'])).with_for_update())
     def start_day(self, *, branch_id, user_id, business_date: date, opening_cash: Decimal, denominations=None, note=None):
         if opening_cash<ZERO: raise DayFinanceError('Opening cash cannot be negative')
         if self._open(branch_id,business_date): raise DayFinanceError('Business day is already open')
