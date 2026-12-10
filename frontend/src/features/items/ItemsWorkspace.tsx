@@ -7,8 +7,9 @@ import { useModal } from '../../ui/modals';
 import { Icon } from '../../components/Icon';
 import { CategoryTypeManager } from './CategoryTypeManager';
 
+type ItemKind = 'POS' | 'REPAIR';
 type Category = { id: string; name: string; parent_id: string | null };
-type ItemType = { id: string; code: string; name: string; is_serialized: boolean };
+type ItemType = { id: string; code: string; name: string; is_serialized: boolean; category_id: string | null };
 type Masters = { categories: Category[]; item_types: ItemType[] };
 type WarrantyDefault = { warranty_type: string; duration_value: number | null; custom_rule: string | null };
 type ItemRow = {
@@ -19,7 +20,8 @@ type ItemRow = {
   model: string | null;
   compatible_models: string | null;
   category_id: string;
-  item_type_id: string;
+  item_type_id: string | null;
+  item_kind: ItemKind;
   master_sale_price: string | number | null;
   low_stock_threshold: number;
   version: number;
@@ -90,6 +92,8 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [itemKind, setItemKind] = useState<ItemKind>('POS');
+  const [draftKind, setDraftKind] = useState<ItemKind>('POS');
   const [categoryId, setCategoryId] = useState('');
   const [stockFilter, setStockFilter] = useState<StockFilter>('ALL');
   const [view, setView] = useState<ViewMode>('grid');
@@ -103,12 +107,15 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
   async function load() {
     setLoading(true);
     try {
-      const [items, masterData, stockRows] = await Promise.all([
-        api<ItemRow[]>('/items/admin-list'),
+      // Fetch each kind separately: the endpoint returns a 200-row page, so a
+      // single unfiltered fetch can hide repair items behind older POS stock.
+      const [posItems, repairItems, masterData, stockRows] = await Promise.all([
+        api<ItemRow[]>('/items/admin-list?kind=POS'),
+        api<ItemRow[]>('/items/admin-list?kind=REPAIR'),
         api<Masters>('/items/masters'),
         api<StockRow[]>('/inventory/summary').catch(() => null),
       ]);
-      setRows(items);
+      setRows([...posItems, ...repairItems]);
       setMasters(masterData);
       if (stockRows) {
         const next: Record<string, number> = {};
@@ -146,6 +153,7 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
   const filtered = useMemo(() => {
     const term = debouncedQuery.trim().toLowerCase();
     return rows.filter((item) => {
+      if ((item.item_kind || 'POS') !== itemKind) return false;
       if (!item.is_active && !(isAdmin && showInactive)) return false;
       if (categoryId && item.category_id !== categoryId) return false;
       const stock = stockMap && item.item_id in stockMap ? stockMap[item.item_id] : null;
@@ -161,7 +169,7 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
       ].join(' ').toLowerCase();
       return haystack.includes(term);
     });
-  }, [rows, debouncedQuery, categoryId, stockFilter, stockMap, isAdmin, showInactive]);
+  }, [rows, debouncedQuery, categoryId, stockFilter, stockMap, isAdmin, showInactive, itemKind]);
 
   const hasFilters = !!query.trim() || !!categoryId || stockFilter !== 'ALL' || showInactive;
 
@@ -178,8 +186,9 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
     setModalItem(item);
   }
 
-  function addItem() {
+  function addItem(kind: ItemKind = itemKind) {
     triggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setDraftKind(kind);
     setModalItem('new');
   }
 
@@ -234,10 +243,36 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
           </div>
           <div className="button-row">
             {isAdmin && <button className="ghost btn-sm" onClick={openMasterManager}>Manage Categories &amp; Types</button>}
-            {isAdmin && <button className="btn-primary" onClick={addItem}><Icon name="plus" size={15} /> Add Item</button>}
+            {isAdmin && <button className="btn-primary" onClick={() => addItem()}><Icon name="plus" size={15} /> Add Item</button>}
             <span className="feature-badge">FIFO • IMEI • BARCODE</span>
           </div>
         </div>
+      </div>
+
+      <div className="glass panel item-kind-tabs" role="tablist" aria-label="Item kind">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={itemKind === 'POS'}
+          className={itemKind === 'POS' ? 'selected' : 'ghost'}
+          onClick={() => setItemKind('POS')}
+        >
+          <Icon name="cart" size={16} /> POS Items
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={itemKind === 'REPAIR'}
+          className={itemKind === 'REPAIR' ? 'selected' : 'ghost'}
+          onClick={() => setItemKind('REPAIR')}
+        >
+          <Icon name="wrench" size={16} /> Repair Items
+        </button>
+        <span className="muted" style={{ fontSize: '0.78rem', marginLeft: 'auto' }}>
+          {itemKind === 'POS'
+            ? 'Products sold from the POS search.'
+            : 'Parts and consumables used in repair jobs.'}
+        </span>
       </div>
 
       <div className="glass panel items-toolbar">
@@ -339,7 +374,7 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
           <span className="items-empty-icon" aria-hidden="true"><Icon name="empty-box" size={40} /></span>
           <b>No items yet</b>
           <span>{isAdmin ? 'Add your first item to start selling, tracking stock and scanning barcodes.' : 'Ask an Admin to add items to the shop.'}</span>
-          {isAdmin && <button className="btn-primary" onClick={addItem}><Icon name="plus" size={15} /> Add First Item</button>}
+          {isAdmin && <button className="btn-primary" onClick={() => addItem()}><Icon name="plus" size={15} /> Add First Item</button>}
         </div>
       )}
 
@@ -461,6 +496,7 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
       {modalItem !== null && (
         <ItemFormModal
           item={modalItem === 'new' ? null : modalItem}
+          defaultKind={draftKind}
           masters={masters}
           readOnly={!isAdmin}
           onClose={closeModal}
@@ -484,6 +520,7 @@ type ItemFormState = {
   description: string;
   category_id: string;
   item_type_id: string;
+  item_kind: ItemKind;
   brand: string;
   model: string;
   compatible_models: string;
@@ -495,11 +532,12 @@ type ItemFormState = {
   custom_rule: string;
 };
 
-function buildInitialState(item: ItemRow | null): ItemFormState {
+function buildInitialState(item: ItemRow | null, defaultKind: ItemKind = 'POS'): ItemFormState {
   return {
     description: item?.description ?? '',
     category_id: item?.category_id ?? '',
     item_type_id: item?.item_type_id ?? '',
+    item_kind: item?.item_kind ?? defaultKind,
     brand: item?.brand ?? '',
     model: item?.model ?? '',
     compatible_models: item?.compatible_models ?? '',
@@ -524,6 +562,7 @@ function typeCodeFromName(name: string): string {
 
 function ItemFormModal({
   item,
+  defaultKind,
   masters,
   readOnly,
   onClose,
@@ -531,6 +570,7 @@ function ItemFormModal({
   onRefreshMasters,
 }: {
   item: ItemRow | null;
+  defaultKind: ItemKind;
   masters: Masters;
   readOnly: boolean;
   onClose: () => void;
@@ -538,8 +578,8 @@ function ItemFormModal({
   onRefreshMasters: () => Promise<Masters>;
 }) {
   const modal = useModal();
-  const [form, setForm] = useState<ItemFormState>(() => buildInitialState(item));
-  const [initial] = useState<ItemFormState>(() => buildInitialState(item));
+  const [form, setForm] = useState<ItemFormState>(() => buildInitialState(item, defaultKind));
+  const [initial] = useState<ItemFormState>(() => buildInitialState(item, defaultKind));
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [serverError, setServerError] = useState('');
@@ -690,7 +730,6 @@ function ItemFormModal({
         ? 'Maximum 255 characters'
         : null,
     category_id: form.category_id ? null : 'Category is required',
-    item_type_id: form.item_type_id ? null : 'Item type is required',
     master_sale_price: !priceValue
       ? 'Sale price is required'
       : !Number.isFinite(priceNumber)
@@ -730,19 +769,33 @@ function ItemFormModal({
     return options;
   }, [masters.categories, form.category_id]);
   const itemTypeOptions = useMemo(() => {
-    const options = masters.item_types.slice();
+    const options = masters.item_types.filter((type) =>
+      !form.category_id
+      || !type.category_id
+      || type.category_id === form.category_id
+      || type.id === form.item_type_id,
+    );
     if (form.item_type_id && !options.some((type) => type.id === form.item_type_id)) {
-      options.push({ id: form.item_type_id, code: 'INACTIVE', name: 'Inactive item type', is_serialized: false });
+      options.push({ id: form.item_type_id, code: 'INACTIVE', name: 'Inactive item type', is_serialized: false, category_id: null });
     }
     return options;
-  }, [masters.item_types, form.item_type_id]);
+  }, [masters.item_types, form.item_type_id, form.category_id]);
   const categoryName = categoryOptions.find((category) => category.id === form.category_id)?.name ?? 'No category';
   const itemTypeName = itemTypeOptions.find((type) => type.id === form.item_type_id)?.name ?? 'No item type';
+
+  function patchCategory(value: string) {
+    setForm((prev) => {
+      const stillValid = !prev.item_type_id || masters.item_types.some((type) =>
+        type.id === prev.item_type_id && (!type.category_id || type.category_id === value),
+      );
+      return { ...prev, category_id: value, item_type_id: stillValid ? prev.item_type_id : '' };
+    });
+  }
 
   async function save() {
     setSubmitAttempted(true);
     setTouched({
-      description: true, category_id: true, item_type_id: true,
+      description: true, category_id: true,
       master_sale_price: true, barcode: true, warranty: true, low_stock_threshold: true,
     });
     if (!canSave) {
@@ -753,7 +806,8 @@ function ItemFormModal({
     const payload = {
       description: form.description.trim(),
       category_id: form.category_id,
-      item_type_id: form.item_type_id,
+      item_type_id: form.item_type_id || null,
+      item_kind: form.item_kind,
       brand: form.brand.trim() || null,
       model: form.model.trim() || null,
       compatible_models: form.compatible_models.trim() || null,
@@ -1042,7 +1096,7 @@ function ItemFormModal({
                   <select
                     id="item-category"
                     value={form.category_id}
-                    onChange={(event) => patch('category_id', event.target.value)}
+                    onChange={(event) => patchCategory(event.target.value)}
                     onBlur={() => markTouched('category_id')}
                     disabled={readOnly}
                     className={showError('category_id') ? 'input-error' : ''}
@@ -1057,7 +1111,7 @@ function ItemFormModal({
 
                 <div className="item-field">
                   <div className="item-label-row">
-                    <label htmlFor="item-type">Item type *</label>
+                    <label htmlFor="item-type">Item type <span className="muted">(optional)</span></label>
                     {!readOnly && <button type="button" className="ghost" onClick={() => openMaster('type')}>+ New</button>}
                   </div>
                   <select
@@ -1066,15 +1120,33 @@ function ItemFormModal({
                     onChange={(event) => patch('item_type_id', event.target.value)}
                     onBlur={() => markTouched('item_type_id')}
                     disabled={readOnly}
-                    className={showError('item_type_id') ? 'input-error' : ''}
-                    aria-invalid={showError('item_type_id') || undefined}
-                    aria-describedby={showError('item_type_id') ? 'item-type-error' : undefined}
                   >
-                    <option value="">Select type</option>
+                    <option value="">No item type</option>
                     {itemTypeOptions.map((type) => <option key={type.id} value={type.id}>{type.name}{type.is_serialized ? ' · IMEI' : ''}</option>)}
                   </select>
-                  {showError('item_type_id') && <span className="item-field-error" id="item-type-error">{errors.item_type_id}</span>}
+                  <small className="item-hint">Filtered by the selected category. Leave blank if no type applies.</small>
                 </div>
+              </div>
+
+              <div className="item-field">
+                <label>Item kind</label>
+                <div className="button-row" role="group" aria-label="Item kind">
+                  <button
+                    type="button"
+                    className={form.item_kind === 'POS' ? '' : 'ghost'}
+                    aria-pressed={form.item_kind === 'POS'}
+                    disabled={readOnly}
+                    onClick={() => patch('item_kind', 'POS')}
+                  >POS Item</button>
+                  <button
+                    type="button"
+                    className={form.item_kind === 'REPAIR' ? '' : 'ghost'}
+                    aria-pressed={form.item_kind === 'REPAIR'}
+                    disabled={readOnly}
+                    onClick={() => patch('item_kind', 'REPAIR')}
+                  >Repair Item</button>
+                </div>
+                <small className="item-hint">POS items appear in the sales search; Repair items appear when adding repair parts.</small>
               </div>
 
               <div className="item-form-row">

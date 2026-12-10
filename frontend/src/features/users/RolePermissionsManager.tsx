@@ -3,7 +3,6 @@ import { api } from '../../api/client';
 import { Icon } from '../../components/Icon';
 import { useModal } from '../../ui/modals';
 import { toast } from '../../ui/toast';
-import { PermissionMatrix } from '../settings/PermissionMatrix';
 
 type ServerRole = {
   role_id: string;
@@ -14,12 +13,18 @@ type ServerRole = {
 
 type PermissionDef = {
   code: string;
+  name?: string | null;
   description?: string | null;
 };
 
 type Props = {
   onClose: () => void;
 };
+
+function groupOf(code: string): string {
+  const head = code.split('_')[0] ?? 'OTHER';
+  return head.charAt(0) + head.slice(1).toLowerCase();
+}
 
 /**
  * Chunk 41 — single home for role permissions.
@@ -38,6 +43,18 @@ export function RolePermissionsManager({ onClose }: Props) {
   const [savingRoleId, setSavingRoleId] = useState<string | null>(null);
 
   const editableRoles = useMemo(() => roles.filter((role) => role.code !== 'ADMIN'), [roles]);
+
+  const permissionGroups = useMemo(() => {
+    const map = new Map<string, PermissionDef[]>();
+    for (const permission of permissions) {
+      const key = groupOf(permission.code);
+      const bucket = map.get(key) ?? [];
+      bucket.push(permission);
+      map.set(key, bucket);
+    }
+    for (const bucket of map.values()) bucket.sort((a, b) => a.code.localeCompare(b.code));
+    return [...map.entries()].sort(([a], [b]) => a.localeCompare(b));
+  }, [permissions]);
 
   async function load() {
     try {
@@ -106,7 +123,8 @@ export function RolePermissionsManager({ onClose }: Props) {
           <div>
             <h3 style={{ margin: 0 }}>Manage Roles</h3>
             <p className="muted" style={{ margin: '0.25rem 0 0', fontSize: '0.8rem' }}>
-              Server role permissions and this device's cashier tab access.
+              Server role permissions. Use each user's <b>Edit Permissions</b> button to override
+              a single account without changing the whole role.
             </p>
           </div>
           <button className="modal-close" onClick={onClose} aria-label="Close manage roles">
@@ -146,25 +164,30 @@ export function RolePermissionsManager({ onClose }: Props) {
                       {busy ? 'Saving…' : 'Save Permissions'}
                     </button>
                   </div>
-                  <div className="permission-grid">
-                    {permissions.map((permission) => (
-                      <label key={permission.code} className="check" title={permission.description ?? permission.code}>
-                        <input
-                          type="checkbox"
-                          checked={selected.includes(permission.code)}
-                          onChange={() => toggle(role.role_id, permission.code)}
-                        />
-                        <span>{permission.code}</span>
-                      </label>
+                  <div className="role-permission-groups" style={{ display: 'grid', gap: '0.6rem' }}>
+                    {permissionGroups.map(([group, rows]) => (
+                      <section key={group}>
+                        <div className="settings-section-divider" style={{ margin: '0.25rem 0 0.4rem' }} />
+                        <b style={{ fontSize: '0.8rem' }}>{group}</b>
+                        <div className="permission-grid" style={{ marginTop: '0.35rem' }}>
+                          {rows.map((permission) => (
+                            <label key={permission.code} className="check" title={`${permission.description ?? permission.code} (${permission.code})`}>
+                              <input
+                                type="checkbox"
+                                checked={selected.includes(permission.code)}
+                                onChange={() => toggle(role.role_id, permission.code)}
+                              />
+                              <span>{permission.name || permission.code}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </section>
                     ))}
                   </div>
                 </section>
               );
             })
           )}
-
-          <div className="settings-section-divider" />
-          <PermissionMatrix />
         </div>
 
         <div className="modal-actions">

@@ -2880,6 +2880,12 @@
           "type": "timestamp with time zone"
         },
         {
+          "default": "false",
+          "name": "deduct_from_drawer",
+          "nullable": false,
+          "type": "boolean"
+        },
+        {
           "default": null,
           "name": "description",
           "nullable": true,
@@ -4027,6 +4033,12 @@
       "columns": [
         {
           "default": null,
+          "name": "category_id",
+          "nullable": true,
+          "type": "uuid"
+        },
+        {
+          "default": null,
           "name": "code",
           "nullable": false,
           "type": "character varying(50)"
@@ -4071,6 +4083,20 @@
       "constraints": [
         {
           "columns": [
+            "category_id"
+          ],
+          "definition": "FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE RESTRICT",
+          "name": "item_types_category_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "categories",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
             "code"
           ],
           "definition": "UNIQUE (code)",
@@ -4105,6 +4131,16 @@
           "name": "item_types_pkey",
           "primary": true,
           "unique": true,
+          "where": null
+        },
+        {
+          "columns": [
+            "category_id"
+          ],
+          "method": "btree",
+          "name": "ix_item_types_category",
+          "primary": false,
+          "unique": false,
           "where": null
         }
       ]
@@ -4166,9 +4202,15 @@
           "type": "character varying(30)"
         },
         {
+          "default": "'POS'::character varying",
+          "name": "item_kind",
+          "nullable": false,
+          "type": "character varying(20)"
+        },
+        {
           "default": null,
           "name": "item_type_id",
-          "nullable": false,
+          "nullable": true,
           "type": "uuid"
         },
         {
@@ -4209,6 +4251,14 @@
         }
       ],
       "constraints": [
+        {
+          "columns": [
+            "item_kind"
+          ],
+          "definition": "CHECK (((item_kind)::text = ANY ((ARRAY['POS'::character varying, 'REPAIR'::character varying])::text[])))",
+          "name": "ck_items_item_kind",
+          "type": "check"
+        },
         {
           "columns": [
             "master_sale_price"
@@ -9760,6 +9810,12 @@
           "name": "must_change_password",
           "nullable": false,
           "type": "boolean"
+        },
+        {
+          "default": null,
+          "name": "override_permissions",
+          "nullable": true,
+          "type": "jsonb"
         },
         {
           "default": null,

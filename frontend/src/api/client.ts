@@ -316,7 +316,10 @@ function cannotReachMessage(baseUrl: string): string {
 // E4 — the Vite dev proxy answers with an empty 500 when the backend is down.
 // A real backend 500 always carries a body (JSON detail or "Internal Server Error").
 function isProxyGatewayFailure(status: number, text: string): boolean {
-  return status >= 500 && text.trim() === '';
+  // Chunk 42 — a 502/504 is always a gateway/reachability failure, even when a
+  // proxy supplies an HTML/JSON error body. An empty 5xx body is the Vite dev
+  // proxy's down-server reply.
+  return status === 502 || status === 504 || (status >= 500 && text.trim() === '');
 }
 
 function mapRequestError(error: unknown, baseUrl: string, timedOut: boolean, path: string): never {
@@ -376,12 +379,14 @@ async function requestAtBase<T>(baseUrl: string, path: string, options: ApiOptio
     }
     if (!res.ok) {
       if (isProxyGatewayFailure(res.status, text)) {
+        // Chunk 42 — flag the banner immediately, before the 15s health poll.
         setServerStatus('offline');
         throw new Error(cannotReachMessage(baseUrl));
       }
-      // Chunk 20 — server faults are operational errors worth recording;
-      // 4xx responses are user/input problems and are never reported.
-      if (res.status >= 500) reportApiError(path, res.status);
+      if (res.status >= 500) {
+        setServerStatus('offline');
+        reportApiError(path, res.status);
+      }
       logger.warn('api request failed', { path, status: res.status });
       throw new Error(errorText(body?.detail, `HTTP ${res.status}`));
     }
@@ -433,7 +438,10 @@ export async function apiBlob(path: string, options: ApiOptions = {}): Promise<B
         setServerStatus('offline');
         throw new Error(cannotReachMessage(baseUrl));
       }
-      if (res.status >= 500) reportApiError(path, res.status);
+      if (res.status >= 500) {
+        setServerStatus('offline');
+        reportApiError(path, res.status);
+      }
       logger.warn('api blob request failed', { path, status: res.status });
       throw new Error(errorText(body?.detail, text ? text.slice(0, 300) : `HTTP ${res.status}`));
     }

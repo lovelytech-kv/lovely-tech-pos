@@ -12,9 +12,22 @@ from app.services.stock_movements import list_movements
 router=APIRouter(prefix="/inventory",tags=["inventory"])
 
 @router.get("/items/search")
-def search_items(q:str=Query(default="",max_length=120),limit:int=20,user:User=Depends(require_permission("STOCK_VIEW")),db:Session=Depends(db_session)):
+def search_items(q:str=Query(default="",max_length=120),limit:int=20,
+                 kind:str|None=Query(default=None),category_id:str|None=None,item_type_id:str|None=None,
+                 user:User=Depends(require_permission("STOCK_VIEW")),db:Session=Depends(db_session)):
     q=q.strip()
     stmt=select(Item).options(selectinload(Item.warranty_defaults)).where(Item.is_active.is_(True))
+    # Chunk 42 — POS only sees POS items; repair parts are requested with
+    # kind=REPAIR. Purchases deliberately omit kind so any item can add stock.
+    if kind:
+        kind_code=kind.strip().upper()
+        if kind_code not in ('POS','REPAIR'):
+            raise HTTPException(400,'kind must be POS or REPAIR')
+        stmt=stmt.where(Item.item_kind==kind_code)
+    if category_id:
+        stmt=stmt.where(Item.category_id==category_id)
+    if item_type_id:
+        stmt=stmt.where(Item.item_type_id==item_type_id)
     serialized_types={t.id for t in db.scalars(select(ItemType).where(ItemType.is_serialized.is_(True)))}
     if q:
         stmt=stmt.outerjoin(ItemBarcode,ItemBarcode.item_id==Item.id).where((Item.item_code.ilike(f"%{q}%")) | (Item.description.ilike(f"%{q}%")) | (Item.brand.ilike(f"%{q}%")) | (Item.model.ilike(f"%{q}%")) | (Item.compatible_models.ilike(f"%{q}%")) | (ItemBarcode.barcode==q))
@@ -36,7 +49,7 @@ def search_items(q:str=Query(default="",max_length=120),limit:int=20,user:User=D
             (w for w in sorted(item.warranty_defaults, key=lambda w: w.created_at, reverse=True) if w.is_active),
             None,
         )
-        result.append({"item_id":str(item.id),"item_code":item.item_code,"description":item.description,"brand":item.brand,"model":item.model,"compatible_models":item.compatible_models,"sale_price":item.master_sale_price,"stock":stock,"is_serialized":item.item_type_id in serialized_types,
+        result.append({"item_id":str(item.id),"item_code":item.item_code,"description":item.description,"brand":item.brand,"model":item.model,"compatible_models":item.compatible_models,"sale_price":item.master_sale_price,"stock":stock,"is_serialized":item.item_type_id in serialized_types,"item_kind":item.item_kind or "POS",
                        "warranty_default": ({"warranty_type": warranty.warranty_type, "duration_value": warranty.duration_value, "custom_rule": warranty.custom_rule} if warranty else None)})
     return result
 

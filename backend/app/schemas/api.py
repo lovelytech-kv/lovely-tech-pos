@@ -295,6 +295,8 @@ class ExpenseIn(BaseModel):
     amount: Decimal = Field(gt=0)
     payment_method: Literal["CASH","CARD","ONLINE"]
     description: str | None = None
+    # Chunk 42 — when true an approved CASH expense also posts DRAWER_OUT.
+    deduct_from_drawer: bool = False
     idempotency_key: str | None = Field(default=None, min_length=8, max_length=200)
 
 class OtherIncomeIn(BaseModel):
@@ -317,6 +319,11 @@ class RolePermissionUpdateIn(BaseModel):
 class UserRoleUpdateIn(BaseModel):
     version: int | None = None
     role_code: str
+
+class UserPermissionsUpdateIn(BaseModel):
+    version: int | None = None
+    # None resets the user to the role default; a list fully overrides it.
+    override_permissions: list[str] | None = None
 
 class BackupCreateIn(BaseModel):
     filename: str = Field(min_length=1, max_length=200)

@@ -112,6 +112,9 @@ function App() {
   const [setupState, setSetupStateLocal] = useState<SetupState | null>(null);
   const [pendingRecoveryCodes, setPendingRecoveryCodes] = useState<string[]>([]);
   const skipMachineCheckRef = useRef(false);
+  // Chunk 42 — once an Admin manually configures the client's server URL, the
+  // setup wizard / discovery gates must not block the login screen again.
+  const manualClientBypassRef = useRef(false);
 
   useEffect(() => {
     const h = () => { logout(); setUser(null); };
@@ -193,6 +196,10 @@ function App() {
 
   useEffect(() => {
     if (bootPhase !== 'ready') return;
+    if (manualClientBypassRef.current) {
+      setSetupStatus('ready');
+      return;
+    }
     let alive = true;
     (async () => {
       try {
@@ -210,6 +217,10 @@ function App() {
   // Chunk 12b — Machine identity check after setup is ready
   useEffect(() => {
     if (setupStatus !== 'ready') return;
+    if (manualClientBypassRef.current) {
+      setMachineStatus('ready');
+      return;
+    }
     if (skipMachineCheckRef.current) {
       // Setup just finished; go straight to Login instead of flashing a
       // "Verifying machine…" screen.
@@ -317,6 +328,29 @@ function App() {
     setMachineCheckTrigger((t) => t + 1);
   };
 
+  const handleManualConfigured = (identity?: Record<string, string> | null) => {
+    // Chunk 42 — a verified manual client configuration skips the setup wizard
+    // and the machine gate entirely and lands on Login.
+    manualClientBypassRef.current = true;
+    setShowManualConfig(false);
+    setBootPhase('ready');
+    setSetupStatus('ready');
+    setMachineStatus('ready');
+    setMachineError(null);
+    if (isTauriEnvironment()) {
+      const current = loadMachineConfig();
+      if (current?.machine_role === 'CLIENT') {
+        const updated = setSetupState('READY');
+        if (updated) {
+          setMachineConfig(updated);
+          setSetupStateLocal('READY');
+          setMachineRoleState('CLIENT');
+        }
+      }
+    }
+    logger.info('manual server configured', { identity: identity ?? null });
+  };
+
   if (bootPhase === 'ready' && machineConfig && isTransientSetupState(machineConfig.setup_state)) {
     clearTransientSetupState();
   }
@@ -333,10 +367,7 @@ function App() {
   if (bootPhase === 'failed' || showManualConfig) {
     return (
       <AdminManualServerPanel
-        onConfigured={() => {
-          setShowManualConfig(false);
-          setBootPhase('ready');
-        }}
+        onConfigured={handleManualConfigured}
         onBack={() => {
           setShowManualConfig(false);
           setBootPhase('failed');
@@ -364,7 +395,7 @@ function App() {
     return <SetupWizard onComplete={handleSetupComplete} />;
   }
 
-  if (isTauriEnvironment() && machineRole === 'CLIENT') {
+  if (isTauriEnvironment() && machineRole === 'CLIENT' && !manualClientBypassRef.current) {
     const config = loadMachineConfig();
     const currentSetupState = config?.setup_state ?? 'UNINITIALIZED';
 

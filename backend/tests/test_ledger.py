@@ -130,6 +130,28 @@ def test_pending_expense_posts_nothing_until_approved():
     assert all(row["entry_date"] == date(2026, 12, 1) for row in rows)
 
 
+def test_chunk42_expense_deduct_from_drawer_adds_drawer_out_only_for_cash():
+    expense = SimpleNamespace(
+        id=uuid4(), branch_id=uuid4(), expense_date=date(2026, 12, 1),
+        amount=Decimal("250.00"), payment_method="CASH", description="drawer purchase",
+        entered_by=uuid4(), status="APPROVED", deduct_from_drawer=True,
+    )
+    rows = ledger.build_expense_movements(expense)
+    assert [row["movement_kind"] for row in rows] == ["EXPENSE", "CASH_OUT", "DRAWER_OUT"]
+    drawer = rows[-1]
+    assert drawer["amount"] == Decimal("250.00")
+    assert drawer["entry_date"] == date(2026, 12, 1)
+
+    # Default stays the §11 baseline: no drawer movement.
+    expense.deduct_from_drawer = False
+    assert [row["movement_kind"] for row in ledger.build_expense_movements(expense)] == ["EXPENSE", "CASH_OUT"]
+
+    # A non-cash expense never touches the cash drawer, even if the box was ticked.
+    expense.payment_method = "CARD"
+    expense.deduct_from_drawer = True
+    assert [row["movement_kind"] for row in ledger.build_expense_movements(expense)] == ["EXPENSE", "NON_CASH_OUT"]
+
+
 def test_entry_date_is_sri_lanka_local_date():
     # 20:30 UTC is 02:00 the next day in Colombo.
     late = _sale(sale_datetime=datetime(2026, 11, 30, 20, 30, tzinfo=timezone.utc))

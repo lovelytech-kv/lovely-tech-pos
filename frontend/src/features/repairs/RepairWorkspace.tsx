@@ -4,6 +4,7 @@ import { money } from '../../services/money';
 import { moneyInputProps, intInputProps } from '../../utils/numberInput';
 import { escapeHtml } from '../../utils/escapeHtml';
 import { useModal } from '../../ui/modals';
+import { toast } from '../../ui/toast';
 import { printHtml } from '../../lib/printHtml';
 import { notifyCashChanged } from '../../lib/cashEvents';
 
@@ -456,6 +457,7 @@ function RepairDetailPanel({
   const [invoiceRef, setInvoiceRef] = useState(detail.repair_invoice_ref ?? '');
   const [descriptionAmount, setDescriptionAmount] = useState(detail.description_amount ?? '');
   const [handoverDate, setHandoverDate] = useState(detail.hand_over_date ?? '');
+  const [labourChargeAmount, setLabourChargeAmount] = useState('');
   const [partSearch, setPartSearch] = useState('');
   const [partItems, setPartItems] = useState<any[]>([]);
   const [partItemId, setPartItemId] = useState('');
@@ -482,12 +484,28 @@ function RepairDetailPanel({
     try {
       setPartItems(
         await api<any[]>(
-          `/inventory/items/search?q=${encodeURIComponent(partSearch.trim())}`,
+          `/inventory/items/search?q=${encodeURIComponent(partSearch.trim())}&kind=REPAIR`,
         ),
       );
     } catch (error) {
       onError((error as Error).message);
     }
+  }
+
+  function addLabourCharge() {
+    const charge = Number(labourChargeAmount || 0);
+    if (!labourChargeAmount.trim() || !Number.isFinite(charge) || charge <= 0) {
+      onError('Enter a valid labour charge amount.');
+      return;
+    }
+    // Labor has no physical item, so it never touches FIFO stock. It is added
+    // to the repair's labour/final amount and saved by Finalize Amount.
+    const nextLabour = (Number(labourAmount || 0) + charge).toFixed(2);
+    const nextFinal = (Number(finalAmount || 0) + charge).toFixed(2);
+    setLabourAmount(nextLabour);
+    setFinalAmount(nextFinal);
+    setLabourChargeAmount('');
+    toast.success(`Labour charge Rs. ${charge.toFixed(2)} added`);
   }
 
   async function addPart() {
@@ -766,6 +784,22 @@ function RepairDetailPanel({
             </div>
           </div>
         ))}
+      </div>
+
+      <div className="section-divider" />
+
+      <h4>Labor charge</h4>
+      <p className="muted">Add labour without a physical part — no FIFO stock is consumed.</p>
+      <div className="form-grid compact">
+        <input
+          {...moneyInputProps(labourChargeAmount, setLabourChargeAmount)}
+          placeholder="Labour charge (Rs.)"
+          aria-label="Labour charge amount"
+        />
+        <button type="button" onClick={addLabourCharge} disabled={!labourChargeAmount.trim()}>
+          Add Labor Charge
+        </button>
+        <span className="muted">Labour so far: Rs. {money(labourAmount || '0')}</span>
       </div>
 
       <div className="section-divider" />
