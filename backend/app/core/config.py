@@ -196,6 +196,16 @@ class Settings(BaseSettings):
             )
         return phone
 
+    @field_validator("pg_dump_bin", "pg_restore_bin", "psql_bin")
+    @classmethod
+    def _resolve_bundled_pg_tool(cls, value: str) -> str:
+        """Prefer the installer's portable PostgreSQL binaries (Chunk 42)."""
+        from app.core.pg_tools import find_pg_tool
+
+        raw = (value or "").strip() or "psql"
+        resolved = find_pg_tool(raw, explicit=None) if "/" not in raw and "\\" not in raw else raw
+        return resolved or raw
+
 
 try:
     settings = Settings()

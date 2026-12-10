@@ -21,6 +21,7 @@ class UserListItemOut(BaseModel):
     last_login_at: datetime | None = None
     failed_login_count: int
     locked_until: datetime | None = None
+    override_permissions: list[str] | None = None
 
 
 class UserManagedListOut(BaseModel):

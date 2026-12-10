@@ -156,12 +156,11 @@ export function DashboardLayout({ user, activeKey, onNavigate, onLogout, childre
         </div>
         <div className="v0-sidebar-footer">
           <div className={`v0-connection connection-${serverState}`} aria-live="polite" title={serverState === 'online' ? 'LAN connected' : serverState === 'offline' ? 'LAN offline' : 'Checking LAN…'}><span className="online-dot" /><span><b>{serverState === 'online' ? 'LAN connected' : serverState === 'offline' ? 'LAN offline' : 'Checking LAN…'}</b><small>Branch {user.branch_id}</small></span></div>
-          <button className="v0-user-mini" onClick={onLogout} title={`Logout ${user.display_name}`}><span className="avatar">{user.display_name.slice(0,2).toUpperCase()}</span><span><b>{user.display_name}</b><small>{user.role} · Logout</small></span><span className="logout-arrow"><Icon name="arrow-right" size={14} /></span></button>
         </div>
       </aside>
 
       <section className="v0-main">
-        <AppHeader title={activeLabel} user={user}>
+        <AppHeader title={activeLabel} user={user} onLogout={onLogout}>
           <span className={`header-status header-${serverState}`} aria-live="polite"><i className="online-dot" /> {serverState === 'online' ? 'Online' : serverState === 'offline' ? 'Offline' : 'Checking…'}</span>
           <ThemeToggle />
           {headerActions}

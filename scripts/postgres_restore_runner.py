@@ -11,6 +11,11 @@ from app.backup.service import libpq_url, decrypt_backup, write_verified_backup
 
 def run_restore(*, pg_dump: str, pg_restore: str, psql: str = "psql", database_url: str, encrypted_backup: Path,
                 safety_output: Path, secret: str, confirmed: bool) -> Path:
+    # Chunk 42 — prefer the installer's bundled PostgreSQL binaries.
+    from app.core.pg_tools import find_pg_tool
+    pg_dump = find_pg_tool("pg_dump", explicit=pg_dump) or pg_dump
+    pg_restore = find_pg_tool("pg_restore", explicit=pg_restore) or pg_restore
+    psql = find_pg_tool("psql", explicit=psql) or psql
     database_url = libpq_url(database_url)
     if not confirmed:
         raise SystemExit("Refusing restore: pass --confirm to acknowledge database replacement")

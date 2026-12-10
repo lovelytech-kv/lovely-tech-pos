@@ -495,7 +495,7 @@ def build_return_payment_movements(payment: ReturnPayment) -> list[dict]:
     return rows
 
 
-def build_expense_movements(expense: Expense) -> list[dict]:
+def build_expense_movements(expense: Expense, *, deduct_from_drawer: bool | None = None) -> list[dict]:
     if expense.status != "APPROVED":
         return []
     rows: list[dict] = []
@@ -506,7 +506,10 @@ def build_expense_movements(expense: Expense) -> list[dict]:
         source_id=expense.id, source_ref=None, movement_kind="EXPENSE", amount=expense.amount,
         notes=note, created_by=expense.entered_by,
     ))
-    # §11 locked rule: expenses reduce Cash In Hands but never the drawer.
+    # §11 baseline: expenses reduce Cash In Hands and never the drawer. Chunk 42
+    # lets the operator opt in per expense with "Deduct from Cash Drawer".
+    if deduct_from_drawer is None:
+        deduct_from_drawer = bool(getattr(expense, "deduct_from_drawer", False))
     _append(rows, _movement(
         occurred_at=expense.expense_date, branch_id=expense.branch_id, source_type="EXPENSE",
         source_id=expense.id, source_ref=None,
@@ -514,6 +517,13 @@ def build_expense_movements(expense: Expense) -> list[dict]:
         amount=expense.amount, payment_method=method, notes=note,
         created_by=expense.entered_by,
     ))
+    if deduct_from_drawer and method == "CASH":
+        _append(rows, _movement(
+            occurred_at=expense.expense_date, branch_id=expense.branch_id, source_type="EXPENSE",
+            source_id=expense.id, source_ref=None, movement_kind="DRAWER_OUT",
+            amount=expense.amount, payment_method="CASH", notes=note,
+            created_by=expense.entered_by,
+        ))
     return rows
 
 

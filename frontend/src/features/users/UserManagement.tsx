@@ -4,6 +4,7 @@ import { Icon } from '../../components/Icon';
 import { UserCreateModal } from './UserCreateModal';
 import { UserEditModal } from './UserEditModal';
 import { UserResetPasswordModal } from './UserResetPasswordModal';
+import { UserPermissionsModal } from './UserPermissionsModal';
 import { RolePermissionsManager } from './RolePermissionsManager';
 
 type Props = {
@@ -26,6 +27,7 @@ export type UserRow = {
   last_login_at: string | null;
   failed_login_count: number;
   locked_until: string | null;
+  override_permissions?: string[] | null;
 };
 
 const LIMIT = 50;
@@ -63,6 +65,7 @@ export function UserManagement({ isAdmin, onError }: Props) {
   const [showRoles, setShowRoles] = useState(false);
   const [editUser, setEditUser] = useState<UserRow | null>(null);
   const [resetUser, setResetUser] = useState<UserRow | null>(null);
+  const [permUser, setPermUser] = useState<UserRow | null>(null);
   const debounceRef = useRef<number | null>(null);
 
   const load = useCallback(async (newOffset = 0) => {
@@ -167,6 +170,11 @@ export function UserManagement({ isAdmin, onError }: Props) {
                       <td>
                         <span className="sh-status" style={{ background: 'var(--surface-2)', color: 'var(--text)' }}>
                           {u.role}
+                          {u.override_permissions != null && (
+                            <small className="muted" style={{ marginLeft: '0.3rem' }} title="Role permissions overridden for this user">
+                              · custom
+                            </small>
+                          )}
                         </span>
                       </td>
                       <td><span className={`sh-status ${st.cls}`}>{st.label}</span></td>
@@ -174,6 +182,7 @@ export function UserManagement({ isAdmin, onError }: Props) {
                       <td className="actions">
                         <div className="button-row">
                           <button onClick={() => setEditUser(u)}>Edit</button>
+                          <button onClick={() => setPermUser(u)}>Edit Permissions</button>
                           <button onClick={() => setResetUser(u)}>Reset Pwd</button>
                         </div>
                       </td>
@@ -213,6 +222,13 @@ export function UserManagement({ isAdmin, onError }: Props) {
           user={resetUser}
           onClose={() => setResetUser(null)}
           onSuccess={() => { setResetUser(null); void load(offset); }}
+        />
+      )}
+      {permUser && (
+        <UserPermissionsModal
+          user={permUser}
+          onClose={() => setPermUser(null)}
+          onSuccess={() => { setPermUser(null); void load(offset); }}
         />
       )}
       {showRoles && (

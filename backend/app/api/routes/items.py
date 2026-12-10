@@ -15,7 +15,9 @@ from app.services.numbering import NumberingService
 router = APIRouter(prefix="/items", tags=["items"])
 
 @router.get("/admin-list")
-def admin_list_items(q: str = "", active_only: bool = False, user: User = Depends(require_any_permission("ITEM_EDIT", "STOCK_VIEW")), db: Session = Depends(db_session)):
+def admin_list_items(q: str = "", active_only: bool = False, kind: str | None = None, category_id: str | None = None,
+                     user: User = Depends(require_any_permission("ITEM_VIEW", "ITEM_EDIT", "STOCK_VIEW")),
+                     db: Session = Depends(db_session)):
     term = q.strip()
     stmt = select(Item).options(
         selectinload(Item.barcodes),
@@ -23,6 +25,13 @@ def admin_list_items(q: str = "", active_only: bool = False, user: User = Depend
     )
     if active_only:
         stmt = stmt.where(Item.is_active.is_(True))
+    if kind:
+        kind_code = kind.strip().upper()
+        if kind_code not in ('POS', 'REPAIR'):
+            raise HTTPException(400, "kind must be POS or REPAIR")
+        stmt = stmt.where(Item.item_kind == kind_code)
+    if category_id:
+        stmt = stmt.where(Item.category_id == category_id)
     if term:
         like = f"%{term}%"
         from sqlalchemy import or_
@@ -39,11 +48,12 @@ def admin_list_items(q: str = "", active_only: bool = False, user: User = Depend
     return out
 
 @router.get("/masters")
-def item_masters(user: User = Depends(require_any_permission("ITEM_EDIT", "STOCK_VIEW")), db: Session = Depends(db_session)):
+def item_masters(user: User = Depends(require_any_permission("ITEM_VIEW", "ITEM_EDIT", "STOCK_VIEW")), db: Session = Depends(db_session)):
     cats = db.scalars(select(Category).where(Category.is_active.is_(True)).order_by(Category.name)).all()
     types = db.scalars(select(ItemType).where(ItemType.is_active.is_(True)).order_by(ItemType.name)).all()
     return {"categories":[{"id":str(x.id),"name":x.name,"parent_id":str(x.parent_id) if x.parent_id else None} for x in cats],
-            "item_types":[{"id":str(x.id),"code":x.code,"name":x.name,"is_serialized":x.is_serialized} for x in types]}
+            "item_types":[{"id":str(x.id),"code":x.code,"name":x.name,"is_serialized":x.is_serialized,
+                           "category_id":str(x.category_id) if x.category_id else None} for x in types]}
 
 
 @router.get("/pending-review", response_model=list[PendingReviewItemOut])
@@ -124,7 +134,8 @@ def _out(item, barcodes):
     default = getattr(item, "_warranty_default", None)
     return {"item_id": str(item.id), "item_code": item.item_code, "description": item.description,
             "brand": item.brand, "model": item.model, "compatible_models": item.compatible_models, "category_id": str(item.category_id),
-            "item_type_id": str(item.item_type_id), "master_sale_price": item.master_sale_price,
+            "item_type_id": str(item.item_type_id) if item.item_type_id else None,
+            "item_kind": item.item_kind or "POS", "master_sale_price": item.master_sale_price,
             "low_stock_threshold": item.low_stock_threshold,
             "version": item.version, "is_active": item.is_active,
             "barcodes": [b.barcode for b in barcodes],
@@ -135,9 +146,14 @@ def _out(item, barcodes):
             )}
 
 @router.post("")
-def create_item(payload: ItemCreateIn, user: User = Depends(require_permission("ITEM_EDIT")), db: Session = Depends(db_session)):
-    if not db.get(Category, payload.category_id) or not db.get(ItemType, payload.item_type_id):
-        raise HTTPException(400, "Category or item type not found")
+def create_item(payload: ItemCreateIn, user: User = Depends(require_any_permission("ITEM_ADD", "ITEM_EDIT")), db: Session = Depends(db_session)):
+    if not db.get(Category, payload.category_id):
+        raise HTTPException(400, "Category not found")
+    item_type = db.get(ItemType, payload.item_type_id) if payload.item_type_id else None
+    if payload.item_type_id and not item_type:
+        raise HTTPException(400, "Item type not found")
+    if item_type and item_type.category_id and item_type.category_id != payload.category_id:
+        raise HTTPException(400, "This item type belongs to a different category")
     description = payload.description.strip()
     if db.scalar(select(Item.id).where(func.lower(Item.description) == description.lower())):
         raise HTTPException(422, "Item with this name already exists")
@@ -157,7 +173,8 @@ def create_item(payload: ItemCreateIn, user: User = Depends(require_permission("
         raise HTTPException(409, 'Item code already exists')
     item = Item(item_code=code, description=description, brand=payload.brand, model=payload.model, compatible_models=(payload.compatible_models or None),
                 category_id=payload.category_id, item_type_id=payload.item_type_id,
-                master_sale_price=payload.master_sale_price, low_stock_threshold=payload.low_stock_threshold)
+                item_kind=payload.item_kind, master_sale_price=payload.master_sale_price,
+                low_stock_threshold=payload.low_stock_threshold)
     db.add(item); db.flush()
     if payload.barcode:
         db.add(ItemBarcode(item_id=item.id, barcode=payload.barcode.strip(), is_primary=True))
@@ -178,12 +195,20 @@ def update_item(item_id: str, payload: ItemUpdateIn, user: User = Depends(requir
     )
     if duplicate:
         raise HTTPException(422, "Item with this name already exists")
+    item_type = db.get(ItemType, payload.item_type_id) if payload.item_type_id else None
+    if payload.item_type_id and not item_type:
+        raise HTTPException(400, "Item type not found")
+    if item_type and item_type.category_id and item_type.category_id != payload.category_id:
+        raise HTTPException(400, "This item type belongs to a different category")
     before = {"description": item.description, "brand": item.brand, "model": item.model,
-              "category_id": str(item.category_id), "item_type_id": str(item.item_type_id),
+              "category_id": str(item.category_id), "item_type_id": str(item.item_type_id) if item.item_type_id else None,
+              "item_kind": item.item_kind,
               "master_sale_price": str(item.master_sale_price) if item.master_sale_price is not None else None,
               "low_stock_threshold": item.low_stock_threshold}
     item.description = description; item.brand = payload.brand; item.model = payload.model; item.compatible_models = (payload.compatible_models or None)
     item.category_id = payload.category_id; item.item_type_id = payload.item_type_id
+    if payload.item_kind is not None:
+        item.item_kind = payload.item_kind
     item.master_sale_price = payload.master_sale_price
     item.low_stock_threshold = payload.low_stock_threshold
     item.version += 1
@@ -195,7 +220,7 @@ def update_item(item_id: str, payload: ItemUpdateIn, user: User = Depends(requir
     return _out(item,bars)
 
 @router.delete('/{item_id}')
-def deactivate_item(item_id: str, user: User = Depends(require_permission('ITEM_EDIT')), db: Session = Depends(db_session)):
+def deactivate_item(item_id: str, user: User = Depends(require_permission('ITEM_DELETE')), db: Session = Depends(db_session)):
     """Soft delete: hide from POS/masters but keep history. Admin only."""
     if user.role.code.upper() != 'ADMIN':
         raise HTTPException(403, 'Admin only')
@@ -369,6 +394,8 @@ def delete_category(category_id:str,user:User=Depends(require_permission('ITEM_E
     if not row: raise HTTPException(404,'Category not found')
     item_count=db.scalar(select(func.count(Item.id)).where(Item.category_id==row.id)) or 0
     if item_count: raise HTTPException(409,f'{item_count} item(s) use this category')
+    type_count=db.scalar(select(func.count(ItemType.id)).where(ItemType.category_id==row.id)) or 0
+    if type_count: raise HTTPException(409,f'{type_count} item type(s) use this category')
     child_count=db.scalar(select(func.count(Category.id)).where(Category.parent_id==row.id)) or 0
     if child_count: raise HTTPException(409,f'Category has {child_count} child categor{"y" if child_count==1 else "ies"}')
     db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='CATEGORY_DELETED',entity_type='CATEGORY',entity_id=row.id,timestamp=datetime.now(timezone.utc),before_json={'name':row.name,'parent_id':str(row.parent_id) if row.parent_id else None}))
@@ -380,15 +407,17 @@ def delete_category(category_id:str,user:User=Depends(require_permission('ITEM_E
 def create_item_type(payload:dict,user:User=Depends(require_permission('ITEM_EDIT')),db:Session=Depends(db_session)):
     if user.role.code.upper()!='ADMIN': raise HTTPException(403,'Admin only')
     code=str(payload.get('code','')).strip(); name=str(payload.get('name','')).strip(); serialized=bool(payload.get('is_serialized',False))
+    category_raw=payload.get('category_id') or None
+    if category_raw and not db.get(Category, category_raw): raise HTTPException(400,'Category not found')
     if not code or not name: raise HTTPException(400,'Item type code and name are required')
     if len(code) > 50 or len(name) > 120: raise HTTPException(400,'Item type code or name is too long')
     if db.scalar(select(ItemType.id).where(func.lower(ItemType.code) == code.lower())):
         raise HTTPException(409,'Item type code already exists')
-    row=ItemType(code=code,name=name,is_serialized=serialized); db.add(row); db.flush()
-    db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='ITEM_TYPE_CREATED',entity_type='ITEM_TYPE',entity_id=row.id,timestamp=datetime.now(timezone.utc),after_json={'code':row.code,'name':row.name,'is_serialized':row.is_serialized}))
+    row=ItemType(code=code,name=name,is_serialized=serialized,category_id=category_raw); db.add(row); db.flush()
+    db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='ITEM_TYPE_CREATED',entity_type='ITEM_TYPE',entity_id=row.id,timestamp=datetime.now(timezone.utc),after_json={'code':row.code,'name':row.name,'is_serialized':row.is_serialized,'category_id':str(row.category_id) if row.category_id else None}))
     try: db.commit()
     except IntegrityError: db.rollback(); raise HTTPException(409,'Item type code already exists')
-    return {'id':str(row.id),'code':row.code,'name':row.name,'is_serialized':row.is_serialized}
+    return {'id':str(row.id),'code':row.code,'name':row.name,'is_serialized':row.is_serialized,'category_id':str(row.category_id) if row.category_id else None}
 
 
 @router.put('/item-types/{type_id}')
@@ -398,6 +427,8 @@ def update_item_type(type_id:str,payload:dict,user:User=Depends(require_permissi
     if not row: raise HTTPException(404,'Item type not found')
     code=str(payload.get('code',row.code)).strip(); name=str(payload.get('name',row.name)).strip()
     serialized=bool(payload.get('is_serialized',row.is_serialized))
+    category_raw=payload.get('category_id', row.category_id) or None
+    if category_raw and not db.get(Category, category_raw): raise HTTPException(400,'Category not found')
     if not code or not name: raise HTTPException(400,'Item type code and name are required')
     if len(code) > 50 or len(name) > 120: raise HTTPException(400,'Item type code or name is too long')
     duplicate=db.scalar(select(ItemType.id).where(func.lower(ItemType.code)==code.lower(),ItemType.id!=row.id))
@@ -406,12 +437,12 @@ def update_item_type(type_id:str,payload:dict,user:User=Depends(require_permissi
     warning=None
     if serialized != row.is_serialized and item_count:
         warning=f'{item_count} item(s) already use this type; changing the serialized setting can affect IMEI handling.'
-    before={'code':row.code,'name':row.name,'is_serialized':row.is_serialized}
-    row.code=code; row.name=name; row.is_serialized=serialized
-    db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='ITEM_TYPE_UPDATED',entity_type='ITEM_TYPE',entity_id=row.id,timestamp=datetime.now(timezone.utc),before_json=before,after_json={'code':row.code,'name':row.name,'is_serialized':row.is_serialized,'item_count':int(item_count)}))
+    before={'code':row.code,'name':row.name,'is_serialized':row.is_serialized,'category_id':str(row.category_id) if row.category_id else None}
+    row.code=code; row.name=name; row.is_serialized=serialized; row.category_id=category_raw
+    db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='ITEM_TYPE_UPDATED',entity_type='ITEM_TYPE',entity_id=row.id,timestamp=datetime.now(timezone.utc),before_json=before,after_json={'code':row.code,'name':row.name,'is_serialized':row.is_serialized,'category_id':str(row.category_id) if row.category_id else None,'item_count':int(item_count)}))
     try: db.commit()
     except IntegrityError: db.rollback(); raise HTTPException(409,'Item type code already exists')
-    return {'id':str(row.id),'code':row.code,'name':row.name,'is_serialized':row.is_serialized,'warning':warning}
+    return {'id':str(row.id),'code':row.code,'name':row.name,'is_serialized':row.is_serialized,'category_id':str(row.category_id) if row.category_id else None,'warning':warning}
 
 
 @router.delete('/item-types/{type_id}')

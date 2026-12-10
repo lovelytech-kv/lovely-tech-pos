@@ -2,6 +2,7 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint, Uuid
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.session import Base
 from app.models.common import UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin
@@ -53,6 +54,9 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     failed_login_count: Mapped[int] = mapped_column(default=0, nullable=False)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     discount_limit_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False, default=0)
+    # Chunk 42 — NULL means "use the role permissions"; a JSON list of codes
+    # fully replaces the role default for this one user.
+    override_permissions: Mapped[list | None] = mapped_column(JSONB)
     role = relationship(Role)
     branch = relationship(Branch)
     __table_args__ = (Index("ix_users_branch_active", "branch_id", "is_active"),)
@@ -70,6 +74,10 @@ class ItemType(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     is_serialized: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # Chunk 42 — optional Category scope; NULL means the type is usable for
+    # any category.
+    category_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("categories.id", ondelete="RESTRICT"))
+    category = relationship(Category)
 
 class Item(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     __tablename__ = "items"
@@ -79,7 +87,8 @@ class Item(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     model: Mapped[str | None] = mapped_column(String(100))
     compatible_models: Mapped[str | None] = mapped_column(Text)
     category_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("categories.id", ondelete="RESTRICT"), nullable=False)
-    item_type_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("item_types.id", ondelete="RESTRICT"), nullable=False)
+    item_type_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("item_types.id", ondelete="RESTRICT"))
+    item_kind: Mapped[str] = mapped_column(String(20), nullable=False, default="POS", server_default="POS")
     master_sale_price: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
     buy_cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     needs_admin_review: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
@@ -91,6 +100,7 @@ class Item(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     warranty_defaults = relationship("WarrantyDefault", back_populates="item")
     __table_args__ = (
         CheckConstraint("master_sale_price IS NULL OR master_sale_price >= 0", name="ck_items_sale_price_nonnegative"),
+        CheckConstraint("item_kind IN ('POS', 'REPAIR')", name="ck_items_item_kind"),
         Index("ix_items_search", "description", "brand", "model"),
     )
 

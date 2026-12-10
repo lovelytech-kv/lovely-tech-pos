@@ -7,7 +7,7 @@ export function AdminManualServerPanel({
   onBack,
   onRetry,
 }: {
-  onConfigured: () => void;
+  onConfigured: (identity?: Record<string, string> | null) => void;
   onBack: () => void;
   onRetry: () => Promise<void>;
 }) {
@@ -31,7 +31,7 @@ export function AdminManualServerPanel({
       const result = await configureManualServer(input);
       setIdentity(result.identity ?? null);
       setBusy(false);
-      onConfigured();
+      onConfigured(result.identity ?? null);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Manual configuration failed.';
       setError(message);

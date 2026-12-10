@@ -186,6 +186,8 @@ class Expense(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="APPROVED")
     entered_by: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     approved_by: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"))
+    # Chunk 42 — approved cash expenses may optionally leave the physical drawer.
+    deduct_from_drawer: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
 
 class OtherIncome(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     __tablename__ = "other_income"

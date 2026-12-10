@@ -1,5 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 from pydantic import BaseModel, Field, ConfigDict
 
@@ -7,8 +8,10 @@ class ItemCreateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     item_code: str | None = Field(default=None, max_length=30)
     description: str = Field(min_length=1, max_length=255)
+    # Chunk 42 — Category is mandatory; the Item Type is an optional refinement.
     category_id: UUID
-    item_type_id: UUID
+    item_type_id: UUID | None = None
+    item_kind: Literal['POS', 'REPAIR'] = 'POS'
     brand: str | None = Field(default=None, max_length=100)
     model: str | None = Field(default=None, max_length=100)
     compatible_models: str | None = Field(default=None, max_length=1000)   # other models this part fits, comma separated
@@ -20,7 +23,8 @@ class ItemUpdateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     description: str = Field(min_length=1, max_length=255)
     category_id: UUID
-    item_type_id: UUID
+    item_type_id: UUID | None = None
+    item_kind: Literal['POS', 'REPAIR'] | None = None
     brand: str | None = Field(default=None, max_length=100)
     model: str | None = Field(default=None, max_length=100)
     compatible_models: str | None = Field(default=None, max_length=1000)   # other models this part fits, comma separated

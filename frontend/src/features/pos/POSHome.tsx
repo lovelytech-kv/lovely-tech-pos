@@ -364,7 +364,7 @@ useEffect(() => {
       searchAbortRef.current = controller;
       try {
         const results = await api<Item[]>(
-          `/inventory/items/search?q=${encodeURIComponent(term)}`,
+          `/inventory/items/search?q=${encodeURIComponent(term)}&kind=POS`,
           { signal: controller.signal },
         );
         if (seq !== searchSeqRef.current) return;
@@ -503,7 +503,7 @@ useEffect(() => {
     try {
       let item = itemsRef.current.find(i => i.item_id === unit.item_id);
       if (!item) {
-        const results = await api<Item[]>(`/inventory/items/search?q=${encodeURIComponent(unit.item_code || '')}`);
+        const results = await api<Item[]>(`/inventory/items/search?q=${encodeURIComponent(unit.item_code || '')}&kind=POS`);
         item = results.find(i => i.item_id === unit.item_id);
       }
       if (!item) {
@@ -559,7 +559,7 @@ useEffect(() => {
 
     // Step B — item search
     try {
-      const results = await api<Item[]>(`/inventory/items/search?q=${encodeURIComponent(query)}`);
+      const results = await api<Item[]>(`/inventory/items/search?q=${encodeURIComponent(query)}&kind=POS`);
       if (!Array.isArray(results)) return;
       if (results.length === 0) {
         setItems([]);
@@ -1126,7 +1126,7 @@ useEffect(() => {
 
 
 function ExpensesTab({isAdmin,onError}:{isAdmin:boolean;onError:(x:string)=>void}){
-  const [mode,setMode]=useState<'EXPENSE'|'INCOME'>('EXPENSE'),[cats,setCats]=useState<any[]>([]),[category,setCategory]=useState(''),[date,setDate]=useState(today()),[amount,setAmount]=useState(''),[method,setMethod]=useState('CASH'),[description,setDescription]=useState(''),[busy,setBusy]=useState(false),[last,setLast]=useState<any>();
+  const [mode,setMode]=useState<'EXPENSE'|'INCOME'>('EXPENSE'),[cats,setCats]=useState<any[]>([]),[category,setCategory]=useState(''),[date,setDate]=useState(today()),[amount,setAmount]=useState(''),[method,setMethod]=useState('CASH'),[description,setDescription]=useState(''),[deductFromDrawer,setDeductFromDrawer]=useState(false),[busy,setBusy]=useState(false),[last,setLast]=useState<any>();
   const modal=useModal();
   async function load(){try{const c=await api<any[]>('/admin/expense-categories');setCats(c);if(!category&&c[0])setCategory(c[0].id)}catch(e){onError((e as Error).message)}}
   useEffect(()=>{load()},[]);
@@ -1140,7 +1140,7 @@ function ExpensesTab({isAdmin,onError}:{isAdmin:boolean;onError:(x:string)=>void
       toast.success('Expense category created.');
     }catch(e){onError((e as Error).message)}
   }
-  async function save(){if(!amount)return;setBusy(true);try{const path=mode==='EXPENSE'?'/admin/expenses':'/admin/other-income';const body=mode==='EXPENSE'?{category_id:category,expense_date:date,amount,payment_method:method,description:description||null}:{income_date:date,amount,payment_method:method,description:description||null};const r=await api(path,{method:'POST',body:JSON.stringify(body)});setLast({...r,mode});setAmount('');setDescription('')}catch(e){onError((e as Error).message)}finally{setBusy(false)}}
+  async function save(){if(!amount)return;setBusy(true);try{const path=mode==='EXPENSE'?'/admin/expenses':'/admin/other-income';const body=mode==='EXPENSE'?{category_id:category,expense_date:date,amount,payment_method:method,description:description||null,deduct_from_drawer:method==='CASH'&&deductFromDrawer}:{income_date:date,amount,payment_method:method,description:description||null};const r=await api(path,{method:'POST',body:JSON.stringify(body)});setLast({...r,mode});setAmount('');setDescription('');setDeductFromDrawer(false)}catch(e){onError((e as Error).message)}finally{setBusy(false)}}
   return <section className="glass panel">
     <div className="section-head"><h2>Expenses / Other Income</h2><button onClick={load}>Refresh</button></div>
     <div className="button-row"><button className={mode==='EXPENSE'?'':'ghost'} onClick={()=>setMode('EXPENSE')}>Expense</button><button className={mode==='INCOME'?'':'ghost'} onClick={()=>setMode('INCOME')}>Other Income</button></div>
@@ -1150,10 +1150,15 @@ function ExpensesTab({isAdmin,onError}:{isAdmin:boolean;onError:(x:string)=>void
       <input {...moneyInputProps(amount, setAmount)} placeholder="Amount"/>
       <select value={method} onChange={e=>setMethod(e.target.value)}><option>CASH</option><option>CARD</option><option>ONLINE</option></select>
       <input placeholder="Description / note" value={description} onChange={e=>setDescription(e.target.value)}/>
+      {mode==='EXPENSE'&&<label className="check" style={{alignSelf:'center'}}>
+        <input type="checkbox" checked={deductFromDrawer} disabled={method!=='CASH'} onChange={e=>setDeductFromDrawer(e.target.checked)}/>
+        Deduct from Cash Drawer
+        <small className="muted" style={{marginLeft:'0.4rem'}}>{method==='CASH'?'(also posts a drawer-out movement)':'(cash payments only)'}</small>
+      </label>}
       <button disabled={busy||!amount||(mode==='EXPENSE'&&!category)} onClick={save}>{busy?'Saving…':mode==='EXPENSE'?'Add Expense':'Add Other Income'}</button>
     </div>
     {last&&<div className="success-banner">{last.mode==='EXPENSE'?'Expense':'Other income'} saved · {last.status==='PENDING_APPROVAL'?'Pending Admin approval':'Approved'}</div>}
-    <p className="muted">Cashier entries remain pending until Admin approval. Expenses are monthly outflows and do not automatically reduce the Day-End drawer.</p>
+    <p className="muted">Cashier entries remain pending until Admin approval. Expenses reduce Cash In Hands; tick “Deduct from Cash Drawer” when the physical drawer also paid for it.</p>
   </section>;
 }
 

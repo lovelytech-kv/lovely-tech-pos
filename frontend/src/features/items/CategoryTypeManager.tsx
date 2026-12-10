@@ -5,10 +5,10 @@ import { toast } from '../../ui/toast';
 import { useModal } from '../../ui/modals';
 
 type CategoryRow = { id: string; name: string; parent_id: string | null };
-type ItemTypeRow = { id: string; code: string; name: string; is_serialized: boolean };
+type ItemTypeRow = { id: string; code: string; name: string; is_serialized: boolean; category_id: string | null };
 type MastersResponse = { categories?: CategoryRow[]; item_types?: ItemTypeRow[] };
 type CategoryDraft = { id: string; name: string; parent_id: string | null };
-type TypeDraft = { id: string; code: string; name: string; is_serialized: boolean; original_serialized: boolean };
+type TypeDraft = { id: string; code: string; name: string; is_serialized: boolean; category_id: string | null; original_serialized: boolean };
 
 export function slugifyTypeCode(name: string): string {
   return name
@@ -40,6 +40,7 @@ export function CategoryTypeManager({
   const [typeCode, setTypeCode] = useState('');
   const [typeCodeTouched, setTypeCodeTouched] = useState(false);
   const [typeCodeOpen, setTypeCodeOpen] = useState(false);
+  const [typeCategory, setTypeCategory] = useState('');
   const [serialized, setSerialized] = useState(false);
   const [editCat, setEditCat] = useState<CategoryDraft | null>(null);
   const [editType, setEditType] = useState<TypeDraft | null>(null);
@@ -56,6 +57,7 @@ export function CategoryTypeManager({
   const dirty = categoryName.trim() !== ''
     || typeName.trim() !== ''
     || effectiveTypeCode.trim() !== ''
+    || typeCategory !== ''
     || editCat !== null
     || editType !== null;
   busyRef.current = !!busy;
@@ -214,12 +216,13 @@ export function CategoryTypeManager({
     try {
       await api('/items/item-types', {
         method: 'POST',
-        body: JSON.stringify({ code, name, is_serialized: serialized }),
+        body: JSON.stringify({ code, name, is_serialized: serialized, category_id: typeCategory || null }),
       });
       setTypeName('');
       setTypeCode('');
       setTypeCodeTouched(false);
       setTypeCodeOpen(false);
+      setTypeCategory('');
       setSerialized(false);
       await load();
       await notifyChanged();
@@ -248,7 +251,7 @@ export function CategoryTypeManager({
     try {
       const result = await api<{ warning?: string }>(`/items/item-types/${editType.id}`, {
         method: 'PUT',
-        body: JSON.stringify({ code, name, is_serialized: editType.is_serialized }),
+        body: JSON.stringify({ code, name, is_serialized: editType.is_serialized, category_id: editType.category_id || null }),
       });
       setEditType(null);
       setEditTypeCodeOpen(false);
@@ -290,6 +293,7 @@ export function CategoryTypeManager({
       code: type.code,
       name: type.name,
       is_serialized: type.is_serialized,
+      category_id: type.category_id ?? null,
       original_serialized: type.is_serialized,
     });
     setEditTypeCodeOpen(false);
@@ -417,6 +421,16 @@ export function CategoryTypeManager({
                     onChange={(event) => setTypeName(event.target.value)}
                     onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void addType(); } }}
                   />
+                  <select
+                    value={typeCategory}
+                    aria-label="Item type category"
+                    onChange={(event) => setTypeCategory(event.target.value)}
+                  >
+                    <option value="">Any category</option>
+                    {categories.map((category) => (
+                      <option key={category.id} value={category.id}>{category.name}</option>
+                    ))}
+                  </select>
                   <label className="check">
                     <input type="checkbox" checked={serialized} onChange={(event) => setSerialized(event.target.checked)} />
                     Serialized / IMEI
@@ -455,6 +469,16 @@ export function CategoryTypeManager({
                         aria-label="Item type name"
                         onChange={(event) => setEditType({ ...editType, name: event.target.value })}
                       />
+                      <select
+                        value={editType.category_id ?? ''}
+                        aria-label="Item type category"
+                        onChange={(event) => setEditType({ ...editType, category_id: event.target.value || null })}
+                      >
+                        <option value="">Any category</option>
+                        {categories.map((category) => (
+                          <option key={category.id} value={category.id}>{category.name}</option>
+                        ))}
+                      </select>
                       <label className="check">
                         <input
                           type="checkbox"
@@ -494,6 +518,11 @@ export function CategoryTypeManager({
                       <span className="category-manager-name">
                         <b className="category-manager-code">{type.code}</b>
                         {type.name}
+                        {type.category_id && (
+                          <span className="category-manager-tag">
+                            {categories.find((category) => category.id === type.category_id)?.name ?? 'Scoped'}
+                          </span>
+                        )}
                         {type.is_serialized ? <span className="category-manager-tag">IMEI</span> : null}
                       </span>
                       <span className="category-manager-actions">

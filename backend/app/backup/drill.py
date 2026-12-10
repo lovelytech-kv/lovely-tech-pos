@@ -32,7 +32,6 @@ import argparse
 import json
 import os
 import re
-import shutil
 import subprocess
 import tempfile
 import time
@@ -196,18 +195,22 @@ def record_drill_audit(
 def resolve_tools() -> dict[str, str]:
     tools: dict[str, str] = {}
     missing: list[str] = []
+    from app.core.pg_tools import BUNDLED_PG_BIN, find_pg_tool
+
     for name in REQUIRED_TOOLS:
-        path = shutil.which(name)
+        # Chunk 42 — prefer the installer's bundled PostgreSQL binaries so a
+        # fresh desktop install never depends on a system PATH entry.
+        path = find_pg_tool(name)
         if path:
             tools[name] = path
         else:
             missing.append(name)
     if missing:
         raise DrillConfigError(
-            "PostgreSQL command-line tools not found on PATH: "
+            "PostgreSQL command-line tools not found: "
             + ", ".join(missing)
-            + ". Install the PostgreSQL client tools (or add "
-            + r"C:\Program Files\PostgreSQL\<version>\bin to PATH) and retry."
+            + f". Checked {BUNDLED_PG_BIN} first, then PATH. Install the "
+            "PostgreSQL client tools (or add the install's pgsql\\bin folder to PATH) and retry."
         )
     return tools
 

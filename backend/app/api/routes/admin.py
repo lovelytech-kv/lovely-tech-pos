@@ -11,7 +11,7 @@ from app.models.sales import Expense, OtherIncome
 from app.models.master import ExpenseCategory
 from app.models.security import AuditLog, IdempotencyKey, LoginEvent
 from app.models.shop_identity import ShopIdentity
-from app.schemas.api import ExpenseIn, OtherIncomeIn, TargetIn, RolePermissionUpdateIn, UserRoleUpdateIn, CashierResetIn, UserDiscountLimitIn, ReauthIn
+from app.schemas.api import ExpenseIn, OtherIncomeIn, TargetIn, RolePermissionUpdateIn, UserRoleUpdateIn, UserPermissionsUpdateIn, CashierResetIn, UserDiscountLimitIn, ReauthIn
 from app.schemas.user_management import (
     UserCreateIn,
     UserManagedListOut,
@@ -38,6 +38,7 @@ def _expense_request_hash(payload: ExpenseIn) -> str:
         "amount": str(payload.amount),
         "payment_method": payload.payment_method,
         "description": payload.description,
+        "deduct_from_drawer": bool(payload.deduct_from_drawer),
     }, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(raw).hexdigest()
 
@@ -136,6 +137,51 @@ def update_user_role(user_id:str,payload:UserRoleUpdateIn,admin_password:str|Non
     db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='USER_ROLE_CHANGED',entity_type='USER',entity_id=target.id,timestamp=datetime.now(timezone.utc),before_json={'role':before},after_json={'role':role.code},source_transaction_id=target.id))
     db.commit(); return {'user_id':str(target.id),'role':role.code}
 
+@router.put('/users/{user_id}/permissions', response_model=UserListItemOut)
+def update_user_permissions(
+    user_id: str,
+    payload: UserPermissionsUpdateIn,
+    admin_password: str | None = None,
+    user: User = Depends(admin_user),
+    db: Session = Depends(db_session),
+):
+    """Chunk 42 — per-user permission overrides.
+
+    ``override_permissions: null`` resets the user to their role defaults;
+    a list (including ``[]``) becomes the complete effective permission set.
+    """
+    require_admin_reauth(user=user, password=admin_password, db=db, action='user permission changes')
+    target = db.scalar(
+        select(User).where(User.id == user_id, User.branch_id == user.branch_id).with_for_update()
+    )
+    if target is None:
+        raise HTTPException(404, 'User not found')
+    if payload.version is not None and target.version != payload.version:
+        raise HTTPException(409, 'This user was modified elsewhere, refresh and try again')
+    if target.id == user.id and payload.override_permissions is not None:
+        raise HTTPException(400, 'Admin cannot restrict their own permissions')
+
+    codes = payload.override_permissions
+    if codes is not None:
+        valid = {p.code for p in db.scalars(select(Permission)).all()}
+        unknown = [code for code in codes if code not in valid]
+        if unknown:
+            raise HTTPException(400, f'Unknown permissions: {", ".join(unknown)}')
+        codes = sorted(set(codes))
+
+    before = {'override_permissions': target.override_permissions if isinstance(target.override_permissions, list) else None}
+    target.override_permissions = codes
+    target.version += 1
+    db.add(AuditLog(
+        branch_id=user.branch_id, actor_user_id=user.id, action_type='USER_PERMISSIONS_CHANGED',
+        entity_type='USER', entity_id=target.id, timestamp=datetime.now(timezone.utc),
+        before_json=before, after_json={'override_permissions': codes},
+        source_transaction_id=target.id,
+    ))
+    db.commit()
+    return _user_out(target, db)
+
+
 @router.get('/permissions')
 def permissions(user: User=Depends(admin_user), db: Session=Depends(db_session)):
     rows=db.scalars(select(Permission).order_by(Permission.code)).all()
@@ -148,7 +194,7 @@ def expense(payload:ExpenseIn,user:User=Depends(require_permission('EXPENSE_ENTR
     if replay is not None:
         return replay
     status='APPROVED' if user.role.code.upper()=='ADMIN' else 'PENDING_APPROVAL'
-    row=Expense(branch_id=user.branch_id,category_id=payload.category_id,expense_date=payload.expense_date,amount=payload.amount,payment_method=payload.payment_method,description=payload.description,status=status,entered_by=user.id,approved_by=user.id if status=='APPROVED' else None)
+    row=Expense(branch_id=user.branch_id,category_id=payload.category_id,expense_date=payload.expense_date,amount=payload.amount,payment_method=payload.payment_method,description=payload.description,status=status,entered_by=user.id,approved_by=user.id if status=='APPROVED' else None,deduct_from_drawer=bool(payload.deduct_from_drawer))
     db.add(row); db.flush()
     post_ledger_entries(db, build_expense_movements(row))
     response=_expense_response(row)
@@ -310,6 +356,7 @@ def _user_out(u: User, db: Session) -> UserListItemOut:
         last_login_at=last,
         failed_login_count=u.failed_login_count,
         locked_until=u.locked_until,
+        override_permissions=u.override_permissions if isinstance(u.override_permissions, list) else None,
     )
 
 
@@ -390,6 +437,7 @@ def list_users_managed(
             last_login_at=last_login_map.get(r.id),
             failed_login_count=r.failed_login_count,
             locked_until=r.locked_until,
+            override_permissions=r.override_permissions if isinstance(r.override_permissions, list) else None,
         )
         for r in rows
     ]
