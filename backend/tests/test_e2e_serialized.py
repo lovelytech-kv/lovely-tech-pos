@@ -22,7 +22,7 @@ def _imei() -> str:
 def phone(ctx):
     c = ctx["c"]
     ity = c.post("/api/v1/items/item-types", headers=ctx["A"],
-                 json={"code": f"PH{ctx['suffix']}", "name": f"Phone-{ctx['suffix']}", "is_serialized": True}).json()
+                 json={"code": f"PH{ctx['suffix']}", "name": f"Phone-{ctx['suffix']}", "is_serialized": True, "category_id": ctx["cat"]}).json()
     r = c.post("/api/v1/items", headers=ctx["A"], json={
         "description": f"E2E Phone {ctx['suffix']}", "category_id": ctx["cat"], "item_type_id": ity["id"], "brand": "Samsung", "model": "A15"})
     assert r.status_code == 200, r.text

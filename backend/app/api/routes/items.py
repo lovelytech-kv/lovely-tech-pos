@@ -408,7 +408,8 @@ def create_item_type(payload:dict,user:User=Depends(require_permission('ITEM_EDI
     if user.role.code.upper()!='ADMIN': raise HTTPException(403,'Admin only')
     code=str(payload.get('code','')).strip(); name=str(payload.get('name','')).strip(); serialized=bool(payload.get('is_serialized',False))
     category_raw=payload.get('category_id') or None
-    if category_raw and not db.get(Category, category_raw): raise HTTPException(400,'Category not found')
+    if not category_raw: raise HTTPException(400,'Category is required for an item type')
+    if not db.get(Category, category_raw): raise HTTPException(400,'Category not found')
     if not code or not name: raise HTTPException(400,'Item type code and name are required')
     if len(code) > 50 or len(name) > 120: raise HTTPException(400,'Item type code or name is too long')
     if db.scalar(select(ItemType.id).where(func.lower(ItemType.code) == code.lower())):
@@ -428,7 +429,8 @@ def update_item_type(type_id:str,payload:dict,user:User=Depends(require_permissi
     code=str(payload.get('code',row.code)).strip(); name=str(payload.get('name',row.name)).strip()
     serialized=bool(payload.get('is_serialized',row.is_serialized))
     category_raw=payload.get('category_id', row.category_id) or None
-    if category_raw and not db.get(Category, category_raw): raise HTTPException(400,'Category not found')
+    if not category_raw: raise HTTPException(400,'Category is required for an item type')
+    if not db.get(Category, category_raw): raise HTTPException(400,'Category not found')
     if not code or not name: raise HTTPException(400,'Item type code and name are required')
     if len(code) > 50 or len(name) > 120: raise HTTPException(400,'Item type code or name is too long')
     duplicate=db.scalar(select(ItemType.id).where(func.lower(ItemType.code)==code.lower(),ItemType.id!=row.id))

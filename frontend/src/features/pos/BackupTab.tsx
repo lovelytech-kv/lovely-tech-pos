@@ -564,6 +564,7 @@ export function BackupTab({ onError, onNavigate, isAdmin = false }: {
         ? <span className="backup-drill-warning">Restore drill status: could not load — check backend</span>
         : <>
             <span><b>Last restore drill:</b> {drillLabel}</span>
+            <span className="restore-drill-info" title="Restore Drill tests if your backup can be safely restored. Click 'Run Drill' in Backup settings to test." aria-label="Restore Drill tests if your backup can be safely restored. Click 'Run Drill' in Backup settings to test."><Icon name="info-circle" size={14} /></span>
             {lastDrill?.backup_filename && <span className="muted"> · {lastDrill.backup_filename}</span>}
             {lastDrill?.failure_reason && <div className="backup-drill-detail">{lastDrill.failure_reason}</div>}
             {drillOverdue && <div className="backup-drill-warning">Restore drill overdue — run the drill from this page.</div>}

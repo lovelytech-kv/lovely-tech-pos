@@ -334,7 +334,9 @@ def expected_totals(db, start: date, end: date) -> dict[str, Decimal]:
         amount = money(income.amount)
         other_income += amount
         other_income_cash += amount
-        if (income.payment_method or "").upper() == "CASH":
+        # Chunk 43 — cash income only reaches the physical drawer when the
+        # operator ticked "Deduct from Cash Drawer" (mirrors expenses).
+        if (income.payment_method or "").upper() == "CASH" and getattr(income, "deduct_from_drawer", False):
             other_income_drawer += amount
 
     for row in db.scalars(select(OtherCashIn).where(

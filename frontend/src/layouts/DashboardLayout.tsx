@@ -109,7 +109,6 @@ export function DashboardLayout({ user, activeKey, onNavigate, onLogout, childre
               >
                 <span className="nav-icon"><NavIcon name={item.icon} /></span>
                 <span className="nav-label">{item.label}</span>
-                {item.key === 'Sales' && <b className="nav-badge">POS</b>}
               </button>
             ))}
           </nav>

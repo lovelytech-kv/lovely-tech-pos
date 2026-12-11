@@ -152,6 +152,25 @@ def test_chunk42_expense_deduct_from_drawer_adds_drawer_out_only_for_cash():
     assert [row["movement_kind"] for row in ledger.build_expense_movements(expense)] == ["EXPENSE", "NON_CASH_OUT"]
 
 
+def test_chunk43_other_income_deduct_from_drawer_adds_drawer_in_only_when_opted_in():
+    income = SimpleNamespace(
+        id=uuid4(), branch_id=uuid4(), income_date=date(2026, 12, 1),
+        amount=Decimal("150.00"), payment_method="CASH", description="scrap sale",
+        entered_by=uuid4(), status="APPROVED", deduct_from_drawer=False,
+    )
+    rows = ledger.build_other_income_movements(income)
+    assert [row["movement_kind"] for row in rows] == ["OTHER_INCOME", "CASH_IN"]
+
+    income.deduct_from_drawer = True
+    rows = ledger.build_other_income_movements(income)
+    assert [row["movement_kind"] for row in rows] == ["OTHER_INCOME", "CASH_IN", "DRAWER_IN"]
+    assert rows[-1]["amount"] == Decimal("150.00")
+
+    # Non-cash income never touches the physical drawer.
+    income.payment_method = "CARD"
+    assert [row["movement_kind"] for row in ledger.build_other_income_movements(income)] == ["OTHER_INCOME", "NON_CASH_IN"]
+
+
 def test_entry_date_is_sri_lanka_local_date():
     # 20:30 UTC is 02:00 the next day in Colombo.
     late = _sale(sale_datetime=datetime(2026, 11, 30, 20, 30, tzinfo=timezone.utc))
