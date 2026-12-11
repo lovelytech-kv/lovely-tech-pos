@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ensureApiBaseResolved, resetApiBaseResolution } from '../api/client';
-import { getInjectedMachineRole, type MachineRole } from '../services/discovery';
+import { getInjectedMachineRole, MANUAL_VERIFY_ERROR, type MachineRole } from '../services/discovery';
 import type { DiscoveryError } from '../services/discovery';
 
 type Phase = 'discovering' | 'ready' | 'failed';
@@ -25,7 +25,7 @@ function withDeadline<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   });
 }
 
-export function DiscoveryStatus({ onReady, onConfigureManual }: { onReady: () => void; onConfigureManual: () => void }) {
+export function DiscoveryStatus({ onReady, onConfigureManual }: { onReady: () => void; onConfigureManual: (message?: string) => void }) {
   const [phase, setPhase] = useState<Phase>('discovering');
   const [error, setError] = useState<DiscoveryError | null>(null);
   const [busy, setBusy] = useState(false);
@@ -37,12 +37,12 @@ export function DiscoveryStatus({ onReady, onConfigureManual }: { onReady: () =>
     setError(null);
     try {
       const effectiveRole = getInjectedMachineRole();
-      // SERVER startup may take up to 30s while migrations run. A CLIENT is
-      // capped at 5s so a changed Shop UUID / failed identity check cannot
-      // leave the boot screen hanging forever.
-      await (effectiveRole === 'CLIENT'
-        ? withDeadline(ensureApiBaseResolved(), CLIENT_VERIFY_TIMEOUT_MS)
-        : ensureApiBaseResolved());
+      // SERVER startup may take up to 30s while migrations run. A CLIENT (or
+      // a manual IP client whose role is not injected yet) is capped at 5s so
+      // a stalled identity check cannot leave the boot screen hanging forever.
+      await (effectiveRole === 'SERVER'
+        ? ensureApiBaseResolved()
+        : withDeadline(ensureApiBaseResolved(), CLIENT_VERIFY_TIMEOUT_MS));
       setPhase('ready');
       onReady();
     } catch (err) {
@@ -58,7 +58,9 @@ export function DiscoveryStatus({ onReady, onConfigureManual }: { onReady: () =>
         discoveryError.code === 'IDENTITY_MISMATCH' ||
         (discoveryError.code === 'TIMEOUT' && getInjectedMachineRole() !== 'SERVER')
       ) {
-        onConfigureManual();
+        // Chunk 44 — pass the actionable error through so the manual form
+        // opens with the reason instead of a blank IP input.
+        onConfigureManual(MANUAL_VERIFY_ERROR);
       }
     } finally {
       setBusy(false);
@@ -107,7 +109,7 @@ export function DiscoveryStatus({ onReady, onConfigureManual }: { onReady: () =>
                   Verification stops automatically after 5 seconds. If the server IP changed, connect manually.
                 </p>
                 <div className="discovery-actions">
-                  <button type="button" className="ghost" onClick={onConfigureManual}>
+                  <button type="button" className="ghost" onClick={() => onConfigureManual()}>
                     Force Manual Connection
                   </button>
                 </div>
@@ -137,7 +139,7 @@ export function DiscoveryStatus({ onReady, onConfigureManual }: { onReady: () =>
                 {busy ? 'Retrying…' : serverStarting ? 'Retry Startup' : 'Retry Discovery'}
               </button>
               {!serverStarting && (
-                <button className="ghost" disabled={busy} onClick={onConfigureManual}>
+                <button className="ghost" disabled={busy} onClick={() => onConfigureManual()}>
                   Force Manual Connection
                 </button>
               )}

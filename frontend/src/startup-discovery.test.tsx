@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from './test-utils';
+import { render, screen, fireEvent, cleanup, act } from './test-utils';
 import { waitFor } from '@testing-library/dom';
 import { AdminManualServerPanel } from './components/AdminManualServerPanel';
 import { DiscoveryStatus } from './components/DiscoveryStatus';
+import { MANUAL_VERIFY_ERROR } from './services/discovery';
 import { SettingsPanel } from './features/settings/SettingsPanel';
 import { ThemeProvider } from './theme/ThemeProvider';
 import { ShopProvider } from './features/settings/ShopContext';
@@ -98,6 +99,43 @@ describe('startup discovery UX', () => {
     await waitFor(() => expect(onReady).toHaveBeenCalled());
     expect(mockReset).toHaveBeenCalled();
   });
+
+  it('keeps Force Manual Connection clickable while identity verification is pending (Chunk 44)', async () => {
+    const mockEnsure = vi.mocked(ensureApiBaseResolved);
+    mockEnsure.mockImplementation(() => new Promise<string>(() => {}));
+    (window as Window & { __LTPOS_ROLE__?: string }).__LTPOS_ROLE__ = 'CLIENT';
+    const onConfigureManual = vi.fn();
+    render(<DiscoveryStatus onReady={vi.fn()} onConfigureManual={onConfigureManual} />);
+
+    const button = screen.getByText('Force Manual Connection');
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    expect(onConfigureManual).toHaveBeenCalled();
+
+    cleanup();
+    delete (window as Window & { __LTPOS_ROLE__?: string }).__LTPOS_ROLE__;
+  });
+
+  it('opens manual configuration with an error after a 5s identity timeout (Chunk 44)', async () => {
+    vi.useFakeTimers();
+    try {
+      const mockEnsure = vi.mocked(ensureApiBaseResolved);
+      mockEnsure.mockImplementation(() => new Promise<string>(() => {}));
+      (window as Window & { __LTPOS_ROLE__?: string }).__LTPOS_ROLE__ = 'CLIENT';
+      const onConfigureManual = vi.fn();
+      render(<DiscoveryStatus onReady={vi.fn()} onConfigureManual={onConfigureManual} />);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+
+      expect(onConfigureManual).toHaveBeenCalledWith(MANUAL_VERIFY_ERROR);
+    } finally {
+      cleanup();
+      delete (window as Window & { __LTPOS_ROLE__?: string }).__LTPOS_ROLE__;
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('Admin manual fallback', () => {
@@ -115,6 +153,18 @@ describe('Admin manual fallback', () => {
   it('does not expose manual fallback to Cashier', () => {
     render(<ThemeProvider><ShopProvider><ModalProvider><SettingsPanel isAdmin={false} /></ModalProvider></ShopProvider></ThemeProvider>);
     expect(screen.queryByText('Configure server manually')).not.toBeInTheDocument();
+  });
+
+  it('shows the verification error passed by the discovery timeout (Chunk 44)', () => {
+    render(
+      <AdminManualServerPanel
+        initialError={MANUAL_VERIFY_ERROR}
+        onConfigured={vi.fn()}
+        onBack={vi.fn()}
+        onRetry={async () => {}}
+      />,
+    );
+    expect(screen.getByRole('alert').textContent).toContain(MANUAL_VERIFY_ERROR);
   });
 
   it('rejects manual candidate with identity mismatch', async () => {

@@ -11,6 +11,10 @@ import {
   probeLocalServer,
   getMachineRole,
   getInjectedMachineRole,
+  isClientOrManualMode,
+  verifyManualServer,
+  MANUAL_VERIFY_ERROR,
+  MANUAL_OVERRIDE_KEY,
 } from './discovery';
 
 // Mock Tauri invoke
@@ -447,5 +451,59 @@ describe('discovery resolver', () => {
 
       await expect(getApiBaseUrl()).rejects.toMatchObject({ code: 'NO_SERVERS', candidatesTried: 0 });
     });
+  });
+});
+
+describe('client/manual boot detection (Chunk 44)', () => {
+  afterEach(() => {
+    localStorage.clear();
+    delete (window as Window & { __LTPOS_ROLE__?: string }).__LTPOS_ROLE__;
+  });
+
+  it('treats a persisted manual override as client/manual mode', () => {
+    localStorage.setItem(MANUAL_OVERRIDE_KEY, 'http://192.168.1.50:8000/api/v1');
+    expect(isClientOrManualMode()).toBe(true);
+  });
+
+  it('treats an injected CLIENT role as client/manual mode', () => {
+    (window as Window & { __LTPOS_ROLE__?: string }).__LTPOS_ROLE__ = 'CLIENT';
+    expect(isClientOrManualMode()).toBe(true);
+  });
+
+  it('treats a resolved CLIENT role as client/manual mode', () => {
+    expect(isClientOrManualMode('CLIENT')).toBe(true);
+  });
+
+  it('does not treat a SERVER machine as client/manual mode', () => {
+    (window as Window & { __LTPOS_ROLE__?: string }).__LTPOS_ROLE__ = 'SERVER';
+    localStorage.setItem('ltpos_machine_config', JSON.stringify({
+      machine_role: 'SERVER',
+      client_id: null,
+      server_reference: null,
+      config_version: 1,
+      setup_state: 'READY',
+    }));
+    expect(isClientOrManualMode()).toBe(false);
+  });
+});
+
+describe('manual server verification timeout (Chunk 44)', () => {
+  const realFetch = globalThis.fetch;
+
+  afterEach(() => {
+    vi.useRealTimers();
+    globalThis.fetch = realFetch;
+    localStorage.clear();
+  });
+
+  it('returns the actionable error when the identity check stalls for 5 seconds', async () => {
+    vi.useFakeTimers();
+    globalThis.fetch = vi.fn(() => new Promise<Response>(() => {})) as unknown as typeof fetch;
+
+    const promise = verifyManualServer('192.168.1.50:8000');
+    const assertion = expect(promise).rejects.toThrow(MANUAL_VERIFY_ERROR);
+    await vi.advanceTimersByTimeAsync(5000);
+
+    await assertion;
   });
 });
