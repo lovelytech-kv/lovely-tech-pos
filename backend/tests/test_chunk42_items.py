@@ -78,3 +78,15 @@ def test_item_type_optional_and_category_scoped(ctx):
         json={"description": f"CH42 MISMATCH {tag}", "category_id": ctx["cat"], "item_type_id": scoped_type_id},
     )
     assert mismatch.status_code == 400, mismatch.text
+
+
+def test_item_type_requires_a_category(ctx):
+    """Chunk 43 — an item type may no longer be created without a category."""
+    tag = uuid.uuid4().hex[:8]
+    response = ctx["c"].post(
+        "/api/v1/items/item-types",
+        headers=ctx["A"],
+        json={"code": f"NOCAT{tag}", "name": f"No category {tag}", "is_serialized": False},
+    )
+    assert response.status_code == 400, response.text
+    assert "category" in response.json()["detail"].lower()

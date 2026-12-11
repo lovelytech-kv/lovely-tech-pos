@@ -66,13 +66,16 @@ def test_target_progress_uses_percentage_and_cumulative_period():
     targets = _read(BACKEND / "app" / "services" / "targets.py")
     reports = _read(BACKEND / "app" / "api" / "routes" / "reports.py")
     home = _read(FRONTEND / "features" / "home" / "HomeDashboard.tsx")
+    user_targets = _read(FRONTEND / "features" / "users" / "UserTargetsPanel.tsx")
     pos_home = _read(FRONTEND / "features" / "pos" / "POSHome.tsx")
 
     # The API response key is `percentage`, never `progress`.
     assert "percentage: Decimal" in targets
     assert "'percentage':x.percentage" in reports
     assert "percentage" in home
-    assert "t.percentage" in pos_home
+    # Chunk 43 moved the Targets panel from the removed Admin tab into Users.
+    assert "t.percentage" in user_targets
+    assert "t.progress" not in user_targets
     assert "t.progress" not in pos_home
     # Progress must be calculated across the target period, not only today.
     assert "period_start" in targets

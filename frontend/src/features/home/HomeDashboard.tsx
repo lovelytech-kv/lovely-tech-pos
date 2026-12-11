@@ -355,7 +355,7 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
             type="button"
             className="metric metric-animated"
             data-queue="review-queue"
-            onClick={() => onNavigate('Admin')}
+            onClick={() => onNavigate('Settings')}
             style={{
               textAlign: 'left',
               cursor: 'pointer',
@@ -363,7 +363,7 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
               border: '1px solid var(--line)',
               borderLeft: `3px solid ${(reviewCount ?? 0) > 0 ? 'var(--accent)' : 'var(--line)'}`,
             }}
-            title="Open the item buy cost review queue"
+            title="Open the item buy cost review queue in Settings → Administration"
           >
             <small className="eyebrow" style={{ fontSize: '0.58rem' }}>ADMIN QUEUE</small>
             <span>Review Queue</span>

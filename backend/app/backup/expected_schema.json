@@ -5041,6 +5041,12 @@
           "type": "numeric(18,2)"
         },
         {
+          "default": "false",
+          "name": "deduct_from_drawer",
+          "nullable": false,
+          "type": "boolean"
+        },
+        {
           "default": null,
           "name": "approved_by",
           "nullable": true,

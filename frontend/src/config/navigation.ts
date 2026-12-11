@@ -26,7 +26,6 @@ export const NAV_ITEMS: NavItem[] = [
   { key: 'Expenses', label: 'Expenses', icon: 'Expenses', group: 'more', permission: 'expenses.view' },
   { key: 'Documents', label: 'Documents', icon: 'Documents', group: 'more', permission: 'documents.view' },
   { key: 'Settings', label: 'Settings', icon: 'Settings', group: 'more', permission: 'settings.view', adminOnly: true },
-  { key: 'Admin', label: 'Admin', icon: 'Admin', group: 'admin', permission: 'admin.view', adminOnly: true },
   { key: 'Users', label: 'Users', icon: 'Users', group: 'admin', permission: 'admin.view', adminOnly: true },
   { key: 'Backup', label: 'Backup', icon: 'Backup', group: 'admin', permission: 'backup.view', adminOnly: true },
   { key: 'ErrorLogs', label: 'Error Logs', icon: 'ErrorLogs', group: 'admin', permission: 'admin.view', adminOnly: true },

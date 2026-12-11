@@ -600,6 +600,7 @@ function ItemFormModal({
   const [newTypeCodeTouched, setNewTypeCodeTouched] = useState(false);
   const [newTypeAdvancedOpen, setNewTypeAdvancedOpen] = useState(false);
   const [newTypeName, setNewTypeName] = useState('');
+  const [newTypeCategoryId, setNewTypeCategoryId] = useState('');
   const [newTypeSerialized, setNewTypeSerialized] = useState(false);
   const [masterBusy, setMasterBusy] = useState(false);
   const masterBackdropDownRef = useRef(false);
@@ -944,6 +945,7 @@ function ItemFormModal({
       setNewTypeCodeTouched(false);
       setNewTypeAdvancedOpen(false);
       setNewTypeName('');
+      setNewTypeCategoryId(form.category_id || '');
       setNewTypeSerialized(false);
     }
   }
@@ -957,6 +959,7 @@ function ItemFormModal({
     setNewTypeCodeTouched(false);
     setNewTypeAdvancedOpen(false);
     setNewTypeName('');
+    setNewTypeCategoryId('');
     setNewTypeSerialized(false);
   }
 
@@ -1011,13 +1014,14 @@ function ItemFormModal({
     const code = (typedCode || typeCodeFromName(name)).slice(0, 50);
     if (!name) { setMasterError('Item type name is required.'); return; }
     if (!code) { setMasterError('Enter an item type code or a name that can generate one.'); return; }
+    if (!newTypeCategoryId) { setMasterError('Category is required for an item type.'); return; }
     if (masterBusy) return;
     setMasterBusy(true);
     setMasterError('');
     try {
       const created = await api<{ id: string }>('/items/item-types', {
         method: 'POST',
-        body: JSON.stringify({ code, name, is_serialized: newTypeSerialized }),
+        body: JSON.stringify({ code, name, is_serialized: newTypeSerialized, category_id: newTypeCategoryId }),
       });
       await onRefreshMasters();
       patch('item_type_id', created.id);
@@ -1025,6 +1029,7 @@ function ItemFormModal({
       setNewTypeCodeTouched(false);
       setNewTypeAdvancedOpen(false);
       setNewTypeName('');
+      setNewTypeCategoryId('');
       setNewTypeSerialized(false);
       setMasterModal(null);
       toast.success('Item type added');
@@ -1446,6 +1451,18 @@ function ItemFormModal({
                     />
                   </label>
                 )}
+                <label className="wide-field">Category *
+                  <select
+                    value={newTypeCategoryId}
+                    onChange={(event) => { setNewTypeCategoryId(event.target.value); if (masterError) setMasterError(''); }}
+                    aria-label="New item type category"
+                  >
+                    <option value="">Select category</option>
+                    {masters.categories.map((category) => (
+                      <option key={category.id} value={category.id}>{category.name}</option>
+                    ))}
+                  </select>
+                </label>
                 <label className="check">
                   <input type="checkbox" checked={newTypeSerialized} onChange={(event) => setNewTypeSerialized(event.target.checked)} />
                   Serialized / IMEI (one unique serial per unit)
@@ -1459,7 +1476,7 @@ function ItemFormModal({
               <button
                 type="button"
                 className="btn-primary"
-                disabled={masterBusy || (masterModal === 'category' ? !newCategoryName.trim() : !newTypeName.trim())}
+                disabled={masterBusy || (masterModal === 'category' ? !newCategoryName.trim() : (!newTypeName.trim() || !newTypeCategoryId))}
                 onClick={() => void (masterModal === 'category' ? createCategoryInline() : createTypeInline())}
               >
                 {masterBusy ? <><span className="spinner" aria-hidden="true" /> Saving…</> : 'Save'}

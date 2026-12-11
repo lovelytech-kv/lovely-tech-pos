@@ -304,6 +304,8 @@ class OtherIncomeIn(BaseModel):
     amount: Decimal = Field(gt=0)
     payment_method: Literal["CASH","CARD","ONLINE"]
     description: str | None = None
+    # Chunk 43 — when true an approved CASH income also posts DRAWER_IN.
+    deduct_from_drawer: bool = False
     idempotency_key: str | None = Field(default=None, min_length=8, max_length=200)
 
 class TargetIn(BaseModel):

@@ -389,26 +389,34 @@ def main() -> int:
     # ---- masters
     s, masters = api.call("GET", "/items/masters")
     cats = {c["name"].upper(): c["id"] for c in masters["categories"]}
-    types = {t["name"].upper(): t["id"] for t in masters["item_types"]}
+    cat_names = {str(c["id"]): c["name"].upper() for c in masters["categories"]}
+    # Chunk 43 — item types are category-scoped: match on (category, name).
+    types = {(cat_names.get(str(t.get("category_id"))), t["name"].upper()): t["id"] for t in masters["item_types"]}
+    used_type_codes = {t["code"].upper() for t in masters["item_types"]}
     for spec in plan.items.values():
         if spec["category"] not in cats:
             s, r = api.call("POST", "/items/categories", {"name": spec["category"]})
             if s == 409:
                 s, masters = api.call("GET", "/items/masters"); cats = {c["name"].upper(): c["id"] for c in masters["categories"]}
             else:
-                cats[spec["category"]] = r["id"]
-        if spec["type"].upper() not in types:
-            code = re.sub(r"[^A-Z0-9]", "", spec["type"].upper())[:12] or "TYPE"
-            s, r = api.call("POST", "/items/item-types", {"code": code, "name": spec["type"], "is_serialized": False})
+                cats[spec["category"]] = r["id"]; cat_names[str(r["id"])] = spec["category"]
+        type_key = (spec["category"], spec["type"].upper())
+        if type_key not in types:
+            base_code = re.sub(r"[^A-Z0-9]", "", spec["type"].upper())[:12] or "TYPE"
+            code = base_code
+            if code in used_type_codes:
+                suffix = re.sub(r"[^A-Z0-9]", "", spec["category"].upper())[:8] or "CAT"
+                code = f"{base_code[:40]}-{suffix}"
+            s, r = api.call("POST", "/items/item-types", {"code": code, "name": spec["type"], "is_serialized": False, "category_id": cats[spec["category"]]})
             if s != 200:
-                s, masters = api.call("GET", "/items/masters"); types = {t["name"].upper(): t["id"] for t in masters["item_types"]}
+                s, masters = api.call("GET", "/items/masters"); types = {(cat_names.get(str(t.get("category_id"))), t["name"].upper()): t["id"] for t in masters["item_types"]}
             else:
-                types[spec["type"].upper()] = r["id"]
+                types[type_key] = r["id"]; used_type_codes.add(r["code"].upper())
     # ---- items
     ids = {}
     for i, (key, spec) in enumerate(plan.items.items(), 1):
         body = {"item_code": spec["code"], "description": spec["description"][:255], "category_id": cats[spec["category"]],
-                "item_type_id": types[spec["type"].upper()], "brand": (spec["brand"] or None), "model": spec["model"],
+                "item_type_id": types[(spec["category"], spec["type"].upper())], "brand": (spec["brand"] or None), "model": spec["model"],
                 "master_sale_price": str(spec["price"]) if spec["price"] is not None else None}
         generated = key[0] in ("PH", "D", "C")   # codes LVT6001/7001/8001.. are handed out by this script
         hit = None

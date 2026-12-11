@@ -6,6 +6,7 @@ import { UserEditModal } from './UserEditModal';
 import { UserResetPasswordModal } from './UserResetPasswordModal';
 import { UserPermissionsModal } from './UserPermissionsModal';
 import { RolePermissionsManager } from './RolePermissionsManager';
+import { UserTargetsPanel } from './UserTargetsPanel';
 
 type Props = {
   isAdmin: boolean;
@@ -101,12 +102,13 @@ export function UserManagement({ isAdmin, onError }: Props) {
   const pageEnd = offset + items.length;
 
   return (
+    <>
     <section className="glass panel">
       <div className="section-head">
         <div>
           <span className="eyebrow">ADMIN</span>
-          <h2>Users</h2>
-          <p className="muted">Create and manage cashier and admin accounts.</p>
+          <h2>Users &amp; access</h2>
+          <p className="muted">Create and manage cashier and admin accounts, discount limits and password resets.</p>
         </div>
         <div className="button-row">
           <button className="ghost" onClick={() => setShowRoles(true)}>
@@ -235,5 +237,7 @@ export function UserManagement({ isAdmin, onError }: Props) {
         <RolePermissionsManager onClose={() => setShowRoles(false)} />
       )}
     </section>
+    <UserTargetsPanel onError={onError} />
+    </>
   );
 }

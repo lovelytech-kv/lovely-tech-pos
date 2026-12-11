@@ -100,7 +100,11 @@ def main() -> int:
 
     s, masters = api.call("GET", "/items/masters")
     cats = {c["name"].lower(): c["id"] for c in masters["categories"]}
-    types = {t["name"].lower(): t for t in masters["item_types"]}
+    cat_names = {str(c["id"]): c["name"].lower() for c in masters["categories"]}
+    # Chunk 43 — item types are category-scoped, so a type is matched by
+    # (category, name), never by name alone.
+    types = {(cat_names.get(str(t.get("category_id"))), t["name"].lower()): t for t in masters["item_types"]}
+    used_type_codes = {t["code"].lower() for t in masters["item_types"]}
     s, existing = api.call("GET", "/items/admin-list?q=")  # first 200 only; exact duplicates are also caught by the API (409)
     existing_codes = {x["item_code"] for x in (existing or [])}
 
@@ -173,15 +177,25 @@ def main() -> int:
 
     # ---- write ----
     for it in plan_items:
-        for kind, name in (("cat", it["cat"]), ("type", it["type"])):
-            if kind == "cat" and name.lower() not in cats:
-                s, r = api.call("POST", "/items/categories", {"name": name}); assert s == 200, r; cats[name.lower()] = r["id"]
-            if kind == "type" and name.lower() not in types:
-                s, r = api.call("POST", "/items/item-types", {"code": "".join(ch for ch in name.upper() if ch.isalnum())[:12] or "TYPE", "name": name, "is_serialized": it["serialized"]})
-                assert s == 200, r; types[name.lower()] = r
+        cat_key = it["cat"].lower()
+        if cat_key not in cats:
+            s, r = api.call("POST", "/items/categories", {"name": it["cat"]}); assert s == 200, r
+            cats[cat_key] = r["id"]; cat_names[str(r["id"])] = cat_key
+        type_key = (cat_key, it["type"].lower())
+        if type_key not in types:
+            base_code = "".join(ch for ch in it["type"].upper() if ch.isalnum())[:12] or "TYPE"
+            code = base_code
+            if code.lower() in used_type_codes:
+                # Same type name already exists under another category: keep the
+                # code unique by appending the category instead of reusing it.
+                suffix = "".join(ch for ch in it["cat"].upper() if ch.isalnum())[:8] or "CAT"
+                code = f"{base_code[:40]}-{suffix}"
+            s, r = api.call("POST", "/items/item-types", {"code": code, "name": it["type"], "is_serialized": it["serialized"], "category_id": cats[cat_key]})
+            assert s == 200, r
+            types[type_key] = r; used_type_codes.add(r["code"].lower())
     created, lines = [], []
     for it in plan_items:
-        body = {"description": it["desc"], "category_id": cats[it["cat"].lower()], "item_type_id": types[it["type"].lower()]["id"],
+        body = {"description": it["desc"], "category_id": cats[it["cat"].lower()], "item_type_id": types[(it["cat"].lower(), it["type"].lower())]["id"],
                 "brand": it["brand"], "model": it["model"], "master_sale_price": str(it["price"]) if it["price"] is not None else None,
                 "barcode": it["barcode"]}
         if it["code"]:

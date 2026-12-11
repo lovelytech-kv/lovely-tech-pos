@@ -527,7 +527,7 @@ def build_expense_movements(expense: Expense, *, deduct_from_drawer: bool | None
     return rows
 
 
-def build_other_income_movements(income: OtherIncome) -> list[dict]:
+def build_other_income_movements(income: OtherIncome, *, deduct_from_drawer: bool | None = None) -> list[dict]:
     if income.status != "APPROVED":
         return []
     rows: list[dict] = []
@@ -538,11 +538,31 @@ def build_other_income_movements(income: OtherIncome) -> list[dict]:
         source_id=income.id, source_ref=None, movement_kind="OTHER_INCOME",
         amount=income.amount, notes=note, created_by=income.entered_by,
     ))
-    _cash_movements(
-        rows=rows, totals={method: money(income.amount)}, occurred_at=income.income_date,
-        branch_id=income.branch_id, source_type="OTHER_INCOME", source_id=income.id,
-        source_ref=None, notes=note, created_by=income.entered_by,
-    )
+    # Chunk 43 — other income mirrors expenses: it always increases Cash In Hands,
+    # but only touches the physical drawer when the operator opts in.
+    if method == "CASH":
+        _append(rows, _movement(
+            occurred_at=income.income_date, branch_id=income.branch_id, source_type="OTHER_INCOME",
+            source_id=income.id, source_ref=None, movement_kind="CASH_IN",
+            amount=income.amount, payment_method="CASH", notes=note,
+            created_by=income.entered_by,
+        ))
+        if deduct_from_drawer is None:
+            deduct_from_drawer = bool(getattr(income, "deduct_from_drawer", False))
+        if deduct_from_drawer:
+            _append(rows, _movement(
+                occurred_at=income.income_date, branch_id=income.branch_id, source_type="OTHER_INCOME",
+                source_id=income.id, source_ref=None, movement_kind="DRAWER_IN",
+                amount=income.amount, payment_method="CASH", notes=note,
+                created_by=income.entered_by,
+            ))
+    else:
+        _append(rows, _movement(
+            occurred_at=income.income_date, branch_id=income.branch_id, source_type="OTHER_INCOME",
+            source_id=income.id, source_ref=None, movement_kind="NON_CASH_IN",
+            amount=income.amount, payment_method=method, notes=note,
+            created_by=income.entered_by,
+        ))
     return rows
 
 

@@ -49,6 +49,7 @@ def _other_income_request_hash(payload: OtherIncomeIn) -> str:
         "amount": str(payload.amount),
         "payment_method": payload.payment_method,
         "description": payload.description,
+        "deduct_from_drawer": bool(payload.deduct_from_drawer),
     }, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(raw).hexdigest()
 
@@ -209,7 +210,7 @@ def other_income(payload:OtherIncomeIn,user:User=Depends(require_permission('OTH
     if replay is not None:
         return replay
     status='APPROVED' if user.role.code.upper()=='ADMIN' else 'PENDING_APPROVAL'
-    row=OtherIncome(branch_id=user.branch_id,income_date=payload.income_date,amount=payload.amount,payment_method=payload.payment_method,description=payload.description,status=status,entered_by=user.id,approved_by=user.id if status=='APPROVED' else None)
+    row=OtherIncome(branch_id=user.branch_id,income_date=payload.income_date,amount=payload.amount,payment_method=payload.payment_method,description=payload.description,status=status,entered_by=user.id,approved_by=user.id if status=='APPROVED' else None,deduct_from_drawer=bool(payload.deduct_from_drawer))
     db.add(row); db.flush()
     post_ledger_entries(db, build_other_income_movements(row))
     response=_other_income_response(row)

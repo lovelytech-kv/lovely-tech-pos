@@ -211,12 +211,13 @@ export function CategoryTypeManager({
       || slugifyTypeCode(name);
     if (!name) { toast.error('Item type name is required'); return; }
     if (!code) { toast.error('Enter a code or a name that can generate one'); return; }
+    if (!typeCategory) { toast.error('Select a category for this item type'); return; }
     if (busyRef.current) return;
     setBusy('add-type');
     try {
       await api('/items/item-types', {
         method: 'POST',
-        body: JSON.stringify({ code, name, is_serialized: serialized, category_id: typeCategory || null }),
+        body: JSON.stringify({ code, name, is_serialized: serialized, category_id: typeCategory }),
       });
       setTypeName('');
       setTypeCode('');
@@ -239,6 +240,7 @@ export function CategoryTypeManager({
     const name = editType.name.trim();
     const code = (editType.code.trim() || slugifyTypeCode(name)).slice(0, 50);
     if (!name || !code) { toast.error('Item type code and name are required'); return; }
+    if (!editType.category_id) { toast.error('Select a category for this item type'); return; }
     if (editType.is_serialized !== editType.original_serialized) {
       const confirmed = await modal.confirm({
         title: 'Change serialized setting?',
@@ -251,7 +253,7 @@ export function CategoryTypeManager({
     try {
       const result = await api<{ warning?: string }>(`/items/item-types/${editType.id}`, {
         method: 'PUT',
-        body: JSON.stringify({ code, name, is_serialized: editType.is_serialized, category_id: editType.category_id || null }),
+        body: JSON.stringify({ code, name, is_serialized: editType.is_serialized, category_id: editType.category_id }),
       });
       setEditType(null);
       setEditTypeCodeOpen(false);
@@ -426,7 +428,7 @@ export function CategoryTypeManager({
                     aria-label="Item type category"
                     onChange={(event) => setTypeCategory(event.target.value)}
                   >
-                    <option value="">Any category</option>
+                    <option value="">Select category</option>
                     {categories.map((category) => (
                       <option key={category.id} value={category.id}>{category.name}</option>
                     ))}
@@ -441,7 +443,7 @@ export function CategoryTypeManager({
                     aria-expanded={typeCodeOpen}
                     onClick={() => setTypeCodeOpen((value) => !value)}
                   >{typeCodeOpen ? 'Hide advanced' : 'Advanced'}</button>
-                  <button type="button" className="primary" disabled={!!busy || !typeName.trim()} onClick={() => void addType()}>
+                  <button type="button" className="primary" disabled={!!busy || !typeName.trim() || !typeCategory} onClick={() => void addType()}>
                     {busy === 'add-type' ? 'Saving…' : 'Add Item Type'}
                   </button>
                   {typeCodeOpen && (
@@ -474,7 +476,7 @@ export function CategoryTypeManager({
                         aria-label="Item type category"
                         onChange={(event) => setEditType({ ...editType, category_id: event.target.value || null })}
                       >
-                        <option value="">Any category</option>
+                        <option value="">Select category</option>
                         {categories.map((category) => (
                           <option key={category.id} value={category.id}>{category.name}</option>
                         ))}

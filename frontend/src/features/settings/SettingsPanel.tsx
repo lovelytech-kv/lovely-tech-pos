@@ -63,7 +63,7 @@ function SettingsSection({
   );
 }
 
-export function SettingsPanel({ isAdmin }: { isAdmin: boolean }) {
+export function SettingsPanel({ isAdmin, adminTools }: { isAdmin: boolean; adminTools?: ReactNode }) {
   const { theme, density, setTheme, setDensity } = useTheme();
   const compact = density === 'compact';
   const [showManualConfig, setShowManualConfig] = useState(false);
@@ -152,6 +152,16 @@ export function SettingsPanel({ isAdmin }: { isAdmin: boolean }) {
           Create users and manage role permissions from the <b>Users</b> page in the sidebar.
         </p>
       </SettingsSection>
+
+      {isAdmin && adminTools && (
+        <SettingsSection
+          title="Administration & Controls"
+          description="Suppliers, approvals, stock corrections, void sales and audit history."
+          icon="shield-check"
+        >
+          <div className="settings-admin-tools">{adminTools}</div>
+        </SettingsSection>
+      )}
 
       <SettingsSection
         title="Backup & Integrations"

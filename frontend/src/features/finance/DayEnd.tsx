@@ -157,7 +157,7 @@ export function DayEnd({ isAdmin = false, onError }: Props) {
       </>}
       <span>Backup</span><b>{backup?.status || '—'}{backup?.last_backup_time ? ` · ${new Date(backup.last_backup_time).toLocaleString()}` : ''}</b>
     </div>
-    <p className="muted">Last restore drill: {backup?.last_drill?.status === 'NEVER' || !backup?.last_drill ? 'Never run' : `${new Date(backup.last_drill.timestamp).toLocaleString()} — ${backup.last_drill.status}${backup.last_drill.duration_seconds != null ? ` (${Number(backup.last_drill.duration_seconds).toFixed(1)}s)` : ''}`}</p>
+    <p className="muted">Last restore drill: {backup?.last_drill?.status === 'NEVER' || !backup?.last_drill ? 'Never run' : `${new Date(backup.last_drill.timestamp).toLocaleString()} — ${backup.last_drill.status}${backup.last_drill.duration_seconds != null ? ` (${Number(backup.last_drill.duration_seconds).toFixed(1)}s)` : ''}`} <span className="restore-drill-info" title="Restore Drill tests if your backup can be safely restored. Click 'Run Drill' in Backup settings to test." aria-label="Restore Drill tests if your backup can be safely restored. Click 'Run Drill' in Backup settings to test."><Icon name="info-circle" size={14} /></span></p>
 
     {backupMsg && <div className="glass panel" role="status" aria-live="polite"><b><Icon name="hourglass" size={15} /> {backupMsg}</b></div>}
 
