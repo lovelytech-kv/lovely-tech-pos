@@ -3,6 +3,7 @@ import { api } from '../../api/client';
 import { Icon } from '../../components/Icon';
 import { toast } from '../../ui/toast';
 import { useModal } from '../../ui/modals';
+import { Modal } from '../../ui/Modal';
 
 type CategoryRow = { id: string; name: string; parent_id: string | null };
 type ItemTypeRow = { id: string; code: string; name: string; is_serialized: boolean; category_id: string | null };
@@ -304,9 +305,10 @@ export function CategoryTypeManager({
   const categoryOptions = categories.filter((category) => category.id !== editCat?.id);
 
   return (
-    <div
-      className="modal-overlay"
-      onClick={(event) => { if (event.target === event.currentTarget && !busyRef.current) closeRef.current(); }}
+    <Modal
+      role="presentation"
+      ariaModal={false}
+      onBackdropClick={() => { if (!busyRef.current) closeRef.current(); }}
     >
       <div
         ref={dialogRef}
@@ -548,6 +550,6 @@ export function CategoryTypeManager({
           <button type="button" className="btn-ghost" onClick={() => closeRef.current()} disabled={!!busy}>Close</button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

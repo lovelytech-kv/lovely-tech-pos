@@ -59,6 +59,14 @@ class SaleLineOut(BaseModel):
     discount: Decimal
     final_total: Decimal
     serialized_unit_id: UUID | None = None
+    # Chunk 45 — warranty snapshot for receipt printing.
+    warranty_no: str | None = None
+    warranty_type: str | None = None
+    warranty_duration_value: int | None = None
+    warranty_days: int | None = None
+    warranty_expiry_date: date | None = None
+    warranty_custom_rule: str | None = None
+    warranty_status: str | None = None
 
 class SaleOut(BaseModel):
     sale_id: UUID

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { Icon } from '../../components/Icon';
+import { Modal } from '../../ui/Modal';
 
 export type PickerCustomer = {
   customer_id: string;
@@ -189,12 +190,11 @@ export function CustomerPickerModal({ onSelect, onClose }: Props) {
   }
 
   return (
-    <div
-      className="modal-overlay"
+    <Modal
       role="dialog"
-      aria-modal="true"
-      aria-labelledby="customer-picker-title"
-      onClick={requestClose}
+      ariaModal
+      ariaLabel={view === 'search' ? 'Add Customer' : 'New Customer'}
+      onBackdropClick={requestClose}
     >
       <div className="modal-card" style={{ width: 'min(560px, 100%)' }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
@@ -329,6 +329,6 @@ export function CustomerPickerModal({ onSelect, onClose }: Props) {
           )}
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

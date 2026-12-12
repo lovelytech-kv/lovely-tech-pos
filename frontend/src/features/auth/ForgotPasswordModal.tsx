@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import { Icon } from '../../components/Icon';
 import { toast } from '../../ui/toast';
+import { Modal } from '../../ui/Modal';
 
 type Props = {
   onClose: () => void;
@@ -116,7 +117,7 @@ export function ForgotPasswordModal({ onClose, onSuccess }: Props) {
   }
 
   return (
-    <div className="modal-overlay">
+    <Modal role="dialog" ariaModal ariaLabel="Forgot password">
       <div className="modal-card">
         <div className="modal-header">
           <h3>{step === 1 ? 'Forgot Password — Step 1 of 2' : 'Forgot Password — Step 2 of 2'}</h3>
@@ -224,6 +225,6 @@ export function ForgotPasswordModal({ onClose, onSuccess }: Props) {
           )}
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

@@ -11,6 +11,7 @@ from app.core.time import today_local
 from app.models.master import Item, User
 from app.models.sales import Customer, Payment, Sale, SaleLine
 from app.models.security import ApprovalRequest, AuditLog
+from app.models.warranty import ProductWarranty
 from app.schemas.api import SaleIn, SaleLineOut, SaleOut
 from app.services.sales import (
     PaymentInput,
@@ -37,6 +38,50 @@ def _payment_method_summary(methods) -> str:
     ordered = [m for m in ("CASH", "CARD", "ONLINE") if m in unique]
     others = sorted(m for m in unique if m not in ordered)
     return " + ".join(_PAYMENT_LABELS.get(m, m.title()) for m in ordered + others)
+
+
+def _warranty_map(db: Session, sale_line_ids: list[uuid.UUID]) -> dict[uuid.UUID, ProductWarranty]:
+    """Latest product warranty per sale line (normally exactly one)."""
+    if not sale_line_ids:
+        return {}
+    rows = db.scalars(
+        select(ProductWarranty)
+        .where(ProductWarranty.sale_line_id.in_(sale_line_ids))
+        .order_by(ProductWarranty.created_at.desc())
+    ).all()
+    result: dict[uuid.UUID, ProductWarranty] = {}
+    for row in rows:
+        if row.sale_line_id is not None and row.sale_line_id not in result:
+            result[row.sale_line_id] = row
+    return result
+
+
+def _warranty_fields(warranty: ProductWarranty | None) -> dict:
+    """Warranty columns embedded in each SaleLineOut for receipt reprints."""
+    if warranty is None:
+        return {
+            "warranty_no": None,
+            "warranty_type": None,
+            "warranty_duration_value": None,
+            "warranty_days": None,
+            "warranty_expiry_date": None,
+            "warranty_custom_rule": None,
+            "warranty_status": None,
+        }
+    duration_days: int | None = None
+    if warranty.warranty_type == "DAYS" and warranty.duration_value is not None:
+        duration_days = warranty.duration_value
+    elif warranty.start_date and warranty.expiry_date:
+        duration_days = (warranty.expiry_date - warranty.start_date).days
+    return {
+        "warranty_no": warranty.warranty_no,
+        "warranty_type": warranty.warranty_type,
+        "warranty_duration_value": warranty.duration_value,
+        "warranty_days": duration_days,
+        "warranty_expiry_date": warranty.expiry_date,
+        "warranty_custom_rule": warranty.custom_rule,
+        "warranty_status": warranty.status,
+    }
 
 
 @router.get("")
@@ -314,6 +359,7 @@ def create_sale(payload: SaleIn, user: User = Depends(require_permission("SALE_C
         .where(SaleLine.sale_id == result.sale_id)
         .order_by(SaleLine.created_at, SaleLine.id)
     ).all()
+    warranties = _warranty_map(db, [line.id for line, _item in line_rows])
     lines = [
         SaleLineOut(
             sale_line_id=line.id,
@@ -325,6 +371,7 @@ def create_sale(payload: SaleIn, user: User = Depends(require_permission("SALE_C
             discount=line.discount,
             final_total=line.final_total,
             serialized_unit_id=line.serialized_unit_id,
+            **_warranty_fields(warranties.get(line.id)),
         )
         for line, item in line_rows
     ]
@@ -513,6 +560,7 @@ def get_sale_detail(sale_id: str, user: User = Depends(require_permission("RETUR
         cash_amount, card_amount, online_amount, balance_amount = calculate_payment_breakdown(
             payment_rows, sale.grand_total, legacy_total=amount_paid
         )
+    warranties = _warranty_map(db, [line.id for line, _item in lines])
     return {
         "sale_id": str(sale.id), "invoice_no": sale.invoice_no, "sale_datetime": sale.sale_datetime,
         "grand_total": sale.grand_total, "amount_paid": amount_paid,
@@ -527,7 +575,8 @@ def get_sale_detail(sale_id: str, user: User = Depends(require_permission("RETUR
         "lines": [{"sale_line_id": str(line.id), "item_id": str(line.item_id), "item_code": item.item_code,
                    "description": item.description, "quantity": line.quantity, "unit_price": line.unit_price,
                    "discount": line.discount, "final_total": line.final_total,
-                   "serialized_unit_id": str(line.serialized_unit_id) if line.serialized_unit_id else None}
+                   "serialized_unit_id": str(line.serialized_unit_id) if line.serialized_unit_id else None,
+                   **_warranty_fields(warranties.get(line.id))}
                   for line, item in lines]
     }
 

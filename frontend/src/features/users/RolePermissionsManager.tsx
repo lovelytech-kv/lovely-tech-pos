@@ -3,6 +3,7 @@ import { api } from '../../api/client';
 import { Icon } from '../../components/Icon';
 import { useModal } from '../../ui/modals';
 import { toast } from '../../ui/toast';
+import { Modal } from '../../ui/Modal';
 
 type ServerRole = {
   role_id: string;
@@ -117,7 +118,7 @@ export function RolePermissionsManager({ onClose }: Props) {
   }
 
   return (
-    <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Manage roles">
+    <Modal role="dialog" ariaModal ariaLabel="Manage roles">
       <div className="modal-card role-permissions-modal" style={{ width: 'min(920px, 100%)', maxHeight: '90vh', overflowY: 'auto' }}>
         <div className="modal-header">
           <div>
@@ -194,7 +195,7 @@ export function RolePermissionsManager({ onClose }: Props) {
           <button type="button" className="btn-primary" onClick={onClose}>Done</button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }
 

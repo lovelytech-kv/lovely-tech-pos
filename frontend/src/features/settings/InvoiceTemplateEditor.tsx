@@ -3,6 +3,7 @@ import { api } from '../../api/client';
 import { Icon } from '../../components/Icon';
 import { toast } from '../../ui/toast';
 import { useModal } from '../../ui/modals';
+import { Modal } from '../../ui/Modal';
 import { useShopProfile } from './ShopContext';
 import {
   DEFAULT_TEMPLATES,
@@ -53,6 +54,7 @@ function editablePayload(t: TemplateRecord) {
     show_item_code: t.show_item_code,
     show_unit_price: t.show_unit_price,
     show_warranty_info: t.show_warranty_info,
+    show_warranty_details: t.show_warranty_details,
     show_repair_details: t.show_repair_details,
     show_payment_method: t.show_payment_method,
     show_cashier: t.show_cashier,
@@ -123,10 +125,11 @@ function EditorFrame({ modal, onRequestClose, children }: {
   }
 
   return (
-    <div
-      className="invoice-editor-overlay"
+    <Modal
+      overlayClassName="invoice-editor-overlay"
       role="presentation"
-      onMouseDown={(event) => { if (event.target === event.currentTarget) onRequestClose(); }}
+      ariaModal={false}
+      onBackdropClick={onRequestClose}
     >
       <div
         className="invoice-editor-shell"
@@ -146,7 +149,7 @@ function EditorFrame({ modal, onRequestClose, children }: {
         </div>
         {children}
       </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -563,6 +566,7 @@ export function InvoiceTemplateEditor({ isAdmin, mode = 'inline', onClose }: {
                   <Toggle label="Item code" checked={draft.show_item_code} onChange={(value) => patch({ show_item_code: value })} />
                   <Toggle label="Unit price" hint="Hides the quantity × price line; line totals stay visible." checked={draft.show_unit_price} onChange={(value) => patch({ show_unit_price: value })} />
                   <Toggle label="Warranty terms" hint="Prints the warranty text below." checked={draft.show_warranty_info} onChange={(value) => patch({ show_warranty_info: value })} />
+                  <Toggle label="Show Warranty Details" hint="Prints the warranty period and expiry date under each covered item." checked={draft.show_warranty_details} onChange={(value) => patch({ show_warranty_details: value })} />
                   <Toggle label="Repair details" hint="Only shown when the sale carries repair information." checked={draft.show_repair_details} onChange={(value) => patch({ show_repair_details: value })} />
                   <Toggle label="Payment method" hint="Prints the payment mix (Cash, Card, Cash + Card)." checked={draft.show_payment_method} onChange={(value) => patch({ show_payment_method: value })} />
                   <Toggle label="Cashier" hint="Prints the cashier who completed the sale." checked={draft.show_cashier} onChange={(value) => patch({ show_cashier: value })} />
@@ -658,12 +662,12 @@ export function InvoiceTemplateEditor({ isAdmin, mode = 'inline', onClose }: {
       </div>
 
       {newOpen && (
-        <div
-          className="invoice-modal-backdrop"
+        <Modal
+          overlayClassName="invoice-modal-backdrop"
           role="dialog"
-          aria-modal="true"
-          aria-label="New invoice template"
-          onClick={() => { if (!creating) setNewOpen(false); }}
+          ariaModal
+          ariaLabel="New invoice template"
+          onBackdropClick={() => { if (!creating) setNewOpen(false); }}
         >
           <div className="invoice-modal" onClick={(e) => e.stopPropagation()}>
             <h3>New invoice template</h3>
@@ -701,7 +705,7 @@ export function InvoiceTemplateEditor({ isAdmin, mode = 'inline', onClose }: {
               </button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </EditorFrame>
   );

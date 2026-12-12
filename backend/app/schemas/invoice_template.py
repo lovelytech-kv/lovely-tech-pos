@@ -28,6 +28,7 @@ class InvoiceTemplateCreate(BaseModel):
     show_item_code: bool = True
     show_unit_price: bool = True
     show_warranty_info: bool = True
+    show_warranty_details: bool = False
     show_repair_details: bool = True
     show_payment_method: bool = False
     show_cashier: bool = False
@@ -60,6 +61,7 @@ class InvoiceTemplateUpdate(BaseModel):
     show_item_code: bool | None = None
     show_unit_price: bool | None = None
     show_warranty_info: bool | None = None
+    show_warranty_details: bool | None = None
     show_repair_details: bool | None = None
     show_payment_method: bool | None = None
     show_cashier: bool | None = None
@@ -94,6 +96,7 @@ class InvoiceTemplateOut(BaseModel):
     show_item_code: bool
     show_unit_price: bool
     show_warranty_info: bool
+    show_warranty_details: bool
     show_repair_details: bool
     show_payment_method: bool
     show_cashier: bool

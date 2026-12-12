@@ -3842,6 +3842,12 @@
           "type": "boolean"
         },
         {
+          "default": "false",
+          "name": "show_warranty_details",
+          "nullable": false,
+          "type": "boolean"
+        },
+        {
           "default": "true",
           "name": "show_warranty_info",
           "nullable": false,

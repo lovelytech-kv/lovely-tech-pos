@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import { Icon } from '../../components/Icon';
 import { toast } from '../../ui/toast';
+import { Modal } from '../../ui/Modal';
 import { RecoveryCodesDisplay } from './RecoveryCodesDisplay';
 
 type Status = {
@@ -137,7 +138,7 @@ export function RecoveryCodesPanel({ isAdmin }: { isAdmin: boolean }) {
       </div>
 
       {showPasswordPrompt && (
-        <div className="modal-overlay">
+        <Modal role="dialog" ariaModal ariaLabel="Regenerate recovery codes">
           <div className="modal-card" style={{ width: 'min(400px, 100%)' }}>
             <div className="modal-header">
               <h3>Regenerate Recovery Codes</h3>
@@ -166,11 +167,11 @@ export function RecoveryCodesPanel({ isAdmin }: { isAdmin: boolean }) {
               </button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       {newCodes && (
-        <div className="modal-overlay">
+        <Modal role="dialog" ariaModal ariaLabel="New recovery codes">
           <div className="modal-card" style={{ width: 'min(620px, 100%)' }}>
             <div className="modal-header">
               <h3>New Recovery Codes</h3>
@@ -185,7 +186,7 @@ export function RecoveryCodesPanel({ isAdmin }: { isAdmin: boolean }) {
               />
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </>
   );
