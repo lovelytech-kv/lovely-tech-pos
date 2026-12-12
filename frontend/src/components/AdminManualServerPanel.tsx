@@ -6,13 +6,15 @@ export function AdminManualServerPanel({
   onConfigured,
   onBack,
   onRetry,
+  initialError,
 }: {
   onConfigured: (identity?: Record<string, string> | null) => void;
   onBack: () => void;
   onRetry: () => Promise<void>;
+  initialError?: string;
 }) {
   const [input, setInput] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState(initialError ?? '');
   const [busy, setBusy] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [identity, setIdentity] = useState<Record<string, string> | null>(null);

@@ -448,6 +448,28 @@ export function clearManualOverride(): void {
   localStorage.removeItem(MANUAL_OVERRIDE_KEY);
 }
 
+/** Chunk 44 — user-facing error when a manual server cannot be verified in time. */
+export const MANUAL_VERIFY_ERROR = 'Could not verify server identity. Please check the IP and try again.';
+
+/** Chunk 44 — manual identity verification must settle within this hard deadline. */
+export const MANUAL_VERIFY_TIMEOUT_MS = Number(import.meta.env.VITE_MANUAL_VERIFY_TIMEOUT_MS ?? 5000);
+
+/**
+ * True when this app is acting as a CLIENT or the Admin has persisted a manual
+ * server address.
+ *
+ * Chunk 44 — such a boot must never run the server `/setup/status` gate (a
+ * not-yet-initialized server would force the Setup Wizard onto a cashier
+ * laptop) nor the CLIENT "Setup in progress" gate. They go straight to Login.
+ * The role comes from the shell injection / IPC resolution, never from a stale
+ * localStorage hint, so a machine re-installed as SERVER still runs setup.
+ */
+export function isClientOrManualMode(role: MachineRole | null = null): boolean {
+  if (getManualOverride() !== null) return true;
+  if (getInjectedMachineRole() === 'CLIENT') return true;
+  return role === 'CLIENT';
+}
+
 const REQUIRED_IDENTITY_FIELDS = [
   'product', 'instance_id', 'protocol_version', 'api_version', 'app_version', 'branch_code',
 ] as const;
@@ -497,7 +519,23 @@ export async function verifyManualServer(input: string): Promise<ResolvedServer>
     throw new Error('Enter a valid server URL (http://host:8000) or host:port (192.168.1.50:8000).');
   }
 
-  const info = await fetchDiscoveryInfo(baseUrl, DISCOVERY_HTTP_TIMEOUT_MS);
+  // Chunk 44 — the identity check has its own hard 5s deadline. A manual IP
+  // that silently stalls must return to the manual form with a clear error
+  // instead of leaving the operator on "Verifying identity…" forever.
+  let info: DiscoveryInfo;
+  try {
+    info = await withTimeout(
+      fetchDiscoveryInfo(baseUrl, Math.min(DISCOVERY_HTTP_TIMEOUT_MS, MANUAL_VERIFY_TIMEOUT_MS)),
+      MANUAL_VERIFY_TIMEOUT_MS,
+      MANUAL_VERIFY_ERROR,
+    );
+  } catch (err) {
+    const verifyError = err as Partial<DiscoveryError>;
+    if (verifyError.code === 'TIMEOUT' || /timed out/i.test(String((err as Error)?.message ?? ''))) {
+      throw new Error(MANUAL_VERIFY_ERROR);
+    }
+    throw err;
+  }
   if (!hasAllIdentityFields(info)) {
     throw new Error(
       `Manual server at ${baseUrl} is not a Lovely Tech POS server: ` +

@@ -7,11 +7,11 @@ import { ChangePassword } from './features/auth/ChangePassword';
 import { POSHome } from './features/pos/POSHome';
 import { DiscoveryStatus } from './components/DiscoveryStatus';
 import { AdminManualServerPanel } from './components/AdminManualServerPanel';
-import { SetupRequired } from './components/SetupRequired';
 import { RecoveryCodesDisplay } from './features/users/RecoveryCodesDisplay';
 import {
   getInjectedMachineRole,
   getMachineRole as resolveMachineRole,
+  isClientOrManualMode,
   isTauriEnvironment,
 } from './services/discovery';
 import {
@@ -102,11 +102,16 @@ async function testServerUrlClient(url: string): Promise<boolean> {
 function App() {
   const [user, setUser] = useState(currentUser());
   const [bootPhase, setBootPhase] = useState<'discovering' | 'failed' | 'ready'>('discovering');
-  const [setupStatus, setSetupStatus] = useState<'checking' | 'required' | 'ready'>('checking');
+  // Chunk 44 — a CLIENT/manual boot starts already "ready" so the setup gate is
+  // never rendered, not even for a single frame.
+  const [setupStatus, setSetupStatus] = useState<'checking' | 'required' | 'ready'>(
+    () => (isClientOrManualMode() ? 'ready' : 'checking'),
+  );
   const [machineStatus, setMachineStatus] = useState<'idle' | 'checking' | 'ready' | 'client-error'>('idle');
   const [machineCheckTrigger, setMachineCheckTrigger] = useState(0);
   const [machineError, setMachineError] = useState<string | null>(null);
   const [showManualConfig, setShowManualConfig] = useState(false);
+  const [manualConfigError, setManualConfigError] = useState<string | null>(null);
   const [machineRole, setMachineRoleState] = useState<MachineRole | null>(null);
   const [machineConfig, setMachineConfig] = useState<MachineConfig | null>(null);
   const [setupState, setSetupStateLocal] = useState<SetupState | null>(null);
@@ -114,7 +119,9 @@ function App() {
   const skipMachineCheckRef = useRef(false);
   // Chunk 42 — once an Admin manually configures the client's server URL, the
   // setup wizard / discovery gates must not block the login screen again.
-  const manualClientBypassRef = useRef(false);
+  // Chunk 44 — a persisted manual override or a known CLIENT role must bypass
+  // immediately on boot, not only after re-configuring in this session.
+  const manualClientBypassRef = useRef(isClientOrManualMode());
 
   useEffect(() => {
     const h = () => { logout(); setUser(null); };
@@ -196,6 +203,18 @@ function App() {
 
   useEffect(() => {
     if (bootPhase !== 'ready') return;
+    // Chunk 44 — a CLIENT laptop or a manual-IP connection must NEVER ask the
+    // server whether it is initialized: a server that reports
+    // `initialized: false` would force the Setup Wizard onto the client. Both
+    // modes skip the check entirely and land on Login.
+    if (isClientOrManualMode(machineRole)) {
+      manualClientBypassRef.current = true;
+      setSetupStatus('ready');
+      return;
+    }
+    // In Tauri the shell resolves the machine role asynchronously on first
+    // run. Wait for it before deciding that this is a SERVER.
+    if (isTauriEnvironment() && machineRole === null) return;
     if (manualClientBypassRef.current) {
       setSetupStatus('ready');
       return;
@@ -212,7 +231,7 @@ function App() {
       }
     })();
     return () => { alive = false; };
-  }, [bootPhase]);
+  }, [bootPhase, machineRole]);
 
   // Chunk 12b — Machine identity check after setup is ready
   useEffect(() => {
@@ -298,13 +317,9 @@ function App() {
     }
   };
 
-  const handleConfigureManual = () => {
+  const handleConfigureManual = (message?: string) => {
+    setManualConfigError(message ?? null);
     setShowManualConfig(true);
-    setBootPhase('failed');
-  };
-
-  const handleBackToDiscovery = () => {
-    setShowManualConfig(false);
     setBootPhase('failed');
   };
 
@@ -333,6 +348,7 @@ function App() {
     // and the machine gate entirely and lands on Login.
     manualClientBypassRef.current = true;
     setShowManualConfig(false);
+    setManualConfigError(null);
     setBootPhase('ready');
     setSetupStatus('ready');
     setMachineStatus('ready');
@@ -367,8 +383,10 @@ function App() {
   if (bootPhase === 'failed' || showManualConfig) {
     return (
       <AdminManualServerPanel
+        initialError={manualConfigError ?? undefined}
         onConfigured={handleManualConfigured}
         onBack={() => {
+          setManualConfigError(null);
           setShowManualConfig(false);
           setBootPhase('failed');
         }}
@@ -391,26 +409,11 @@ function App() {
   // Chunk 34 — on a SERVER with `initialized: false`, show the wizard itself.
   // The old machine-state gate put "Setup in progress" here instead, which
   // left a fresh install stuck until an Admin signed in somewhere else.
+  // Chunk 44 — CLIENT/manual boots never reach this branch (their setup status
+  // is forced to `ready` above), so cashiers never see the Setup Wizard or the
+  // "Setup in progress" screen.
   if (setupStatus === 'required') {
     return <SetupWizard onComplete={handleSetupComplete} />;
-  }
-
-  if (isTauriEnvironment() && machineRole === 'CLIENT' && !manualClientBypassRef.current) {
-    const config = loadMachineConfig();
-    const currentSetupState = config?.setup_state ?? 'UNINITIALIZED';
-
-    if (!isReadySetupState(currentSetupState)) {
-      const isAdmin = user?.role.toUpperCase() === 'ADMIN';
-      return (
-        <SetupRequired
-          state={currentSetupState}
-          isAdmin={isAdmin}
-          onRetryDiscovery={handleRetryDiscovery}
-          onConfigureManual={handleConfigureManual}
-          onBackToDiscovery={handleBackToDiscovery}
-        />
-      );
-    }
   }
 
   if (machineStatus === 'checking' || machineStatus === 'idle') {
