@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
 from app.fifo.engine import FifoEngine
-from app.models.inventory import Purchase, PurchaseLine, SerializedUnit, StockMovement
+from app.fifo.replay import FifoReplayError, FifoReplayService
+from app.models.inventory import FifoAllocation, Purchase, PurchaseLine, PurchaseLot, SerializedUnit, StockMovement
 from app.models.master import Item, ItemType
 from app.models.security import AuditLog, IdempotencyKey
 from app.services.numbering import NumberingService
@@ -223,3 +224,83 @@ class PurchaseService:
         ))
         self.session.flush()
         post_ledger_entries(self.session, build_purchase_movements(purchase))
+
+    def update_purchase_date(
+        self, *, purchase: Purchase, new_date: date, reason: str,
+        actor_user_id: uuid.UUID | None = None,
+    ) -> date:
+        """Correct the purchase document date and keep its FIFO lots aligned.
+
+        ``purchase_date`` is what the history/report UI shows, while ``lot_date``
+        drives exact FIFO ordering. A date edit must therefore update both. Lines
+        that already carry an individually-corrected date are left untouched so a
+        purchase-level edit cannot silently overwrite a line-specific correction.
+        """
+        if not reason.strip():
+            raise ValueError("Correction reason is required")
+        old_date = purchase.purchase_date
+        if old_date == new_date:
+            raise ValueError("Purchase date is already the requested value")
+
+        lines = list(self.session.scalars(
+            select(PurchaseLine).where(PurchaseLine.purchase_id == purchase.id).with_for_update()
+        ))
+        replay_lots: list[PurchaseLot] = []
+        updated_line_count = 0
+        for line in lines:
+            if line.line_date != old_date:
+                continue
+            updated_line_count += 1
+            line.line_date = new_date
+            lot = self.session.scalar(
+                select(PurchaseLot).where(PurchaseLot.purchase_line_id == line.id).with_for_update()
+            )
+            if lot is None:
+                continue
+            lot.lot_date = new_date
+            has_allocations = self.session.scalar(
+                select(FifoAllocation.id).where(FifoAllocation.purchase_lot_id == lot.id).limit(1)
+            ) is not None
+            if has_allocations:
+                replay_lots.append(lot)
+
+        # Autoflush is disabled for this app; replay must see the new lot_date
+        # values in the database when it rebuilds FIFO order.
+        self.session.flush()
+        # Rebuild FIFO deterministically for every affected item before committing.
+        replayed_items: set[tuple[uuid.UUID, uuid.UUID]] = set()
+        for lot in replay_lots:
+            key = (lot.branch_id, lot.item_id)
+            if key in replayed_items:
+                continue
+            replayed_items.add(key)
+            try:
+                FifoReplayService(self.session).replay_item(
+                    branch_id=lot.branch_id, item_id=lot.item_id, reason=reason,
+                )
+            except FifoReplayError as exc:
+                # The route rolls the whole transaction back, so a blocked replay
+                # never leaves a half-updated purchase date behind.
+                raise ValueError(f"Purchase date correction could not recalculate FIFO: {exc}") from exc
+        # Replay can move allocations between lots; refresh the denormalised
+        # sale/repair totals that depend on every affected lot's cost.
+        from app.services.purchase_correction import recalculate_dependent_costs
+        for lot in replay_lots:
+            recalculate_dependent_costs(self.session, lot.id, Decimal(lot.unit_cost))
+
+        purchase.purchase_date = new_date
+        purchase.version += 1
+        self.session.add(AuditLog(
+            branch_id=purchase.branch_id, actor_user_id=actor_user_id,
+            action_type="PURCHASE_DATE_CORRECTED", entity_type="PURCHASE", entity_id=purchase.id,
+            timestamp=datetime.now(timezone.utc), reason=reason,
+            before_json={"purchase_date": old_date.isoformat()},
+            after_json={
+                "purchase_date": new_date.isoformat(),
+                "updated_line_count": updated_line_count,
+                "replayed_items": len(replayed_items),
+            },
+            source_transaction_id=purchase.id,
+        ))
+        self.session.flush()
+        return old_date

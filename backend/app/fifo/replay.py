@@ -29,13 +29,18 @@ def can_replay_purchase_fifo(session: Session, *, branch_id, item_id) -> bool:
 
     Return/replacement/adjustment positive movements have their own lineage semantics and
     must not be silently converted into purchase-lot FIFO during a correction.
+
+    Both purchase movement kinds are purchase-backed: ``PURCHASE`` is created by the
+    FIFO engine and ``PURCHASE_PENDING`` by the normal purchase-entry path (which
+    still records the positive movement while the cost may be pending).
     """
+    purchase_backed_sources = {"PURCHASE", "PURCHASE_PENDING"}
     positive_non_purchase = session.scalar(
         select(StockMovement.id).where(
             StockMovement.branch_id == branch_id,
             StockMovement.item_id == item_id,
             StockMovement.quantity_delta > ZERO,
-            StockMovement.source_type != "PURCHASE",
+            StockMovement.source_type.notin_(purchase_backed_sources),
         ).limit(1)
     )
     return positive_non_purchase is None

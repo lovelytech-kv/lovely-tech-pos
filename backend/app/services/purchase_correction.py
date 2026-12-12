@@ -23,7 +23,7 @@ class PurchaseCorrectionError(ValueError):
     pass
 
 
-_COST_ALLOCATION_STATUSES = {"ALLOCATED", "RECONCILED", "RETURN_RESTORED", "REPAIR_RETURN"}
+_COST_ALLOCATION_STATUSES = {"ALLOCATED", "RECONCILED", "RETURN_RESTORED", "REPAIR_RETURN", "REPLAYED"}
 
 
 def recalculate_dependent_costs(session: Session, lot_id, new_cost: Decimal) -> dict:
@@ -229,12 +229,15 @@ class PurchaseCorrectionService:
         lot = self.session.scalar(select(PurchaseLot).where(PurchaseLot.purchase_line_id == purchase_line.id).with_for_update())
         if lot is None:
             raise PurchaseCorrectionError("Purchase lot not found")
+        purchase = self.session.get(Purchase, purchase_line.purchase_id)
         allocations = self.session.scalar(
             select(FifoAllocation.id).where(FifoAllocation.purchase_lot_id == lot.id, FifoAllocation.allocation_status.in_(_COST_ALLOCATION_STATUSES)).limit(1)
         )
         old = lot.lot_date
-        if allocations is not None:
-            try:
+        old_line_date = purchase_line.line_date
+        old_purchase_date = purchase.purchase_date if purchase is not None else None
+        try:
+            if allocations is not None:
                 # The correction is safe only when every positive stock movement for
                 # this item is purchase-backed. Otherwise replay would lose return /
                 # replacement / adjustment lineage and is deliberately rejected.
@@ -242,14 +245,32 @@ class PurchaseCorrectionService:
                     raise PurchaseCorrectionError("Purchase date correction is blocked because non-purchase stock lineage exists for this item")
                 lot.lot_date = new_date
                 purchase_line.line_date = new_date
+                if purchase is not None:
+                    purchase.purchase_date = new_date
+                    purchase.version += 1
+                # Autoflush is disabled for this app; replay must see the new
+                # lot_date in the database when it rebuilds the FIFO order.
+                self.session.flush()
                 FifoReplayService(self.session).replay_item(branch_id=lot.branch_id, item_id=lot.item_id, reason=reason)
-            except FifoReplayError as exc:
-                lot.lot_date = old
-                raise PurchaseCorrectionError(str(exc)) from exc
-        else:
-            lot.lot_date = new_date
-            purchase_line.line_date = new_date
+                # Replay can move allocations between lots, so refresh the
+                # denormalised sale/repair costs that depend on this lot.
+                recalculate_dependent_costs(self.session, lot.id, Decimal(lot.unit_cost))
+            else:
+                lot.lot_date = new_date
+                purchase_line.line_date = new_date
+                if purchase is not None:
+                    purchase.purchase_date = new_date
+                    purchase.version += 1
+        except FifoReplayError as exc:
+            lot.lot_date = old
+            purchase_line.line_date = old_line_date
+            if purchase is not None:
+                purchase.purchase_date = old_purchase_date
+                purchase.version -= 1
+            raise PurchaseCorrectionError(str(exc)) from exc
         if actor_user_id:
             self.session.add(AuditLog(branch_id=lot.branch_id, actor_user_id=actor_user_id, action_type="PURCHASE_DATE_CORRECTED", entity_type="PURCHASE_LINE", entity_id=purchase_line.id, timestamp=datetime.now(timezone.utc), reason=reason, before_json={"line_date": old.isoformat()}, after_json={"line_date": new_date.isoformat()}, source_transaction_id=purchase_line.id))
+            if purchase is not None:
+                self.session.add(AuditLog(branch_id=lot.branch_id, actor_user_id=actor_user_id, action_type="PURCHASE_DATE_CORRECTED", entity_type="PURCHASE", entity_id=purchase.id, timestamp=datetime.now(timezone.utc), reason=reason, before_json={"purchase_date": old_purchase_date.isoformat()}, after_json={"purchase_date": new_date.isoformat()}, source_transaction_id=purchase.id))
         self.session.flush()
         return old, lot

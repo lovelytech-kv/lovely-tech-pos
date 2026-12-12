@@ -7,7 +7,7 @@ from app.models.master import User, Supplier, Item
 from app.models.inventory import Purchase, PurchaseLine
 from app.models.security import AuditLog
 from app.schemas.api import PurchaseCostIn, PendingPurchaseLineOut, PurchaseCostCorrectionIn, PurchaseDateCorrectionIn, PurchaseQuantityCorrectionIn, PurchaseReferenceCorrectionIn
-from app.schemas.purchases import PurchaseCreateIn, PurchaseDetailLineOut, PurchaseDetailOut, PurchaseHistoryLineOut, PurchaseSummaryOut
+from app.schemas.purchases import PurchaseCreateIn, PurchaseDetailLineOut, PurchaseDetailOut, PurchaseHistoryLineOut, PurchaseSummaryOut, PurchaseUpdateIn
 from app.services.purchases import PurchaseService
 from app.security.reauth import require_admin_reauth
 
@@ -137,6 +137,33 @@ def correct_date(payload: PurchaseDateCorrectionIn, admin_password: str|None=Non
     except (ValueError, PurchaseCorrectionError) as exc:
         db.rollback(); raise HTTPException(400,str(exc))
     return {'purchase_line_id':str(line.id),'old_date':old,'new_date':lot.lot_date,'status':'CORRECTED'}
+
+
+@router.put('/{purchase_id}')
+def update_purchase(purchase_id: str, payload: PurchaseUpdateIn, admin_password: str|None=None,
+                    user: User=Depends(require_permission('PURCHASE_COST')), db: Session=Depends(db_session)):
+    """Correct the purchase document date (history/UI shows this header date).
+
+    The frontend may send either ``date`` or ``purchase_date``; ``PurchaseUpdateIn``
+    normalises both. FIFO lots and dependent sale/repair costs are recalculated by
+    the service and the change is audited as ``PURCHASE_DATE_CORRECTED``.
+    """
+    require_admin_reauth(user=user, password=admin_password, db=db, action='purchase date correction')
+    purchase = db.scalar(select(Purchase).where(Purchase.id == purchase_id, Purchase.branch_id == user.branch_id).with_for_update())
+    if not purchase:
+        raise HTTPException(404, 'Purchase not found')
+    if payload.version is None:
+        raise HTTPException(409, 'Purchase version is required; reload the record')
+    if purchase.version != payload.version:
+        raise HTTPException(409, 'Purchase changed; reload before editing')
+    try:
+        old_date = PurchaseService(db).update_purchase_date(
+            purchase=purchase, new_date=payload.purchase_date, reason=payload.reason, actor_user_id=user.id,
+        )
+        db.commit()
+    except ValueError as exc:
+        db.rollback(); raise HTTPException(400, str(exc))
+    return {'purchase_id': str(purchase.id), 'old_date': old_date, 'purchase_date': purchase.purchase_date, 'status': 'CORRECTED'}
 
 
 @router.post('/correct-quantity')

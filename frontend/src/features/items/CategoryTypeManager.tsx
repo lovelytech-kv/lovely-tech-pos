@@ -303,6 +303,90 @@ export function CategoryTypeManager({
   }
 
   const categoryOptions = categories.filter((category) => category.id !== editCat?.id);
+  // Chunk 46 — item types created before Chunk 42 have category_id = NULL.
+  // They stay usable by the Add Item form but are surfaced here so an Admin can
+  // assign a category without deleting/recreating the legacy type.
+  const uncategorizedTypes = types.filter((type) => !type.category_id);
+  const categorizedTypes = types.filter((type) => type.category_id);
+
+  function renderTypeRow(type: ItemTypeRow) {
+    return editType && editType.id === type.id ? (
+      <div className="category-manager-row category-manager-type-row" key={type.id}>
+        <input
+          value={editType.name}
+          maxLength={120}
+          aria-label="Item type name"
+          onChange={(event) => setEditType({ ...editType, name: event.target.value })}
+        />
+        <select
+          value={editType.category_id ?? ''}
+          aria-label="Item type category"
+          onChange={(event) => setEditType({ ...editType, category_id: event.target.value || null })}
+        >
+          <option value="">Select category</option>
+          {categories.map((category) => (
+            <option key={category.id} value={category.id}>{category.name}</option>
+          ))}
+        </select>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={editType.is_serialized}
+            onChange={(event) => setEditType({ ...editType, is_serialized: event.target.checked })}
+          />
+          IMEI
+        </label>
+        <button
+          type="button"
+          className="ghost category-manager-advanced-toggle"
+          aria-expanded={editTypeCodeOpen}
+          onClick={() => setEditTypeCodeOpen((value) => !value)}
+        >{editTypeCodeOpen ? 'Hide code' : 'Code'}</button>
+        {editTypeCodeOpen && (
+          <input
+            value={editType.code}
+            maxLength={50}
+            aria-label="Item type code"
+            onChange={(event) => setEditType({ ...editType, code: event.target.value })}
+          />
+        )}
+        <span className="category-manager-actions">
+          <button type="button" className="btn-primary btn-sm" disabled={busy === 'edit-type'} onClick={() => void saveType()}>
+            {busy === 'edit-type' ? 'Saving…' : 'Save'}
+          </button>
+          <button
+            type="button"
+            className="btn-ghost btn-sm"
+            disabled={busy === 'edit-type'}
+            onClick={() => { setEditType(null); setEditTypeCodeOpen(false); }}
+          >Cancel</button>
+        </span>
+      </div>
+    ) : (
+      <div className="category-manager-row" key={type.id}>
+        <span className="category-manager-name">
+          <b className="category-manager-code">{type.code}</b>
+          {type.name}
+          {type.category_id && (
+            <span className="category-manager-tag">
+              {categories.find((category) => category.id === type.category_id)?.name ?? 'Scoped'}
+            </span>
+          )}
+          {!type.category_id && <span className="category-manager-tag category-manager-tag--warning">Uncategorized</span>}
+          {type.is_serialized ? <span className="category-manager-tag">IMEI</span> : null}
+        </span>
+        <span className="category-manager-actions">
+          <button type="button" className="ghost btn-sm" disabled={!!busy} onClick={() => startEditType(type)}>Edit</button>
+          <button
+            type="button"
+            className="btn-danger btn-sm"
+            disabled={!!busy}
+            onClick={() => void removeType(type)}
+          >{busy === `delete-type-${type.id}` ? 'Deleting…' : 'Delete'}</button>
+        </span>
+      </div>
+    );
+  }
 
   return (
     <Modal
@@ -465,81 +549,25 @@ export function CategoryTypeManager({
 
                 <div className="category-manager-list">
                   {types.length === 0 && <p className="muted">No active item types.</p>}
-                  {types.map((type) => editType && editType.id === type.id ? (
-                    <div className="category-manager-row category-manager-type-row" key={type.id}>
-                      <input
-                        value={editType.name}
-                        maxLength={120}
-                        aria-label="Item type name"
-                        onChange={(event) => setEditType({ ...editType, name: event.target.value })}
-                      />
-                      <select
-                        value={editType.category_id ?? ''}
-                        aria-label="Item type category"
-                        onChange={(event) => setEditType({ ...editType, category_id: event.target.value || null })}
-                      >
-                        <option value="">Select category</option>
-                        {categories.map((category) => (
-                          <option key={category.id} value={category.id}>{category.name}</option>
-                        ))}
-                      </select>
-                      <label className="check">
-                        <input
-                          type="checkbox"
-                          checked={editType.is_serialized}
-                          onChange={(event) => setEditType({ ...editType, is_serialized: event.target.checked })}
-                        />
-                        IMEI
-                      </label>
-                      <button
-                        type="button"
-                        className="ghost category-manager-advanced-toggle"
-                        aria-expanded={editTypeCodeOpen}
-                        onClick={() => setEditTypeCodeOpen((value) => !value)}
-                      >{editTypeCodeOpen ? 'Hide code' : 'Code'}</button>
-                      {editTypeCodeOpen && (
-                        <input
-                          value={editType.code}
-                          maxLength={50}
-                          aria-label="Item type code"
-                          onChange={(event) => setEditType({ ...editType, code: event.target.value })}
-                        />
+                  {uncategorizedTypes.length > 0 && (
+                    <>
+                      <div className="category-manager-group-head" role="group" aria-label="Uncategorized item types">
+                        <span className="category-manager-tag category-manager-tag--warning">Uncategorized</span>
+                        <small className="item-hint">Legacy types created before categories. Edit one to assign a category.</small>
+                      </div>
+                      {uncategorizedTypes.map(renderTypeRow)}
+                    </>
+                  )}
+                  {categorizedTypes.length > 0 && (
+                    <>
+                      {uncategorizedTypes.length > 0 && (
+                        <div className="category-manager-group-head">
+                          <span className="category-manager-group-title">Categorized</span>
+                        </div>
                       )}
-                      <span className="category-manager-actions">
-                        <button type="button" className="btn-primary btn-sm" disabled={busy === 'edit-type'} onClick={() => void saveType()}>
-                          {busy === 'edit-type' ? 'Saving…' : 'Save'}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-ghost btn-sm"
-                          disabled={busy === 'edit-type'}
-                          onClick={() => { setEditType(null); setEditTypeCodeOpen(false); }}
-                        >Cancel</button>
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="category-manager-row" key={type.id}>
-                      <span className="category-manager-name">
-                        <b className="category-manager-code">{type.code}</b>
-                        {type.name}
-                        {type.category_id && (
-                          <span className="category-manager-tag">
-                            {categories.find((category) => category.id === type.category_id)?.name ?? 'Scoped'}
-                          </span>
-                        )}
-                        {type.is_serialized ? <span className="category-manager-tag">IMEI</span> : null}
-                      </span>
-                      <span className="category-manager-actions">
-                        <button type="button" className="ghost btn-sm" disabled={!!busy} onClick={() => startEditType(type)}>Edit</button>
-                        <button
-                          type="button"
-                          className="btn-danger btn-sm"
-                          disabled={!!busy}
-                          onClick={() => void removeType(type)}
-                        >{busy === `delete-type-${type.id}` ? 'Deleting…' : 'Delete'}</button>
-                      </span>
-                    </div>
-                  ))}
+                      {categorizedTypes.map(renderTypeRow)}
+                    </>
+                  )}
                 </div>
               </section>
             </div>
