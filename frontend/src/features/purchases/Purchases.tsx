@@ -65,7 +65,7 @@ type PurchaseDetail = {
   lines: DetailLine[];
 };
 
-type CorrectionField = 'cost' | 'date' | 'quantity' | 'reference' | 'supplier';
+type CorrectionField = 'cost' | 'date' | 'purchase_date' | 'quantity' | 'reference' | 'supplier';
 
 type CorrectionState = {
   field: CorrectionField;
@@ -530,6 +530,9 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
       } else if (correction.field === 'date') {
         path = '/purchases/correct-date';
         body = { purchase_line_id: correction.lineId, version: correction.lineVersion, line_date: correctionValue, reason: correctionReason.trim() };
+      } else if (correction.field === 'purchase_date') {
+        path = `/purchases/${correction.purchaseId}`;
+        body = { purchase_date: correctionValue, date: correctionValue, version: correction.purchaseVersion, reason: correctionReason.trim() };
       } else if (correction.field === 'quantity') {
         path = '/purchases/correct-quantity';
         body = { purchase_line_id: correction.lineId, version: correction.lineVersion, quantity: correctionValue, reason: correctionReason.trim() };
@@ -541,6 +544,8 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
         const params = new URLSearchParams({ version: String(correction.purchaseVersion), admin_password: adminPassword });
         if (correctionValue) params.set('supplier_id', correctionValue);
         await api(`/purchases/${correction.purchaseId}/supplier?${params.toString()}`, { method: 'PUT' });
+      } else if (correction.field === 'purchase_date') {
+        await api(`${path}?admin_password=${encodeURIComponent(adminPassword)}`, { method: 'PUT', body: JSON.stringify(body) });
       } else {
         await api(`${path}?admin_password=${encodeURIComponent(adminPassword)}`, { method: 'POST', body: JSON.stringify(body) });
       }
@@ -952,6 +957,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
 
               {isAdmin && (
                 <div className="button-row purchase-detail-admin">
+                  <button type="button" onClick={() => openCorrection('purchase_date', { purchaseId: detail.purchase_id, purchaseVersion: detail.version, initial: detail.purchase_date, title: 'Correct purchase date' })}>Correct purchase date</button>
                   <button type="button" onClick={() => openCorrection('reference', { purchaseId: detail.purchase_id, purchaseVersion: detail.version, initial: detail.reference_no ?? '', title: 'Correct invoice reference' })}>Correct reference</button>
                   <button type="button" onClick={() => openCorrection('supplier', { purchaseId: detail.purchase_id, purchaseVersion: detail.version, initial: detail.supplier_id ?? '', title: 'Assign supplier' })}>Assign supplier</button>
                 </div>
@@ -1001,7 +1007,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                     {suppliers.map(supplier => <option key={supplier.supplier_id} value={supplier.supplier_id}>{supplier.name}</option>)}
                   </select>
                 </label>
-              ) : correction.field === 'date' ? (
+              ) : correction.field === 'date' || correction.field === 'purchase_date' ? (
                 <label className="wide-field">Date<input type="date" value={correctionValue} onChange={(event) => setCorrectionValue(event.target.value)} /></label>
               ) : correction.field === 'quantity' ? (
                 <label className="wide-field">Quantity<input {...intInputProps(correctionValue, setCorrectionValue, 1)} /></label>

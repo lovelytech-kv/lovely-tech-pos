@@ -1,7 +1,8 @@
 from datetime import date
+from datetime import date as date_type
 from decimal import Decimal
 from uuid import UUID
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, model_validator
 
 class PurchaseLineCreateIn(BaseModel):
     item_id: UUID
@@ -27,6 +28,31 @@ class PurchaseAdminEditIn(BaseModel):
     reference_no: str | None = Field(default=None, max_length=100)
     purchase_date: date | None = None
     notes: str | None = None
+
+
+class PurchaseUpdateIn(BaseModel):
+    """Admin purchase-header edit (date correction).
+
+    The UI historically sent the field as ``date``; older/automation clients use
+    ``purchase_date``. Both are accepted and normalised so the service always
+    receives a concrete value in ``purchase_date``.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    purchase_date: date_type | None = None
+    date: date_type | None = None
+    reason: str = Field(min_length=3)
+    version: int | None = None
+
+    @model_validator(mode="after")
+    def _normalise_date(self):
+        if self.purchase_date is None and self.date is None:
+            raise ValueError("purchase_date is required")
+        if self.purchase_date is not None and self.date is not None and self.purchase_date != self.date:
+            raise ValueError("date and purchase_date must match")
+        if self.purchase_date is None:
+            self.purchase_date = self.date
+        return self
 
 
 class PurchaseSummaryOut(BaseModel):
