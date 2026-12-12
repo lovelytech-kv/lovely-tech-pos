@@ -3,6 +3,7 @@ import { api } from '../../api/client';
 import { toast } from '../../ui/toast';
 import { discoverServersFromBackend } from '../../services/discovery';
 import { Icon } from '../../components/Icon';
+import { Modal } from '../../ui/Modal';
 
 type MachineRole = 'SERVER' | 'CLIENT';
 
@@ -472,7 +473,7 @@ export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boole
 
       {/* Role change modal (unchanged from Chunk 12b) */}
       {showRoleModal && (
-        <div className="modal-overlay">
+        <Modal role="dialog" ariaModal ariaLabel="Change machine role">
           <div className="modal-card" style={{ width: 'min(520px, 100%)' }}>
             <div className="modal-header">
               <h3>Change Machine Role</h3>
@@ -524,12 +525,12 @@ export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boole
               <button className="btn-primary" onClick={() => void submitRoleChange()} disabled={!canSubmitRole}>{savingRole ? 'Saving…' : 'Change Role & Reload'}</button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* Reconnect modal (Chunk 13) */}
       {showReconnectModal && (
-        <div className="modal-overlay">
+        <Modal role="dialog" ariaModal ariaLabel="Reconnect to server">
           <div className="modal-card" style={{ width: 'min(520px, 100%)' }}>
             <div className="modal-header">
               <h3>Reconnect to Server</h3>
@@ -582,7 +583,7 @@ export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boole
               <button className="btn-primary" onClick={() => void submitReconnect()} disabled={!canReconnectJoin || reconnectJoining}>{reconnectJoining ? 'Reconnecting…' : 'Reconnect'}</button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </>
   );

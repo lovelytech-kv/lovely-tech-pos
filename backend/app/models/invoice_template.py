@@ -38,6 +38,10 @@ class InvoiceTemplate(UUIDPrimaryKeyMixin, Base):
     show_item_code: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     show_unit_price: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     show_warranty_info: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # Chunk 45 — per-line warranty duration/expiry under the item description.
+    show_warranty_details: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default='false'
+    )
     show_repair_details: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     show_payment_method: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     show_cashier: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

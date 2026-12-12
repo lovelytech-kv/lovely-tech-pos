@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../../api/client';
 import { Icon } from '../../components/Icon';
 import { toast } from '../../ui/toast';
+import { Modal } from '../../ui/Modal';
 import type { UserRow } from './UserManagement';
 
 type Props = { user: UserRow; onClose: () => void; onSuccess: () => void };
@@ -73,7 +74,7 @@ export function UserEditModal({ user, onClose, onSuccess }: Props) {
   }
 
   return (
-    <div className="modal-overlay">
+    <Modal role="dialog" ariaModal ariaLabel={`Edit user ${user.username}`}>
       <div className="modal-card">
         <div className="modal-header">
           <h3>Edit User — {user.username}</h3>
@@ -135,6 +136,6 @@ export function UserEditModal({ user, onClose, onSuccess }: Props) {
           <button className="primary" onClick={submit} disabled={busy || !canSubmit}>{busy ? 'Saving…' : 'Save'}</button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

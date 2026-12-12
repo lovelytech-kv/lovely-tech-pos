@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '../components/Icon';
+import { Modal } from './Modal';
 
 type ConfirmOpts = { title?: string; message: string; confirmText?: string; cancelText?: string };
 type PromptOpts = {
@@ -58,15 +59,12 @@ export function ModalProvider({ children }: { children: ReactNode }) {
     <ModalContext.Provider value={{ confirm, prompt }}>
       {children}
       {pending && (
-        <div
+        <Modal
           role='dialog'
-          aria-modal='true'
-          style={{
-            position: 'fixed', inset: 0, zIndex: 10000,
-            background: 'rgba(0,0,0,0.55)',
-            display: 'grid', placeItems: 'center', padding: 16,
-          }}
-          onClick={() => close(pending.kind === 'confirm' ? false : null)}
+          ariaModal
+          ariaLabel={pending.opts.title || pending.opts.message}
+          onBackdropClick={() => close(pending.kind === 'confirm' ? false : null)}
+          overlayStyle={{ background: 'rgba(0,0,0,0.55)', display: 'grid', placeItems: 'center', padding: 16 }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -140,7 +138,7 @@ export function ModalProvider({ children }: { children: ReactNode }) {
               </button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </ModalContext.Provider>
   );

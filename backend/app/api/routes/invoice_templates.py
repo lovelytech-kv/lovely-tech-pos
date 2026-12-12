@@ -30,7 +30,7 @@ _SNAPSHOT_FIELDS = (
     'show_logo', 'header_text', 'show_address', 'show_phone', 'show_email',
     'show_customer_name', 'show_customer_phone', 'show_item_description',
     'show_item_code', 'show_unit_price', 'show_warranty_info',
-    'show_repair_details', 'show_payment_method', 'show_cashier',
+    'show_warranty_details', 'show_repair_details', 'show_payment_method', 'show_cashier',
     'show_customer_notes', 'show_tendered', 'show_balance', 'logo_monochrome',
     'footer_text', 'warranty_terms', 'show_footer_note',
 )
@@ -145,6 +145,7 @@ def create_invoice_template(
         show_item_code=payload.show_item_code,
         show_unit_price=payload.show_unit_price,
         show_warranty_info=payload.show_warranty_info,
+        show_warranty_details=payload.show_warranty_details,
         show_repair_details=payload.show_repair_details,
         show_payment_method=payload.show_payment_method,
         show_cashier=payload.show_cashier,
@@ -219,7 +220,7 @@ def update_invoice_template(
     for field in ('is_active', 'show_logo', 'show_address', 'show_phone',
                   'show_email', 'show_customer_name', 'show_customer_phone',
                   'show_item_description', 'show_item_code', 'show_unit_price',
-                  'show_warranty_info', 'show_repair_details', 'show_footer_note',
+                  'show_warranty_info', 'show_warranty_details', 'show_repair_details', 'show_footer_note',
                   'show_payment_method', 'show_cashier', 'show_customer_notes',
                   'show_tendered', 'show_balance', 'logo_monochrome'):
         if field in data and data[field] is not None:

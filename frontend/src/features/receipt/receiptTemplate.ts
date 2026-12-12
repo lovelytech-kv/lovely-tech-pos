@@ -20,6 +20,7 @@ export type ReceiptTemplate = {
   show_item_code: boolean;
   show_unit_price: boolean;
   show_warranty_info: boolean;
+  show_warranty_details: boolean;
   show_repair_details: boolean;
   show_payment_method: boolean;
   show_cashier: boolean;
@@ -63,6 +64,7 @@ export const DEFAULT_TEMPLATES: Record<PaperSize, ReceiptTemplate> = {
     show_item_code: true,
     show_unit_price: true,
     show_warranty_info: true,
+    show_warranty_details: false,
     show_repair_details: true,
     show_payment_method: false,
     show_cashier: false,
@@ -90,6 +92,7 @@ export const DEFAULT_TEMPLATES: Record<PaperSize, ReceiptTemplate> = {
     show_item_code: true,
     show_unit_price: true,
     show_warranty_info: true,
+    show_warranty_details: false,
     show_repair_details: true,
     show_payment_method: false,
     show_cashier: false,
@@ -117,6 +120,7 @@ export const DEFAULT_TEMPLATES: Record<PaperSize, ReceiptTemplate> = {
     show_item_code: true,
     show_unit_price: true,
     show_warranty_info: true,
+    show_warranty_details: false,
     show_repair_details: true,
     show_payment_method: false,
     show_cashier: false,
@@ -144,6 +148,7 @@ export const DEFAULT_TEMPLATES: Record<PaperSize, ReceiptTemplate> = {
     show_item_code: true,
     show_unit_price: true,
     show_warranty_info: true,
+    show_warranty_details: false,
     show_repair_details: true,
     show_payment_method: false,
     show_cashier: false,
@@ -295,6 +300,58 @@ function formatAmount(value: number): string {
   return value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+function formatWarrantyDate(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '';
+  const text = String(value);
+  // Backend dates arrive as YYYY-MM-DD; parse the parts directly so a UTC
+  // midnight value cannot shift to the previous day in local time.
+  const match = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) {
+    const parsed = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    }
+  }
+  const parsed = new Date(text);
+  return Number.isNaN(parsed.getTime())
+    ? text
+    : parsed.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+function warrantyDurationLabel(line: any): string {
+  const type = String(line?.warranty_type ?? '').trim().toUpperCase();
+  const rawValue = line?.warranty_duration_value;
+  const value = rawValue === null || rawValue === undefined || rawValue === '' ? null : Number(rawValue);
+  if (type === 'DAYS' && Number.isFinite(value) && value) {
+    return `${value} day${value === 1 ? '' : 's'}`;
+  }
+  if (type === 'MONTHS' && Number.isFinite(value) && value) {
+    return `${value} month${value === 1 ? '' : 's'}`;
+  }
+  if (type === 'YEARS' && Number.isFinite(value) && value) {
+    return `${value} year${value === 1 ? '' : 's'}`;
+  }
+  if (type === 'CUSTOM') {
+    return String(line?.warranty_custom_rule ?? '').trim();
+  }
+  const days = Number(line?.warranty_days);
+  if (Number.isFinite(days) && days > 0) return `${days} day${days === 1 ? '' : 's'}`;
+  return '';
+}
+
+function warrantyLineHtml(line: any): string {
+  const status = String(line?.warranty_status ?? '').trim().toUpperCase();
+  if (['VOID', 'VOIDED', 'CANCELLED', 'CANCELED', 'INACTIVE'].includes(status)) return '';
+  const type = String(line?.warranty_type ?? '').trim().toUpperCase();
+  if (type === 'NONE' || type === 'CHECKING ONLY') return '';
+
+  const duration = warrantyDurationLabel(line);
+  const expiry = formatWarrantyDate(line?.warranty_expiry_date);
+  if (!duration && !expiry) return '';
+  const value = duration && expiry ? `${duration} (${expiry})` : (duration || `(${expiry})`);
+  return `<div class="ln-warranty">Warranty: ${escapeHtml(value)}</div>`;
+}
+
 function lineSubtotal(line: any): number | null {
   const unitPrice = toAmount(line?.unit_price);
   const quantity = toAmount(line?.quantity) ?? 1;
@@ -424,12 +481,13 @@ export async function buildReceiptHTML(
     const codeLine = itemCode
       ? `<div class="ln-code">SKU: ${escapeHtml(itemCode)}</div>`
       : '';
+    const warrantyLine = t.show_warranty_details ? warrantyLineHtml(l) : '';
     const calc = t.show_unit_price
       ? `${escapeHtml(quantity)} × Rs. ${escapeHtml(unitPrice)}`
       : `Qty ${escapeHtml(quantity)}`;
     return `
       <div class="line">
-        ${headline}${codeLine}
+        ${headline}${codeLine}${warrantyLine}
         <div class="row"><span class="calc">${calc}</span><span>Rs. ${escapeHtml(lineTotal)}</span></div>
       </div>
     `;
@@ -520,6 +578,7 @@ export async function buildReceiptHTML(
       .line{padding:2px 0;}
       .ln-desc{word-break:break-word;}
       .ln-code{font-size:9px;color:#666;}
+      .ln-warranty{font-size:9px;color:#555;line-height:1.3;word-break:break-word;margin-top:1px;}
       .calc{color:#333;}
       .sum-line{font-size:11px;color:#333;padding:1px 0;}
       .total{font-size:15px;font-weight:700;}
@@ -571,7 +630,12 @@ export const PREVIEW_SALE = {
   online_amount: '0.00',
   balance_amount: '0.00',
   lines: [
-    { description: 'iPhone 13 Screen Replacement', item_code: 'SCR-013', quantity: '1', unit_price: '3,500.00', final_total: '3,500.00' },
+    {
+      description: 'iPhone 13 Screen Replacement', item_code: 'SCR-013', quantity: '1',
+      unit_price: '3,500.00', final_total: '3,500.00',
+      warranty_no: 'WAR-000123', warranty_type: 'MONTHS', warranty_duration_value: 12,
+      warranty_expiry_date: '2027-12-12', warranty_status: 'ACTIVE',
+    },
     { description: 'Tempered Glass Protector', item_code: 'ACC-002', quantity: '2', unit_price: '375.00', final_total: '750.00' },
   ],
 };

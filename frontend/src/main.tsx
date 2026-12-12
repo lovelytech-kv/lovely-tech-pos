@@ -37,6 +37,7 @@ import { ThemeProvider } from './theme/ThemeProvider';
 import { ShopProvider } from './features/settings/ShopContext';
 import { ToastContainer } from './ui/ToastContainer';
 import { ModalProvider } from './ui/modals';
+import { Modal } from './ui/Modal';
 import { SetupWizard } from './features/setup/SetupWizard';
 import './styles.css';
 
@@ -465,7 +466,7 @@ function App() {
       )}
 
       {pendingRecoveryCodes.length > 0 && (
-        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Save your recovery codes">
+        <Modal role="dialog" ariaModal ariaLabel="Save your recovery codes">
           <div className="modal-card" style={{ width: 'min(720px, 100%)', maxHeight: '90vh', overflowY: 'auto', padding: '1.5rem' }}>
             <RecoveryCodesDisplay
               codes={pendingRecoveryCodes}
@@ -474,7 +475,7 @@ function App() {
               onClose={() => setPendingRecoveryCodes([])}
             />
           </div>
-        </div>
+        </Modal>
       )}
     </>
   );

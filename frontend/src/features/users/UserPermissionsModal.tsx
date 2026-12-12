@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, currentUser } from '../../api/client';
 import { Icon } from '../../components/Icon';
 import { toast } from '../../ui/toast';
+import { Modal } from '../../ui/Modal';
 import type { UserRow } from './UserManagement';
 
 type PermissionDef = {
@@ -126,7 +127,7 @@ export function UserPermissionsModal({ user, onClose, onSuccess }: Props) {
   }
 
   return (
-    <div className="modal-overlay" role="dialog" aria-modal="true" aria-label={`Edit permissions for ${user.username}`}>
+    <Modal role="dialog" ariaModal ariaLabel={`Edit permissions for ${user.username}`}>
       <div className="modal-card" style={{ width: 'min(760px, 100%)', maxHeight: '90vh', overflowY: 'auto' }}>
         <div className="modal-header">
           <div>
@@ -220,7 +221,7 @@ export function UserPermissionsModal({ user, onClose, onSuccess }: Props) {
           </button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }
 

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../../api/client';
 import { Icon } from '../../components/Icon';
 import { toast } from '../../ui/toast';
+import { Modal } from '../../ui/Modal';
 
 type Props = { onClose: () => void; onSuccess: () => void };
 
@@ -110,7 +111,7 @@ export function UserCreateModal({ onClose, onSuccess }: Props) {
   }
 
   return (
-    <div className="modal-overlay">
+    <Modal role="dialog" ariaModal ariaLabel="Create user">
       <div className="modal-card">
         <div className="modal-header">
           <h3>Create User</h3>
@@ -200,6 +201,6 @@ export function UserCreateModal({ onClose, onSuccess }: Props) {
           <button className="primary" onClick={submit} disabled={busy || !canSubmit}>{busy ? <><span className="spinner" /> Creating…</> : 'Create User'}</button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }
