@@ -5,32 +5,46 @@ from sqlalchemy.orm import Session
 from app.api.deps import db_session, require_permission
 from app.models.master import User
 from app.schemas.api import ReturnIn, ExchangeIn, ReturnPaymentIn
+from app.security.reauth import require_admin_reauth
 from app.services.returns import ReturnService, ReturnRequest, ReturnLineInput, ExchangeService, ExchangeRequest, ReturnValidationError
 
 router = APIRouter(prefix="/returns", tags=["returns"])
 
 @router.post("")
-def create_return(payload: ReturnIn, user: User = Depends(require_permission("RETURN_CREATE")), db: Session = Depends(db_session)):
+def create_return(payload: ReturnIn, admin_password: str | None = None, user: User = Depends(require_permission("RETURN_CREATE")), db: Session = Depends(db_session)):
+    is_admin = user.role.code.upper() == "ADMIN"
+    admin_override = bool(payload.admin_override and is_admin)
+    password = payload.admin_password or admin_password
+    # A custom refund amount is an Admin override: non-admin attempts are
+    # rejected, and an Admin must re-authenticate and give a reason.
+    if payload.admin_override and any(line.refund_amount is not None for line in payload.lines):
+        if not is_admin:
+            raise HTTPException(403, "Admin only")
+        if not (payload.reason or "").strip():
+            raise HTTPException(400, "Admin override reason is required")
+        require_admin_reauth(user=user, password=password, db=db, action="return refund override")
     try:
         result = ReturnService(db).complete(
             ReturnRequest(
                 branch_id=user.branch_id, cashier_id=user.id, original_sale_id=payload.original_sale_id,
                 lines=tuple(ReturnLineInput(**x.model_dump()) for x in payload.lines), return_charge=payload.return_charge,
                 reason=payload.reason, return_datetime=payload.return_datetime,
-                admin_override=bool(payload.admin_override and user.role.code.upper() == "ADMIN"),
+                admin_override=admin_override,
                 idempotency_key=payload.idempotency_key,
             ),
             version=payload.version,
         )
+        ret = result
         db.commit()
-        return {"return_id": str(result.return_id), "return_no": result.return_no, "refund_total": result.refund_total, "return_charge": result.return_charge, "version": result.version}
+        return {"return_id": str(ret.return_id), "return_no": ret.return_no, "refund_total": ret.refund_total, "return_charge": ret.return_charge, 'version': ret.version,}
     except ReturnValidationError as exc:
         db.rollback(); raise HTTPException(400, str(exc))
 
 @router.post("/exchange")
-def create_exchange(payload: ExchangeIn, user: User = Depends(require_permission("RETURN_CREATE")), db: Session = Depends(db_session)):
+def create_exchange(payload: ExchangeIn, admin_password: str | None = None, user: User = Depends(require_permission("RETURN_CREATE")), db: Session = Depends(db_session)):
+    admin_override = bool(payload.admin_override and user.role.code.upper() == "ADMIN")
     try:
-        result = ExchangeService(db).complete(ExchangeRequest(branch_id=user.branch_id, cashier_id=user.id, return_id=payload.return_id, replacement_sale_id=payload.replacement_sale_id, exchange_datetime=payload.exchange_datetime, version=payload.version))
+        result = ExchangeService(db).complete(ExchangeRequest(branch_id=user.branch_id, cashier_id=user.id, return_id=payload.return_id, replacement_sale_id=payload.replacement_sale_id, exchange_datetime=payload.exchange_datetime, version=payload.version, admin_override=admin_override, reason=payload.reason))
         db.commit()
         return {"exchange_id": str(result.exchange_id), "exchange_no": result.exchange_no, "difference_amount": result.difference_amount}
     except ReturnValidationError as exc:

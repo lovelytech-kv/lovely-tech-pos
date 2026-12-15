@@ -16,6 +16,7 @@ router = APIRouter(prefix="/items", tags=["items"])
 
 @router.get("/admin-list")
 def admin_list_items(q: str = "", active_only: bool = False, kind: str | None = None, category_id: str | None = None,
+                     limit: int | None = None, offset: int = 0,
                      user: User = Depends(require_any_permission("ITEM_VIEW", "ITEM_EDIT", "STOCK_VIEW")),
                      db: Session = Depends(db_session)):
     term = q.strip()
@@ -35,8 +36,21 @@ def admin_list_items(q: str = "", active_only: bool = False, kind: str | None = 
     if term:
         like = f"%{term}%"
         from sqlalchemy import or_
-        stmt = stmt.where(or_(Item.item_code.ilike(like), Item.description.ilike(like), Item.brand.ilike(like), Item.model.ilike(like), Item.compatible_models.ilike(like)))
-    rows = db.scalars(stmt.order_by(Item.item_code).limit(200)).all()
+        stmt = stmt.where(or_(
+            Item.item_code.ilike(like),
+            Item.description.ilike(like),
+            Item.brand.ilike(like),
+            Item.model.ilike(like),
+            Item.compatible_models.ilike(like),
+            Item.id.in_(select(ItemBarcode.item_id).where(ItemBarcode.barcode.ilike(like))),
+        ))
+    # Newest items first so a newly-created item appears at the top of the list.
+    stmt = stmt.order_by(Item.created_at.desc(), Item.item_code)
+    if offset and offset > 0:
+        stmt = stmt.offset(int(offset))
+    if limit is not None:
+        stmt = stmt.limit(max(1, min(int(limit), 1000)))
+    rows = db.scalars(stmt).all()
     out=[]
     for item in rows:
         bars=sorted(item.barcodes, key=lambda b: (not b.is_primary, b.barcode))

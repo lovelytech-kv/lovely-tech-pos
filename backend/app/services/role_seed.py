@@ -7,7 +7,9 @@ fresh install and a scripted bootstrap can never drift apart again.
 The functions are idempotent: existing roles and permission rows are reused and
 only missing links are inserted.  Nothing is deleted except the historical
 ``CREDIT_SETTLE`` cashier grant, which the security baseline deliberately keeps
-Admin-only.
+Admin-only.  ``RETURN_CREATE`` is no longer part of the default cashier seed
+(returns/exchanges are explicitly grantable); existing historical grants and
+per-user overrides are intentionally left untouched.
 """
 from __future__ import annotations
 
@@ -48,11 +50,10 @@ PERMISSIONS: list[tuple[str, str, str]] = [
 ]
 
 # The standard POS permissions a cashier receives.  Buy cost, item master
-# editing, stock adjustment, approvals, admin controls and backups stay with
-# Admin (Requirements v2.0 baseline).
+# editing, stock adjustment, approvals, admin controls, returns/exchanges
+# (RETURN_CREATE) and backups stay with Admin unless explicitly granted.
 CASHIER_PERMISSION_CODES: frozenset[str] = frozenset({
     'SALE_CREATE',
-    'RETURN_CREATE',
     'REPAIR_CREATE',
     'REPAIR_UPDATE',
     'REPAIR_PAYMENT',

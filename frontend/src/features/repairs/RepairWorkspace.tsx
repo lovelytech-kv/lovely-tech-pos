@@ -42,7 +42,7 @@ type RepairPart = {
   item_id: string;
   quantity: string | number;
   charge_amount: string | number;
-  fifo_cost: string | number;
+  fifo_cost: string | number | null;
   status: string;
   notes?: string | null;
 };
@@ -734,7 +734,7 @@ function RepairDetailPanel({
             </span>
             <span>
               <b>Rs. {money(part.charge_amount)}</b>{' '}
-              <small>FIFO Rs. {money(part.fifo_cost)}</small>
+              {part.fifo_cost != null && <small>FIFO Rs. {money(part.fifo_cost)}</small>}
             </span>
             <div className="button-row">
               {part.status === 'USED' && (

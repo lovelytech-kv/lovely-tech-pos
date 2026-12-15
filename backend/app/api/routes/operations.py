@@ -61,7 +61,7 @@ def repair_status(repair_id:str,payload:RepairStatusIn,user:User=Depends(require
 
 @router.get('/repairs/{repair_id}')
 def repair_detail(repair_id:str,user:User=Depends(require_permission('REPAIR_CREATE')),db:Session=Depends(db_session)):
-    return RepairService(db).detail(repair_id,user.branch_id)
+    return RepairService(db).detail(repair_id,user.branch_id,include_costs=user.role.code.upper() == 'ADMIN')
 
 @router.post('/repairs/{repair_id}/payment', dependencies=[Depends(require_permission('REPAIR_PAYMENT'))])
 def repair_payment(repair_id:str,payload:RepairPaymentIn,user:User=Depends(require_permission('REPAIR_PAYMENT')),db:Session=Depends(db_session)):
@@ -187,7 +187,7 @@ def settlement(payload:SettlementIn,user:User=Depends(require_permission('CREDIT
 @router.post('/repairs/{repair_id}/part', dependencies=[Depends(require_permission('REPAIR_UPDATE'))])
 def repair_part(repair_id:str,payload:RepairPartIn,user:User=Depends(require_permission('REPAIR_UPDATE')),db:Session=Depends(db_session)):
     part=commit_or_400(db,lambda:RepairService(db).add_part(repair_id,user.branch_id,user.id,RepairPartInput(**payload.model_dump())))
-    return {'part_id':str(part.id),'quantity':part.quantity,'charge_amount':part.charge_amount,'fifo_cost':part.fifo_cost}
+    return {'part_id':str(part.id),'quantity':part.quantity,'charge_amount':part.charge_amount,'fifo_cost':part.fifo_cost if user.role.code.upper() == 'ADMIN' else None}
 
 
 
