@@ -60,7 +60,7 @@ def supplier_outcome(claim_id:str,payload:WarrantySupplierOutcomeIn,admin_passwo
         from app.security.reauth import require_admin_reauth
         require_admin_reauth(user=user,password=admin_password,db=db,action='damage/loss approval')
     if payload.version is None: raise HTTPException(409,'Warranty claim version is required; reload the claim')
-    c=run(db, lambda: WarrantyService(db).record_supplier_outcome(claim_id,user.branch_id,user.id,version=payload.version,outcome=payload.outcome,quantity=payload.quantity,notes=payload.notes))
+    c=run(db, lambda: WarrantyService(db).record_supplier_outcome(claim_id,user.branch_id,user.id,version=payload.version,outcome=payload.outcome,quantity=payload.quantity,notes=payload.notes,serial_number=payload.serial_number,serial_numbers=payload.serial_numbers,imei=payload.imei))
     return {'claim_id':str(c.id),'status':c.admin_decision,'replacement_outcome':c.replacement_outcome}
 
 @router.post("/claims")
@@ -85,7 +85,7 @@ def damage_decision(claim_id:str,payload:WarrantyDecisionIn,admin_password:str|N
 @router.post("/claims/{claim_id}/replacement")
 def replacement(claim_id:str,payload:WarrantyReplacementIn,user:User=Depends(require_permission("WARRANTY_DECIDE")),db:Session=Depends(db_session)):
     if payload.version is None: raise HTTPException(409,'Warranty claim version is required; reload the claim')
-    c=run(db, lambda: WarrantyService(db).record_supplier_replacement(claim_id,user.branch_id,user.id,version=payload.version,quantity=payload.quantity))
+    c=run(db, lambda: WarrantyService(db).record_supplier_replacement(claim_id,user.branch_id,user.id,version=payload.version,quantity=payload.quantity,serial_number=payload.serial_number,serial_numbers=payload.serial_numbers,imei=payload.imei))
     return {"claim_id":str(c.id),"status":c.replacement_outcome}
 
 

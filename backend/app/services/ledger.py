@@ -332,6 +332,19 @@ def _damage_loss_cost(db: Session, record: DamageLossRecord) -> Decimal:
         .order_by(StockMovement.occurred_at.desc(), StockMovement.id.desc())
     )
     if movement is None:
+        if record.source_type == "WARRANTY_CLAIM" and record.source_id is not None:
+            # W-03: a customer item held for warranty is not shop sellable
+            # stock. Its write-off has no sellable StockMovement/FIFO consume;
+            # value it from the original claim/sale cost history instead.
+            from app.models.warranty import WarrantyClaim
+            from app.services.warranty_cost import resolve_claim_unit_cost
+            claim = db.get(WarrantyClaim, record.source_id)
+            if claim is None:
+                return ZERO
+            qty = Decimal(record.quantity or 0)
+            if qty <= ZERO:
+                return ZERO
+            return money(resolve_claim_unit_cost(db, claim) * qty)
         return ZERO
     value = db.scalar(
         select(func.coalesce(

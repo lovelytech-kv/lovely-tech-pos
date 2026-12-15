@@ -73,6 +73,37 @@ class StockControlService:
         self.session.flush()
         post_ledger_entries(self.session, build_damage_loss_movements(row))
         return row,result
+    def write_off_held_item(self, *, branch_id, item_id, quantity, reason, user_id, source_type=None, source_id=None, occurred_at=None, loss_type="DAMAGE", unit_cost=None):
+        """Write off a customer item held for warranty without touching sellable stock.
+
+        Warranty holdings are physically separate from shop sellable stock.  A
+        shop-held damage/loss outcome reduces the holding record (handled by the
+        caller) and records the loss in accounting, but it must NOT consume a
+        FIFO purchase lot or create a negative StockMovement against sellable
+        stock.  The ledger builder values the record from the original claim
+        cost history.
+        """
+        quantity = Decimal(quantity)
+        if quantity <= 0:
+            raise StockControlError('Damage/loss quantity must be positive')
+        if not reason.strip():
+            raise StockControlError('Damage/loss reason is required')
+        row = DamageLossRecord(
+            branch_id=branch_id, item_id=item_id, quantity=quantity, reason=reason,
+            source_type=source_type, source_id=source_id, approved_by=user_id,
+            review_status='APPROVED', loss_type=loss_type,
+        )
+        self.session.add(row); self.session.flush()
+        when = occurred_at or datetime.now(timezone.utc)
+        self.session.add(AuditLog(
+            branch_id=branch_id, actor_user_id=user_id, action_type='DAMAGE_LOSS',
+            entity_type='DAMAGE_LOSS', entity_id=row.id, timestamp=when, reason=reason,
+            after_json={'quantity': str(quantity), 'fifo_cost': str(unit_cost or 0), 'loss_type': loss_type, 'held_item': True, 'sellable_stock_affected': False},
+        ))
+        self.session.flush()
+        post_ledger_entries(self.session, build_damage_loss_movements(row))
+        return row
+
     def restock_damage(self, *, damage_id, branch_id, user_id, reason):
         """Requirements 07: if a damaged/lost item is resellable, Admin reverses the damage through an audited restock.
         History is kept: the damage record becomes RESTOCKED and a positive DAMAGE_RESTOCK movement is added at the cost

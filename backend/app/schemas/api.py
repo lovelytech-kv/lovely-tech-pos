@@ -238,6 +238,8 @@ class WarrantyClaimIn(BaseModel):
     product_warranty_id: UUID | None = None
     quantity: Decimal = Field(default=Decimal("1"), gt=0)
     notes: str | None = None
+    manual_document_id: UUID | None = None
+    manual_reference_no: str | None = None
 
 class WarrantyDecisionIn(BaseModel):
     version: int | None = None
@@ -247,6 +249,9 @@ class WarrantyDecisionIn(BaseModel):
 class WarrantyReplacementIn(BaseModel):
     version: int | None = None
     quantity: Decimal | None = Field(default=None, gt=0)
+    serial_number: str | None = None
+    serial_numbers: list[str] | None = None
+    imei: str | None = None
 
 class PurchaseCostIn(BaseModel):
     version: int | None = None
@@ -467,6 +472,9 @@ class WarrantySupplierOutcomeIn(BaseModel):
     outcome: Literal["REPLACEMENT", "SHOP_HELD_DAMAGE", "CUSTOMER_KEEPS_ITEM"]
     quantity: Decimal | None = Field(default=None, gt=0)
     notes: str | None = None
+    serial_number: str | None = None
+    serial_numbers: list[str] | None = None
+    imei: str | None = None
 
 
 class ProvisioningIn(BaseModel):

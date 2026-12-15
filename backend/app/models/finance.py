@@ -2,7 +2,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from sqlalchemy import Date, DateTime, ForeignKey, Index, Numeric, String, Text, Uuid, JSON
+from sqlalchemy import Date, DateTime, ForeignKey, Index, Numeric, String, Text, UniqueConstraint, Uuid, JSON
 from sqlalchemy.orm import Mapped, mapped_column
 from app.db.session import Base
 from app.models.common import UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin
@@ -19,7 +19,10 @@ class DaySession(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     opening_denominations: Mapped[dict | None] = mapped_column(JSON)
     shift_end_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     shift_end_by: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"))
-    __table_args__ = (Index("ix_day_sessions_branch_date", "branch_id", "business_date"),)
+    __table_args__ = (
+        UniqueConstraint("branch_id", "business_date", name="uq_day_sessions_branch_date"),
+        Index("ix_day_sessions_branch_date", "branch_id", "business_date"),
+    )
 
 class DayEnd(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     __tablename__ = "day_ends"

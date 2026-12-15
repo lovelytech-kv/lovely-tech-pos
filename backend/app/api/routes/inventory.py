@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.api.deps import db_session, require_permission
 from uuid import UUID
 from app.models.master import User, Item, ItemBarcode, ItemType
-from app.models.inventory import StockMovement
+from app.models.inventory import StockMovement, WarrantyHolding
 from app.services.stock_movements import list_movements
 
 router=APIRouter(prefix="/inventory",tags=["inventory"])
@@ -35,6 +35,7 @@ def search_items(q:str=Query(default="",max_length=120),limit:int=20,
     rows=db.scalars(stmt.order_by((stock_expr <= 0), Item.description).limit(min(limit,50))).all()
     item_ids=[item.id for item in rows]
     stock_map: dict = {}
+    held_map: dict = {}
     if item_ids:
         stock_rows=db.execute(
             select(StockMovement.item_id, func.coalesce(func.sum(StockMovement.quantity_delta), 0))
@@ -42,21 +43,42 @@ def search_items(q:str=Query(default="",max_length=120),limit:int=20,
             .group_by(StockMovement.item_id)
         ).all()
         stock_map={item_id: Decimal(total or 0) for item_id, total in stock_rows}
+        # W-03: warranty holdings are customer items kept separate from shop
+        # sellable stock. Report them alongside (never inside) stock so
+        # availability stays correct.
+        held_rows=db.execute(
+            select(WarrantyHolding.item_id, func.coalesce(func.sum(WarrantyHolding.quantity), 0))
+            .where(WarrantyHolding.branch_id==user.branch_id, WarrantyHolding.item_id.in_(item_ids), WarrantyHolding.quantity > 0)
+            .group_by(WarrantyHolding.item_id)
+        ).all()
+        held_map={item_id: Decimal(total or 0) for item_id, total in held_rows}
     result=[]
     for item in rows:
         stock=stock_map.get(item.id, Decimal(0))
+        held=held_map.get(item.id, Decimal(0))
         warranty=next(
             (w for w in sorted(item.warranty_defaults, key=lambda w: w.created_at, reverse=True) if w.is_active),
             None,
         )
-        result.append({"item_id":str(item.id),"item_code":item.item_code,"description":item.description,"brand":item.brand,"model":item.model,"compatible_models":item.compatible_models,"sale_price":item.master_sale_price,"stock":stock,"is_serialized":item.item_type_id in serialized_types,"item_kind":item.item_kind or "POS",
+        result.append({"item_id":str(item.id),"item_code":item.item_code,"description":item.description,"brand":item.brand,"model":item.model,"compatible_models":item.compatible_models,"sale_price":item.master_sale_price,"stock":stock,"held_stock":held,"warranty_held":held,"available_stock":stock,"is_serialized":item.item_type_id in serialized_types,"item_kind":item.item_kind or "POS",
                        "warranty_default": ({"warranty_type": warranty.warranty_type, "duration_value": warranty.duration_value, "custom_rule": warranty.custom_rule} if warranty else None)})
     return result
 
 @router.get("/summary")
 def stock_summary(user:User=Depends(require_permission("STOCK_VIEW")),db:Session=Depends(db_session)):
     rows=db.execute(select(Item.id,Item.item_code,Item.description,Item.low_stock_threshold,func.coalesce(func.sum(StockMovement.quantity_delta),0).label("stock")).outerjoin(StockMovement,(StockMovement.item_id==Item.id)&(StockMovement.branch_id==user.branch_id)).where(Item.is_active.is_(True)).group_by(Item.id).order_by(Item.description)).all()
-    return [{"item_id":str(r.id),"item_code":r.item_code,"description":r.description,"low_stock_threshold":r.low_stock_threshold,"stock":Decimal(r.stock or 0)} for r in rows]
+    held_rows=db.execute(
+        select(WarrantyHolding.item_id, func.coalesce(func.sum(WarrantyHolding.quantity), 0))
+        .where(WarrantyHolding.branch_id==user.branch_id, WarrantyHolding.quantity > 0)
+        .group_by(WarrantyHolding.item_id)
+    ).all()
+    held_map={item_id: Decimal(total or 0) for item_id, total in held_rows}
+    out=[]
+    for r in rows:
+        stock=Decimal(r.stock or 0)
+        held=held_map.get(r.id, Decimal(0))
+        out.append({"item_id":str(r.id),"item_code":r.item_code,"description":r.description,"low_stock_threshold":r.low_stock_threshold,"stock":stock,"held_stock":held,"warranty_held":held,"available_stock":stock})
+    return out
 
 
 @router.get('/movements')
