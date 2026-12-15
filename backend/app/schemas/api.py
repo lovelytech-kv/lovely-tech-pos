@@ -197,6 +197,7 @@ class ReturnIn(BaseModel):
     admin_override: bool = False
     version: int | None = None
     idempotency_key: str | None = Field(default=None, min_length=8, max_length=200)
+    admin_password: str | None = None
 
 class ReturnPaymentIn(BaseModel):
     idempotency_key: str | None = Field(default=None, min_length=8, max_length=200)
@@ -210,6 +211,9 @@ class ExchangeIn(BaseModel):
     replacement_sale_id: UUID
     exchange_datetime: datetime | None = None
     version: int | None = None
+    admin_override: bool = False
+    reason: str | None = None
+    admin_password: str | None = None
 
 class ExchangeProcessIn(BaseModel):
     """One atomic return + replacement sale + exchange link."""
@@ -226,6 +230,8 @@ class ExchangeProcessIn(BaseModel):
     exchange_datetime: datetime | None = None
     sale_datetime: datetime | None = None
     idempotency_key: str | None = Field(default=None, min_length=8, max_length=100)
+    admin_override: bool = False
+    admin_password: str | None = None
 
 class WarrantyClaimIn(BaseModel):
     item_id: UUID

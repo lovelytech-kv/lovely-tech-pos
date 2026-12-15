@@ -174,6 +174,8 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
   const [correctionReason, setCorrectionReason] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
   const [savingCorrection, setSavingCorrection] = useState(false);
+  const [correctionError, setCorrectionError] = useState('');
+  const [correctionSuccess, setCorrectionSuccess] = useState('');
 
   const dirty = lines.length > 0 || reference.trim() !== '' || notes.trim() !== '' || supplierId !== '' || date !== today();
   const dirtyRef = useRef(dirty);
@@ -514,12 +516,25 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
     setCorrectionValue(options.initial);
     setCorrectionReason('');
     setAdminPassword('');
+    setCorrectionError('');
+    setCorrectionSuccess('');
   }
 
   async function applyCorrection() {
-    if (!correction || savingCorrection) return;
-    if (!correctionReason.trim()) { onError?.('Correction reason is required.'); return; }
-    if (!adminPassword) { onError?.('Admin re-authentication password is required.'); return; }
+    if (!correction || savingCorrection || correctionSuccess) return;
+    setCorrectionError('');
+    if (!correctionReason.trim()) {
+      const message = 'Correction reason is required.';
+      setCorrectionError(message);
+      onError?.(message);
+      return;
+    }
+    if (!adminPassword) {
+      const message = 'Admin re-authentication password is required.';
+      setCorrectionError(message);
+      onError?.(message);
+      return;
+    }
     setSavingCorrection(true);
     try {
       let path = '';
@@ -550,12 +565,16 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
         await api(`${path}?admin_password=${encodeURIComponent(adminPassword)}`, { method: 'POST', body: JSON.stringify(body) });
       }
       toast.success('Correction saved (audited).');
-      setCorrection(null);
       setAdminPassword('');
-      if (detail) await reloadDetail(detail.purchase_id);
-      else if (historyLoaded) void loadHistory();
+      // Refresh both the open detail and the history list immediately so the
+      // saved correction is visibly persisted without reopening the purchase.
+      if (detail) await reloadDetail(correction.purchaseId);
+      else if (historyLoaded) await loadHistory();
+      setCorrectionSuccess('Correction saved and persisted.');
     } catch (err) {
-      onError?.((err as Error).message);
+      const message = (err as Error).message;
+      setCorrectionError(message);
+      onError?.(message);
     } finally {
       setSavingCorrection(false);
     }
@@ -1016,11 +1035,19 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
               ) : (
                 <label className="wide-field">Reference<input value={correctionValue} maxLength={100} onChange={(event) => setCorrectionValue(event.target.value)} /></label>
               )}
-              <label className="wide-field">Reason<textarea value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} placeholder="Why is this correction required?" /></label>
-              <label className="wide-field">Admin password<input type="password" value={adminPassword} onChange={(event) => setAdminPassword(event.target.value)} placeholder="Re-authentication" /></label>
+              <label className="wide-field">Reason<textarea value={correctionReason} onChange={(event) => { setCorrectionReason(event.target.value); setCorrectionError(''); setCorrectionSuccess(''); }} placeholder="Why is this correction required?" /></label>
+              <label className="wide-field">Admin password (required to re-authenticate this audited correction)<input type="password" value={adminPassword} onChange={(event) => { setAdminPassword(event.target.value); setCorrectionError(''); setCorrectionSuccess(''); }} placeholder="Enter your Admin account password" autoComplete="current-password" /></label>
+              {correctionError && (
+                <p className="form-error" role="alert">{correctionError}</p>
+              )}
+              {correctionSuccess && (
+                <p className="form-success" role="status">{correctionSuccess}</p>
+              )}
               <div className="modal-actions">
-                <button type="button" className="btn-ghost" onClick={() => setCorrection(null)} disabled={savingCorrection}>Cancel</button>
-                <button type="button" className="btn-primary" disabled={savingCorrection} onClick={() => void applyCorrection()}>{savingCorrection ? 'Applying…' : 'Apply audited correction'}</button>
+                <button type="button" className="btn-ghost" onClick={() => setCorrection(null)} disabled={savingCorrection}>{correctionSuccess ? 'Close' : 'Cancel'}</button>
+                {!correctionSuccess && (
+                  <button type="button" className="btn-primary" disabled={savingCorrection} onClick={() => void applyCorrection()}>{savingCorrection ? 'Applying…' : 'Apply audited correction'}</button>
+                )}
               </div>
             </div>
           </div>

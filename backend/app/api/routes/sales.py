@@ -436,9 +436,9 @@ def exchange_search(
 ):
     """Completed-sale lookup for the exchange workflow.
 
-    Unlike the cashier-scoped sales list, this search is branch-wide so a
-    cashier can process a return/exchange for any invoice in the shop.  It
-    matches invoice number, sale id, customer name/phone and item text.
+    Cashiers only see their own sales (matching ``GET /sales/{sale_id}``);
+    Admin can search branch-wide.  It matches invoice number, sale id,
+    customer name/phone and item text.
     """
     term = q.strip()
     if not term:
@@ -467,6 +467,8 @@ def exchange_search(
         Sale.status == "COMPLETED",
         or_(*matches),
     )
+    if user.role.code.upper() != "ADMIN":
+        stmt = stmt.where(Sale.cashier_id == user.id)
     rows = db.scalars(stmt.order_by(Sale.sale_datetime.desc()).limit(limit)).all()
     customer_ids = {row.customer_id for row in rows if row.customer_id}
     customer_map = {}
@@ -509,6 +511,8 @@ def get_sale_detail(sale_id: str, user: User = Depends(require_permission("RETUR
         sale = candidates[0] if candidates else None
     if sale is None:
         raise HTTPException(404, f"No sale matches '{key}' in this branch. Use the full invoice number (e.g. INV-000123) or the sale ID.")
+    if user.role.code.upper() != "ADMIN" and sale.cashier_id != user.id:
+        raise HTTPException(403, "You can only view sales you created")
     if sale.status != "COMPLETED":
         raise HTTPException(409, f"Sale {sale.invoice_no} is {sale.status}; only completed sales can be returned.")
     lines = db.execute(select(SaleLine, Item).join(Item, Item.id == SaleLine.item_id).where(SaleLine.sale_id == sale.id).order_by(SaleLine.created_at, SaleLine.id)).all()

@@ -211,7 +211,7 @@ class RepairService:
         self.session.add(AuditLog(branch_id=branch_id, actor_user_id=actor_user_id, action_type="REPAIR_STATUS_CHANGED", entity_type="REPAIR", entity_id=repair.id, timestamp=datetime.now(timezone.utc), after_json={"status": status}, source_transaction_id=repair.id))
         self.session.flush(); return repair
 
-    def detail(self, repair_id: uuid.UUID, branch_id: uuid.UUID) -> dict:
+    def detail(self, repair_id: uuid.UUID, branch_id: uuid.UUID, *, include_costs: bool = True) -> dict:
         repair = self.session.scalar(select(Repair).where(Repair.id == repair_id, Repair.branch_id == branch_id))
         if repair is None:
             raise RepairValidationError("Repair not found")
@@ -226,7 +226,7 @@ class RepairService:
             "labour_amount": repair.labour_amount, "warranty_period": repair.warranty_period,
             "repair_invoice_ref": repair.repair_invoice_ref, "description_amount": repair.description_amount,
             "outstanding": self.outstanding(repair.id, branch_id),
-            "parts": [{"id": str(x.id), "item_id": str(x.item_id), "quantity": x.quantity, "charge_amount": x.charge_amount, "fifo_cost": x.fifo_cost, "status": x.status, "notes": x.notes} for x in parts],
+            "parts": [{"id": str(x.id), "item_id": str(x.item_id), "quantity": x.quantity, "charge_amount": x.charge_amount, "fifo_cost": x.fifo_cost if include_costs else None, "status": x.status, "notes": x.notes} for x in parts],
             "payments": [{"id": str(x.id), "method": x.payment_method, "amount": x.amount, "payment_datetime": x.payment_datetime, "reference": x.reference, "proof_no": x.proof_no, "payment_type": x.payment_type, "reversal_of_id": str(x.reversal_of_id) if x.reversal_of_id else None} for x in payments],
         }
 

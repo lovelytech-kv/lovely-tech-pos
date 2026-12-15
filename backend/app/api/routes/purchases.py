@@ -95,6 +95,7 @@ def set_purchase_supplier(purchase_id: str, supplier_id: str | None = None, vers
             raise HTTPException(404,'Supplier not found')
     old=str(purchase.supplier_id) if purchase.supplier_id else None
     purchase.supplier_id=supplier.id if supplier else None
+    purchase.version += 1
     from app.models.security import AuditLog
     from datetime import datetime, timezone
     db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='PURCHASE_SUPPLIER_CORRECTED',
@@ -269,7 +270,8 @@ def list_purchases(q: str = '', user: User = Depends(require_permission('PURCHAS
         line_count, total_quantity, total_cost, pending = aggregates.get(purchase.id, (0, Decimal('0'), Decimal('0'), 0))
         out.append(PurchaseSummaryOut(
             purchase_id=purchase.id, purchase_date=purchase.purchase_date, reference_no=purchase.reference_no,
-            supplier_id=purchase.supplier_id, supplier_name=supplier.name if supplier else None,
+            supplier_id=purchase.supplier_id if is_admin else None,
+            supplier_name=(supplier.name if supplier else None) if is_admin else None,
             status=purchase.status, line_count=line_count, total_quantity=total_quantity,
             total_cost=Decimal(total_cost) if is_admin else None, pending_cost_lines=pending,
             created_by=creators.get(purchase.id), item_search=' '.join(item_text.get(purchase.id, [])),
@@ -283,14 +285,14 @@ def purchase_detail(purchase_id: str, user: User = Depends(require_permission('P
     purchase = db.scalar(select(Purchase).where(Purchase.id == purchase_id, Purchase.branch_id == user.branch_id))
     if not purchase:
         raise HTTPException(404, 'Purchase not found')
-    supplier = db.get(Supplier, purchase.supplier_id) if purchase.supplier_id else None
+    is_admin = _is_admin(user)
+    supplier = db.get(Supplier, purchase.supplier_id) if (purchase.supplier_id and is_admin) else None
     line_rows = db.execute(
         select(PurchaseLine, Item)
         .join(Item, Item.id == PurchaseLine.item_id)
         .where(PurchaseLine.purchase_id == purchase.id)
         .order_by(PurchaseLine.created_at)
     ).all()
-    is_admin = _is_admin(user)
     total_quantity = Decimal('0')
     total_cost = Decimal('0')
     pending = 0
@@ -312,7 +314,8 @@ def purchase_detail(purchase_id: str, user: User = Depends(require_permission('P
     creators = _created_by_map(db, [purchase.id])
     return PurchaseDetailOut(
         purchase_id=purchase.id, purchase_date=purchase.purchase_date, reference_no=purchase.reference_no,
-        supplier_id=purchase.supplier_id, supplier_name=supplier.name if supplier else None,
+        supplier_id=purchase.supplier_id if is_admin else None,
+        supplier_name=(supplier.name if supplier else None) if is_admin else None,
         notes=purchase.notes, status=purchase.status, version=purchase.version,
         line_count=len(lines_out), total_quantity=total_quantity,
         total_cost=total_cost if is_admin else None, pending_cost_lines=pending,

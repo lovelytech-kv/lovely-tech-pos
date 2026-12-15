@@ -14,8 +14,9 @@ from sqlalchemy.orm import Session
 from app.api.deps import db_session, require_permission
 from app.models.master import Item, User
 from app.models.sales import Customer, Exchange, Return, Sale
-from app.models.security import IdempotencyKey
+from app.models.security import AuditLog, IdempotencyKey
 from app.schemas.api import ExchangeProcessIn
+from app.security.reauth import require_admin_reauth
 from app.services.returns import (
     ExchangeRequest,
     ExchangeService,
@@ -41,9 +42,25 @@ def _money(value: Decimal) -> Decimal:
     return Decimal(value).quantize(CENT, rounding=ROUND_HALF_UP)
 
 
-def _request_hash(payload: ExchangeProcessIn) -> str:
-    raw = json.dumps(payload.model_dump(mode="json"), sort_keys=True, default=str)
+def _request_hash(payload: ExchangeProcessIn, *, honour_client_values: bool = True) -> str:
+    data = payload.model_dump(mode="json", exclude={"admin_password"})
+    if not honour_client_values:
+        # Client timestamps and refund amounts are ignored for non-override
+        # requests, so they must not change the idempotency fingerprint.
+        data["exchange_datetime"] = None
+        data["sale_datetime"] = None
+        for line in data.get("return_lines", []):
+            line["refund_amount"] = None
+    raw = json.dumps(data, sort_keys=True, default=str)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _as_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
 
 
 def _sale_total(db: Session, lines) -> Decimal:
@@ -68,11 +85,38 @@ def _sale_total(db: Session, lines) -> Decimal:
 @router.post("/process")
 def process_exchange(
     payload: ExchangeProcessIn,
+    admin_password: str | None = None,
     user: User = Depends(require_permission("RETURN_CREATE")),
     db: Session = Depends(db_session),
 ):
     """Create the return, replacement sale and exchange link in one transaction."""
-    request_hash = _request_hash(payload)
+    is_admin = user.role.code.upper() == "ADMIN"
+    admin_override = bool(payload.admin_override and is_admin)
+    password = payload.admin_password or admin_password
+    if payload.admin_override and any(line.refund_amount is not None for line in payload.return_lines):
+        if not is_admin:
+            raise HTTPException(403, "Admin only")
+        if not (payload.reason or "").strip():
+            raise HTTPException(400, "Admin override reason is required")
+        require_admin_reauth(user=user, password=password, db=db, action="exchange refund override")
+    server_now = datetime.now(timezone.utc)
+    requested_exchange = _as_utc(payload.exchange_datetime)
+    requested_sale = _as_utc(payload.sale_datetime)
+    if requested_exchange is not None and requested_exchange > server_now:
+        raise HTTPException(400, "Exchange date cannot be in the future")
+    if requested_sale is not None and requested_sale > server_now:
+        raise HTTPException(400, "Sale date cannot be in the future")
+    if admin_override:
+        if not (payload.reason or "").strip():
+            raise HTTPException(400, "Admin override reason is required")
+        effective_exchange = requested_exchange or server_now
+        effective_sale = requested_sale or server_now
+    else:
+        # Server timestamps are authoritative for cashier exchanges.
+        effective_exchange = server_now
+        effective_sale = server_now
+
+    request_hash = _request_hash(payload, honour_client_values=admin_override)
     if payload.idempotency_key:
         existing = db.scalar(
             select(IdempotencyKey).where(IdempotencyKey.key == payload.idempotency_key)
@@ -107,8 +151,8 @@ def process_exchange(
             raise HTTPException(404, "Customer not found")
 
     key = payload.idempotency_key or f"exchange-{uuid.uuid4()}"
-    now = payload.exchange_datetime or datetime.now(timezone.utc)
-    sale_datetime = payload.sale_datetime or now
+    now = effective_exchange
+    sale_datetime = effective_sale
 
     try:
         returned = ReturnService(db).complete(
@@ -129,7 +173,7 @@ def process_exchange(
                 return_charge=payload.return_charge,
                 reason=payload.reason,
                 return_datetime=now,
-                admin_override=user.role.code.upper() == "ADMIN",
+                admin_override=admin_override,
                 idempotency_key=f"{key}:return",
             )
         )
@@ -191,8 +235,27 @@ def process_exchange(
                 replacement_sale_id=replacement.sale_id,
                 exchange_datetime=now,
                 version=returned.version,
+                admin_override=admin_override,
+                reason=payload.reason,
             )
         )
+        if admin_override:
+            db.add(AuditLog(
+                branch_id=user.branch_id,
+                actor_user_id=user.id,
+                action_type="EXCHANGE_ADMIN_OVERRIDE",
+                entity_type="EXCHANGE",
+                entity_id=exchange.exchange_id,
+                timestamp=server_now,
+                reason=payload.reason,
+                before_json={"exchange_datetime": server_now.isoformat(), "sale_datetime": server_now.isoformat()},
+                after_json={
+                    "exchange_datetime": effective_exchange.isoformat(),
+                    "sale_datetime": effective_sale.isoformat(),
+                    "reason": payload.reason,
+                },
+                source_transaction_id=exchange.exchange_id,
+            ))
 
         result = {
             "exchange_id": str(exchange.exchange_id),

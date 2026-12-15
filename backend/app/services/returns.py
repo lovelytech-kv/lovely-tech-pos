@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
@@ -24,6 +25,15 @@ QTY_ZERO = Decimal("0")
 
 class ReturnValidationError(ValueError):
     pass
+
+
+def _as_utc(value: datetime | None) -> datetime | None:
+    """Normalise client-supplied timestamps to UTC for safe comparisons."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
 
 
 @dataclass(frozen=True)
@@ -65,6 +75,8 @@ class ExchangeRequest:
     replacement_sale_id: uuid.UUID
     exchange_datetime: datetime | None = None
     version: int | None = None
+    admin_override: bool = False
+    reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -97,6 +109,14 @@ class ReturnService:
     def _already_returned(self, line_id: uuid.UUID) -> Decimal:
         value = self.session.scalar(
             select(func.coalesce(func.sum(ReturnLine.quantity), 0))
+            .join(Return, Return.id == ReturnLine.return_id)
+            .where(ReturnLine.original_sale_line_id == line_id, Return.status == "COMPLETED")
+        )
+        return Decimal(value or 0)
+
+    def _already_refunded_amount(self, line_id: uuid.UUID) -> Decimal:
+        value = self.session.scalar(
+            select(func.coalesce(func.sum(ReturnLine.refund_amount), 0))
             .join(Return, Return.id == ReturnLine.return_id)
             .where(ReturnLine.original_sale_line_id == line_id, Return.status == "COMPLETED")
         )
@@ -179,20 +199,24 @@ class ReturnService:
 
     @staticmethod
     def canonical_request_hash(request: ReturnRequest) -> str:
+        # For non-override requests the server ignores client timestamps and
+        # refund amounts; normalise those to None so retries replay the same
+        # effective request even if an ignored field differs.
+        honour_client_values = bool(request.admin_override)
         payload = {
             "branch_id": str(request.branch_id),
             "cashier_id": str(request.cashier_id),
             "original_sale_id": str(request.original_sale_id),
             "return_charge": str(request.return_charge),
             "reason": request.reason,
-            "return_datetime": request.return_datetime.isoformat() if request.return_datetime else None,
+            "return_datetime": (request.return_datetime.isoformat() if (honour_client_values and request.return_datetime) else None),
             "admin_override": request.admin_override,
             "lines": [
                 {
                     "sale_line_id": str(x.sale_line_id),
                     "quantity": str(x.quantity),
                     "condition": x.condition,
-                    "refund_amount": str(x.refund_amount) if x.refund_amount is not None else None,
+                    "refund_amount": str(x.refund_amount) if (honour_client_values and x.refund_amount is not None) else None,
                     "serialized_unit_id": str(x.serialized_unit_id) if x.serialized_unit_id else None,
                 }
                 for x in request.lines
@@ -261,12 +285,96 @@ class ReturnService:
             raise ReturnValidationError("Return must contain at least one line")
         if request.return_charge < QTY_ZERO:
             raise ReturnValidationError("Return charge cannot be negative")
-        now = request.return_datetime or datetime.now(timezone.utc)
+
+        server_now = datetime.now(timezone.utc)
+        requested_time = _as_utc(request.return_datetime)
+        if requested_time is not None and requested_time > server_now:
+            raise ReturnValidationError("Return date cannot be in the future")
+        if request.admin_override:
+            if not (request.reason or "").strip():
+                raise ReturnValidationError("Admin override reason is required")
+            now = requested_time or server_now
+        else:
+            # Cashier/client timestamps are never authoritative: ignore any
+            # supplied value and stamp the server's current time.
+            now = server_now
+
         sale = self.session.scalar(select(Sale).where(Sale.id == request.original_sale_id).with_for_update())
         if sale is None or sale.branch_id != request.branch_id or sale.status != "COMPLETED":
             raise ReturnValidationError("Original sale is not available for return")
         if not request.admin_override and (now.date() - sale.sale_datetime.date()).days > 7:
             raise ReturnValidationError("Return is outside the normal 7-day window")
+
+        # Validate and aggregate the whole request before mutating anything.
+        # Duplicate entries for the same sale line are treated as one quantity
+        # so they cannot be used to over-return a line in a single request.
+        grouped: "OrderedDict[uuid.UUID, dict]" = OrderedDict()
+        for inp in request.lines:
+            if inp.quantity <= QTY_ZERO:
+                raise ReturnValidationError("Return quantity must be greater than zero")
+            if inp.condition not in self.ALLOWED_CONDITIONS:
+                raise ReturnValidationError("Invalid return condition")
+            bucket = grouped.get(inp.sale_line_id)
+            if bucket is None:
+                bucket = {
+                    "quantity": QTY_ZERO,
+                    "condition": inp.condition,
+                    "serialized_unit_id": inp.serialized_unit_id,
+                    "refund_amounts": [],
+                    "refund_override": False,
+                }
+                grouped[inp.sale_line_id] = bucket
+            else:
+                if bucket["condition"] != inp.condition:
+                    raise ReturnValidationError("Duplicate return lines for the same sale line must use the same condition")
+                if bucket["serialized_unit_id"] != inp.serialized_unit_id:
+                    raise ReturnValidationError("Duplicate return lines for the same sale line must use the same serialized unit")
+            bucket["quantity"] += inp.quantity
+            if inp.refund_amount is not None:
+                bucket["refund_override"] = True
+                bucket["refund_amounts"].append(inp.refund_amount)
+            else:
+                bucket["refund_amounts"].append(None)
+
+        resolved: list[dict] = []
+        for sale_line_id, bucket in grouped.items():
+            _, line = self._sale_and_line(sale.id, sale_line_id)
+            already = self._already_returned(line.id)
+            quantity = bucket["quantity"]
+            if already + quantity > Decimal(line.quantity):
+                raise ReturnValidationError("Return quantity exceeds the sold quantity")
+            if bucket["serialized_unit_id"] and line.serialized_unit_id != bucket["serialized_unit_id"]:
+                raise ReturnValidationError("Serialized unit does not match original sale line")
+
+            line_value = Decimal(line.final_total)
+            already_refunded = self._already_refunded_amount(line.id)
+            remaining_value = self.money(max(QTY_ZERO, line_value - already_refunded))
+            unit_value = line_value / Decimal(line.quantity)
+            auto_refund = self.money(unit_value * quantity)
+            if auto_refund > remaining_value:
+                auto_refund = remaining_value
+
+            refund = auto_refund
+            if request.admin_override:
+                values = bucket["refund_amounts"]
+                if any(v is not None for v in values) and any(v is None for v in values):
+                    raise ReturnValidationError("Refund amount must be provided for all duplicate lines of the same sale line")
+                if bucket["refund_override"]:
+                    refund = self.money(sum(Decimal(v) for v in values if v is not None))
+                    if refund < QTY_ZERO:
+                        raise ReturnValidationError("Refund amount cannot be negative")
+                    if refund > remaining_value:
+                        raise ReturnValidationError("Refund amount exceeds the remaining value of the sale line")
+
+            resolved.append({
+                "line": line,
+                "quantity": quantity,
+                "condition": bucket["condition"],
+                "serialized_unit_id": bucket["serialized_unit_id"],
+                "auto_refund": auto_refund,
+                "refund": self.money(refund),
+                "refund_overridden": bool(request.admin_override and bucket["refund_override"]),
+            })
 
         return_no = NumberingService.next_number(self.session, "RET", str(request.branch_id))
         ret = Return(
@@ -286,53 +394,54 @@ class ReturnService:
             raise ReturnValidationError("Return changed; reload before editing")
 
         gross_refund = QTY_ZERO
+        auto_gross_refund = QTY_ZERO
         created_lines: list[ReturnLine] = []
-        for inp in request.lines:
-            if inp.quantity <= QTY_ZERO:
-                raise ReturnValidationError("Return quantity must be greater than zero")
-            if inp.condition not in self.ALLOWED_CONDITIONS:
-                raise ReturnValidationError("Invalid return condition")
-            _, line = self._sale_and_line(sale.id, inp.sale_line_id)
-            already = self._already_returned(line.id)
-            if already + inp.quantity > Decimal(line.quantity):
-                raise ReturnValidationError("Return quantity exceeds the sold quantity")
-            if inp.serialized_unit_id and line.serialized_unit_id != inp.serialized_unit_id:
-                raise ReturnValidationError("Serialized unit does not match original sale line")
-            auto_refund = self.money((Decimal(line.final_total) / Decimal(line.quantity)) * inp.quantity)
-            refund = self.money(inp.refund_amount if inp.refund_amount is not None else auto_refund)
-            if refund < QTY_ZERO:
-                raise ReturnValidationError("Refund amount cannot be negative")
+        before_line_refunds: list[dict] = []
+        after_line_refunds: list[dict] = []
+        refund_override_used = False
+        for item in resolved:
+            line = item["line"]
+            quantity = item["quantity"]
+            condition = item["condition"]
+            refund = item["refund"]
+            auto_refund = item["auto_refund"]
+            serialized_unit_id = item["serialized_unit_id"]
             gross_refund += refund
+            auto_gross_refund += auto_refund
+            if item["refund_overridden"]:
+                refund_override_used = True
+            before_line_refunds.append({"sale_line_id": str(line.id), "refund_amount": str(auto_refund)})
+            after_line_refunds.append({"sale_line_id": str(line.id), "refund_amount": str(refund)})
             ret_line = ReturnLine(
                 return_id=ret.id,
                 original_sale_line_id=line.id,
                 item_id=line.item_id,
-                quantity=inp.quantity,
+                quantity=quantity,
                 refund_amount=refund,
-                condition=inp.condition,
+                condition=condition,
             )
             self.session.add(ret_line)
             created_lines.append(ret_line)
             movement = StockMovement(
                 branch_id=request.branch_id,
                 item_id=line.item_id,
-                source_type="RETURN" if inp.condition == "GOOD" else "DAMAGE_RETURN",
+                source_type="RETURN" if condition == "GOOD" else "DAMAGE_RETURN",
                 source_id=ret.id,
-                quantity_delta=inp.quantity if inp.condition == "GOOD" else Decimal("-0.000"),
+                quantity_delta=quantity if condition == "GOOD" else Decimal("-0.000"),
                 occurred_at=now,
                 reason=f"Return {return_no}",
             )
             self.session.add(movement)
             self.session.flush()
-            if inp.condition == "GOOD":
-                self._restore_good_lineage(sale_line_id=line.id, return_movement=movement, quantity=inp.quantity)
+            if condition == "GOOD":
+                self._restore_good_lineage(sale_line_id=line.id, return_movement=movement, quantity=quantity)
             else:
                 self.session.delete(movement)
                 self.session.flush()
                 self.session.add(DamageLossRecord(
                     branch_id=request.branch_id,
                     item_id=line.item_id,
-                    quantity=inp.quantity,
+                    quantity=quantity,
                     reason=f"Damaged return {return_no}",
                     source_type="RETURN",
                     source_id=ret.id,
@@ -342,7 +451,7 @@ class ReturnService:
             if line.serialized_unit_id:
                 unit = self.session.scalar(select(SerializedUnit).where(SerializedUnit.id == line.serialized_unit_id).with_for_update())
                 if unit:
-                    unit.status = "IN_STOCK" if inp.condition == "GOOD" else "DAMAGED"
+                    unit.status = "IN_STOCK" if condition == "GOOD" else "DAMAGED"
 
         refund_total = self.money(gross_refund - self.money(request.return_charge))
         ret.refund_total = refund_total
@@ -358,6 +467,30 @@ class ReturnService:
             after_json={"return_no": return_no, "refund_total": str(refund_total), "return_charge": str(request.return_charge)},
             source_transaction_id=ret.id,
         ))
+        if request.admin_override:
+            auto_refund_total = self.money(auto_gross_refund - self.money(request.return_charge))
+            self.session.add(AuditLog(
+                branch_id=request.branch_id,
+                actor_user_id=request.cashier_id,
+                action_type="RETURN_ADMIN_OVERRIDE",
+                entity_type="RETURN",
+                entity_id=ret.id,
+                timestamp=server_now,
+                reason=request.reason,
+                before_json={
+                    "return_datetime": server_now.isoformat(),
+                    "refund_total": str(auto_refund_total),
+                    "line_refunds": before_line_refunds,
+                },
+                after_json={
+                    "return_datetime": now.isoformat(),
+                    "refund_total": str(refund_total),
+                    "line_refunds": after_line_refunds,
+                    "refund_overridden": refund_override_used,
+                    "reason": request.reason,
+                },
+                source_transaction_id=ret.id,
+            ))
         self.session.add(DocumentEvent(
             document_type="RETURN",
             document_id=ret.id,
@@ -378,7 +511,17 @@ class ExchangeService:
         self.session = session
 
     def complete(self, request: ExchangeRequest) -> ExchangeResult:
-        now = request.exchange_datetime or datetime.now(timezone.utc)
+        server_now = datetime.now(timezone.utc)
+        requested_time = _as_utc(request.exchange_datetime)
+        if requested_time is not None and requested_time > server_now:
+            raise ReturnValidationError("Exchange date cannot be in the future")
+        if request.admin_override:
+            if not (request.reason or "").strip():
+                raise ReturnValidationError("Admin override reason is required")
+            now = requested_time or server_now
+        else:
+            # Server time is authoritative for cashier exchanges.
+            now = server_now
         ret = self.session.scalar(select(Return).where(Return.id == request.return_id, Return.branch_id == request.branch_id).with_for_update())
         sale = self.session.scalar(select(Sale).where(Sale.id == request.replacement_sale_id, Sale.branch_id == request.branch_id).with_for_update())
         if ret is None or ret.status != "COMPLETED":
@@ -417,6 +560,19 @@ class ExchangeService:
             after_json={"exchange_no": exchange_no, "difference_amount": str(ex.difference_amount), "return_version": ret.version},
             source_transaction_id=ex.id,
         ))
+        if request.admin_override:
+            self.session.add(AuditLog(
+                branch_id=request.branch_id,
+                actor_user_id=request.cashier_id,
+                action_type="EXCHANGE_TIMESTAMP_OVERRIDE",
+                entity_type="EXCHANGE",
+                entity_id=ex.id,
+                timestamp=server_now,
+                reason=request.reason,
+                before_json={"exchange_datetime": server_now.isoformat()},
+                after_json={"exchange_datetime": now.isoformat(), "reason": request.reason},
+                source_transaction_id=ex.id,
+            ))
         self.session.add(DocumentEvent(
             document_type="EXCHANGE",
             document_id=ex.id,

@@ -36,6 +36,7 @@ type StockFilter = 'ALL' | 'IN' | 'LOW' | 'OUT';
 type ViewMode = 'grid' | 'list';
 
 const DEFAULT_LOW_STOCK = 5;
+const PAGE_SIZE = 200;
 const TILE_HUES = [6, 28, 45, 88, 148, 192, 216, 262, 312];
 const EMPTY_MASTERS: Masters = { categories: [], item_types: [] };
 
@@ -86,7 +87,11 @@ function stockFilterMatch(filter: StockFilter, stock: number | null, threshold: 
 
 export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError: (message: string) => void }) {
   const modal = useModal();
-  const [rows, setRows] = useState<ItemRow[]>([]);
+  const [posRows, setPosRows] = useState<ItemRow[]>([]);
+  const [repairRows, setRepairRows] = useState<ItemRow[]>([]);
+  const [hasMore, setHasMore] = useState<Record<ItemKind, boolean>>({ POS: false, REPAIR: false });
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [searchRows, setSearchRows] = useState<ItemRow[] | null>(null);
   const [masters, setMasters] = useState<Masters>(EMPTY_MASTERS);
   const [stockMap, setStockMap] = useState<Record<string, number> | null>(null);
   const [loading, setLoading] = useState(true);
@@ -104,18 +109,31 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
   const triggerRef = useRef<HTMLElement | null>(null);
   const masterManagerTriggerRef = useRef<HTMLElement | null>(null);
 
+  const rows = useMemo(() => {
+    const seen = new Set<string>();
+    const out: ItemRow[] = [];
+    for (const item of [...posRows, ...repairRows]) {
+      if (seen.has(item.item_id)) continue;
+      seen.add(item.item_id);
+      out.push(item);
+    }
+    return out;
+  }, [posRows, repairRows]);
+
   async function load() {
     setLoading(true);
     try {
-      // Fetch each kind separately: the endpoint returns a 200-row page, so a
-      // single unfiltered fetch can hide repair items behind older POS stock.
+      // Fetch the first page of each kind so a large POS catalogue never hides
+      // repair parts; "Load more" pages further items from the server.
       const [posItems, repairItems, masterData, stockRows] = await Promise.all([
-        api<ItemRow[]>('/items/admin-list?kind=POS'),
-        api<ItemRow[]>('/items/admin-list?kind=REPAIR'),
+        api<ItemRow[]>(`/items/admin-list?kind=POS&limit=${PAGE_SIZE}&offset=0`),
+        api<ItemRow[]>(`/items/admin-list?kind=REPAIR&limit=${PAGE_SIZE}&offset=0`),
         api<Masters>('/items/masters'),
         api<StockRow[]>('/inventory/summary').catch(() => null),
       ]);
-      setRows([...posItems, ...repairItems]);
+      setPosRows(posItems);
+      setRepairRows(repairItems);
+      setHasMore({ POS: posItems.length === PAGE_SIZE, REPAIR: repairItems.length === PAGE_SIZE });
       setMasters(masterData);
       if (stockRows) {
         const next: Record<string, number> = {};
@@ -128,6 +146,28 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
       onError((err as Error).message);
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function loadMore(kind: ItemKind) {
+    if (loadingMore || !hasMore[kind]) return;
+    setLoadingMore(true);
+    try {
+      const current = kind === 'POS' ? posRows : repairRows;
+      const page = await api<ItemRow[]>(
+        `/items/admin-list?kind=${kind}&limit=${PAGE_SIZE}&offset=${current.length}`,
+      );
+      const merge = (existing: ItemRow[]) => {
+        const seen = new Set(existing.map((item) => item.item_id));
+        return [...existing, ...page.filter((item) => !seen.has(item.item_id))];
+      };
+      if (kind === 'POS') setPosRows((prev) => merge(prev));
+      else setRepairRows((prev) => merge(prev));
+      setHasMore((prev) => ({ ...prev, [kind]: page.length === PAGE_SIZE }));
+    } catch (err) {
+      onError((err as Error).message);
+    } finally {
+      setLoadingMore(false);
     }
   }
 
@@ -144,6 +184,28 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
     return () => window.clearTimeout(id);
   }, [query]);
 
+  // Search-first: when the user types, query the server so items beyond the
+  // currently loaded pages (including barcode matches) are still found.
+  useEffect(() => {
+    const term = debouncedQuery.trim();
+    if (!term) {
+      setSearchRows(null);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const results = await api<ItemRow[]>(
+          `/items/admin-list?kind=${itemKind}&q=${encodeURIComponent(term)}`,
+        );
+        if (!cancelled) setSearchRows(results);
+      } catch (err) {
+        if (!cancelled) onError((err as Error).message);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [debouncedQuery, itemKind]);
+
   const categoryNames = useMemo(() => {
     const map = new Map<string, string>();
     masters.categories.forEach((category) => map.set(category.id, category.name));
@@ -152,7 +214,8 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
 
   const filtered = useMemo(() => {
     const term = debouncedQuery.trim().toLowerCase();
-    return rows.filter((item) => {
+    const source = term && searchRows !== null ? searchRows : rows;
+    return source.filter((item) => {
       if ((item.item_kind || 'POS') !== itemKind) return false;
       if (!item.is_active && !(isAdmin && showInactive)) return false;
       if (categoryId && item.category_id !== categoryId) return false;
@@ -169,7 +232,7 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
       ].join(' ').toLowerCase();
       return haystack.includes(term);
     });
-  }, [rows, debouncedQuery, categoryId, stockFilter, stockMap, isAdmin, showInactive, itemKind]);
+  }, [rows, searchRows, debouncedQuery, categoryId, stockFilter, stockMap, isAdmin, showInactive, itemKind]);
 
   const hasFilters = !!query.trim() || !!categoryId || stockFilter !== 'ALL' || showInactive;
 
@@ -352,7 +415,7 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
       </div>
 
       <div className="items-result-bar">
-        <span>{loading ? 'Loading items…' : `${filtered.length} of ${rows.length} item${rows.length === 1 ? '' : 's'}`}</span>
+        <span>{loading ? 'Loading items…' : `${filtered.length} of ${debouncedQuery.trim() && searchRows !== null ? searchRows.length : rows.length} item${rows.length === 1 ? '' : 's'}`}</span>
         {stockMap === null && !loading && <span className="items-result-note">Stock levels unavailable for this account</span>}
         {hasFilters && <button type="button" className="items-clear-link" onClick={clearFilters}>Clear filters</button>}
       </div>
@@ -490,6 +553,19 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
               </div>
             );
           })}
+        </div>
+      )}
+
+      {!loading && !debouncedQuery.trim() && hasMore[itemKind] && (
+        <div className="items-load-more" style={{ display: 'flex', justifyContent: 'center', marginTop: 12 }}>
+          <button
+            type="button"
+            className="ghost btn-sm"
+            onClick={() => void loadMore(itemKind)}
+            disabled={loadingMore}
+          >
+            {loadingMore ? 'Loading more…' : `Load more ${itemKind === 'POS' ? 'POS' : 'repair'} items`}
+          </button>
         </div>
       )}
 
