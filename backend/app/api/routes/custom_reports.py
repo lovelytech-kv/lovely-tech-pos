@@ -30,6 +30,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_session, require_permission
+from app.core.time import local_date_range_bounds
 from app.models.inventory import Purchase, PurchaseLine, StockMovement
 from app.models.master import Category, Item, Supplier, User
 from app.models.sales import Customer, Payment, Repair, Sale
@@ -225,9 +226,11 @@ def _build_sales(branch_id, columns, filters, date_from, date_to):
         'total_cost': Sale.total_cost,
         'document_type': Sale.document_type,
     }
+    bound_start, bound_end = local_date_range_bounds(date_from, date_to)
     conditions = [
         Sale.branch_id == branch_id,
-        func.date(Sale.sale_datetime).between(date_from, date_to),
+        Sale.sale_datetime >= bound_start,
+        Sale.sale_datetime < bound_end,
     ]
     if filters.get('status'):
         conditions.append(Sale.status == filters['status'])
@@ -310,9 +313,11 @@ def _build_repairs(branch_id, columns, filters, date_from, date_to):
         'warranty_period': Repair.warranty_period,
         'authorized_by': User.display_name,
     }
+    bound_start, bound_end = local_date_range_bounds(date_from, date_to)
     conditions = [
         Repair.branch_id == branch_id,
-        func.date(Repair.date_in).between(date_from, date_to),
+        Repair.date_in >= bound_start,
+        Repair.date_in < bound_end,
     ]
     if filters.get('status'):
         conditions.append(Repair.status == filters['status'])

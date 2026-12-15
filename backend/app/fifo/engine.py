@@ -8,6 +8,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.time import local_date
 from app.models.inventory import FifoAllocation, PurchaseLot, StockMovement
 
 
@@ -132,7 +133,7 @@ class FifoEngine:
                 PurchaseLot.branch_id == branch_id,
                 PurchaseLot.item_id == item_id,
                 PurchaseLot.remaining_quantity > ZERO,
-                PurchaseLot.lot_date <= now.date(),
+                PurchaseLot.lot_date <= local_date(now),
             )
             .order_by(PurchaseLot.lot_date, PurchaseLot.created_at, PurchaseLot.id)
             .with_for_update()

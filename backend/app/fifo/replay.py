@@ -8,6 +8,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.time import local_date
 from app.models.inventory import FifoAllocation, PurchaseLot, StockMovement
 
 ZERO = Decimal("0")
@@ -97,7 +98,7 @@ class FifoReplayService:
             remaining = -Decimal(movement.quantity_delta)
             available_lots = [
                 lot for lot in lots
-                if lot.lot_date <= movement.occurred_at.date() and Decimal(lot.remaining_quantity) > ZERO
+                if lot.lot_date <= local_date(movement.occurred_at) and Decimal(lot.remaining_quantity) > ZERO
             ]
             for lot in available_lots:
                 if remaining <= ZERO:

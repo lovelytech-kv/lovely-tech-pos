@@ -8,6 +8,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.time import today_local
 from app.models.inventory import StockMovement, WarrantyHolding
 from app.models.security import AuditLog, DocumentEvent
 from app.models.warranty import ProductWarranty, WarrantyClaim
@@ -41,7 +42,7 @@ class WarrantyService:
         if req.product_warranty_id:
             warranty = self.session.scalar(select(ProductWarranty).where(ProductWarranty.id == req.product_warranty_id, ProductWarranty.branch_id == req.branch_id).with_for_update())
             if warranty is None: raise WarrantyValidationError("Warranty record not found")
-            current = warranty_status(warranty.start_date, warranty.expiry_date, date.today())
+            current = warranty_status(warranty.start_date, warranty.expiry_date, today_local())
             if current != 'ACTIVE':
                 if current == 'EXPIRED': warranty.status = 'EXPIRED'
                 raise WarrantyValidationError(f'Warranty is {current.lower().replace("_", " " )}')

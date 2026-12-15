@@ -11,6 +11,7 @@ from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.time import today_local
 from app.fifo.engine import FifoEngine
 from app.models.inventory import DamageLossRecord, FifoAllocation, PurchaseLot, StockMovement
 from app.models.sales import Repair, RepairPart, RepairPayment, RepairWarranty
@@ -382,8 +383,8 @@ class RepairService:
         if version is not None and repair.version != version: raise RepairValidationError("Repair changed; reload before editing")
         repair.final_amount = self.money(final_amount); repair.total_amount = self.money(final_amount); repair.labour_amount = self.money(labour_amount)
         repair.repair_invoice_ref = repair_invoice_ref; repair.description_amount = description_amount; repair.hand_over_date = hand_over_date
-        if repair.warranty_period and (hand_over_date or date.today()):
-            start = hand_over_date or date.today()
+        if repair.warranty_period and (hand_over_date or today_local()):
+            start = hand_over_date or today_local()
             period = repair.warranty_period.strip()
             if period.upper() not in {"NONE", "NO WARRANTY", "CHECKING ONLY"}:
                 import re
@@ -416,7 +417,7 @@ class RepairService:
             raise RepairValidationError("Outstanding repair balance requires Admin approval before delivery")
         repair.status = "DELIVERED"
         repair.version += 1
-        repair.hand_over_date = repair.hand_over_date or datetime.now(timezone.utc).date()
+        repair.hand_over_date = repair.hand_over_date or today_local()
         if admin_override:
             repair.authorized_by = actor_user_id
         self._audit(branch_id, actor_user_id, "REPAIR_DELIVERED", repair, datetime.now(timezone.utc), {

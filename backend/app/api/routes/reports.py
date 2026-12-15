@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import select, func
 from app.api.deps import db_session, require_permission
+from app.core.time import local_date_range_bounds
 from app.models.master import User
 from app.schemas.api import DateRangeIn, ReportOut
 from app.services.reports import ReportService
@@ -30,13 +31,15 @@ def sales_report(payload: DateRangeIn, user: User = Depends(require_permission('
         raise HTTPException(400, 'End date cannot be before start date')
     from app.models.sales import Sale, Customer
     from app.models.master import User as UserModel
+    bound_start, bound_end = local_date_range_bounds(payload.start, payload.end)
     rows = db.execute(
         select(Sale, UserModel, Customer)
         .outerjoin(UserModel, UserModel.id == Sale.cashier_id)
         .outerjoin(Customer, Customer.id == Sale.customer_id)
         .where(
             Sale.branch_id == user.branch_id,
-            func.date(Sale.sale_datetime).between(payload.start, payload.end),
+            Sale.sale_datetime >= bound_start,
+            Sale.sale_datetime < bound_end,
             Sale.status == 'COMPLETED',
         )
         .order_by(Sale.sale_datetime.desc())
@@ -130,13 +133,15 @@ def purchase_report(payload: DateRangeIn, user: User = Depends(require_permissio
 def repair_report(payload: DateRangeIn, user: User = Depends(require_permission('REPORT_VIEW')), db: Session = Depends(db_session)):
     from app.models.sales import Repair, RepairPayment
     payment_total=select(func.coalesce(func.sum(RepairPayment.amount),0)).where(RepairPayment.repair_id==Repair.id).scalar_subquery()
-    rows=db.scalars(select(Repair).where(Repair.branch_id==user.branch_id,func.date(Repair.date_in).between(payload.start,payload.end)).order_by(Repair.date_in)).all()
+    bound_start, bound_end = local_date_range_bounds(payload.start, payload.end)
+    rows=db.scalars(select(Repair).where(Repair.branch_id==user.branch_id,Repair.date_in>=bound_start,Repair.date_in<bound_end).order_by(Repair.date_in)).all()
     return [{'repair_id':str(r.id),'repair_no':r.repair_no,'date_in':r.date_in,'status':r.status,'total_amount':r.total_amount,'labour_amount':r.labour_amount,'payments_total':db.scalar(select(func.coalesce(func.sum(RepairPayment.amount),0)).where(RepairPayment.repair_id==r.id)) or 0} for r in rows]
 
 @router.post('/warranty')
 def warranty_report(payload: DateRangeIn, user: User = Depends(require_permission('REPORT_VIEW')), db: Session = Depends(db_session)):
     from app.models.warranty import WarrantyClaim
-    rows=db.scalars(select(WarrantyClaim).where(WarrantyClaim.branch_id==user.branch_id,func.date(WarrantyClaim.created_at).between(payload.start,payload.end)).order_by(WarrantyClaim.created_at)).all()
+    bound_start, bound_end = local_date_range_bounds(payload.start, payload.end)
+    rows=db.scalars(select(WarrantyClaim).where(WarrantyClaim.branch_id==user.branch_id,WarrantyClaim.created_at>=bound_start,WarrantyClaim.created_at<bound_end).order_by(WarrantyClaim.created_at)).all()
     return [{'claim_id':str(x.id),'claim_no':x.claim_no,'item_id':str(x.item_id),'quantity':x.holding_quantity,'decision':x.admin_decision,'outcome':x.replacement_outcome,'created_at':x.created_at} for x in rows]
 
 @router.post('/cash-drawer')
@@ -174,13 +179,15 @@ def export_report(report_type: str, file_format: str, payload: DateRangeIn, user
         from app.models.sales import Sale, Customer
         from app.models.master import User as UserModel
         rows=[('Invoice','Date','Cashier','Customer','Total')]
+        bound_start, bound_end = local_date_range_bounds(payload.start, payload.end)
         data=db.execute(
             select(Sale, UserModel, Customer)
             .outerjoin(UserModel, UserModel.id == Sale.cashier_id)
             .outerjoin(Customer, Customer.id == Sale.customer_id)
             .where(
                 Sale.branch_id == user.branch_id,
-                func.date(Sale.sale_datetime).between(payload.start, payload.end),
+                Sale.sale_datetime >= bound_start,
+                Sale.sale_datetime < bound_end,
                 Sale.status == 'COMPLETED',
             )
             .order_by(Sale.sale_datetime.desc())
@@ -237,12 +244,14 @@ def export_report(report_type: str, file_format: str, payload: DateRangeIn, user
     elif report_type=='repairs':
         from app.models.sales import Repair, RepairPayment
         rows=[('Repair No','Date In','Status','Total Amount','Labour Amount','Payments Total')]
-        repairs=db.scalars(select(Repair).where(Repair.branch_id==user.branch_id,func.date(Repair.date_in).between(payload.start,payload.end)).order_by(Repair.date_in)).all()
+        bound_start, bound_end = local_date_range_bounds(payload.start, payload.end)
+        repairs=db.scalars(select(Repair).where(Repair.branch_id==user.branch_id,Repair.date_in>=bound_start,Repair.date_in<bound_end).order_by(Repair.date_in)).all()
         rows += [(r.repair_no,str(r.date_in),r.status,r.total_amount,r.labour_amount,db.scalar(select(func.coalesce(func.sum(RepairPayment.amount),0)).where(RepairPayment.repair_id==r.id)) or 0) for r in repairs]
     elif report_type=='warranty':
         from app.models.warranty import WarrantyClaim
         rows=[('Claim No','Created','Item ID','Quantity','Decision','Outcome')]
-        claims=db.scalars(select(WarrantyClaim).where(WarrantyClaim.branch_id==user.branch_id,func.date(WarrantyClaim.created_at).between(payload.start,payload.end)).order_by(WarrantyClaim.created_at)).all()
+        bound_start, bound_end = local_date_range_bounds(payload.start, payload.end)
+        claims=db.scalars(select(WarrantyClaim).where(WarrantyClaim.branch_id==user.branch_id,WarrantyClaim.created_at>=bound_start,WarrantyClaim.created_at<bound_end).order_by(WarrantyClaim.created_at)).all()
         rows += [(x.claim_no,str(x.created_at),str(x.item_id),x.holding_quantity,x.admin_decision or '',x.replacement_outcome or '') for x in claims]
     elif report_type=='stock':
         from app.models.master import Item

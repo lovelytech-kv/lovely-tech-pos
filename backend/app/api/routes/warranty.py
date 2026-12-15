@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import select
 from datetime import date
 from app.api.deps import db_session, require_permission
+from app.core.time import today_local
 from app.models.master import User
 from app.schemas.api import WarrantyClaimIn, WarrantyDecisionIn, WarrantyReplacementIn, ManualWarrantyRegistrationIn, WarrantySupplierOutcomeIn
 from app.services.warranty import WarrantyService, WarrantyClaimRequest, WarrantyValidationError
@@ -23,7 +24,7 @@ def run(db, fn):
 def warranty_calculator(start_date: date, warranty_type: str, duration_value: int | None = None, custom_rule: str | None = None, user: User=Depends(require_permission('WARRANTY_CREATE'))):
     try:
         expiry=calculate_expiry(start_date, warranty_type, duration_value, custom_rule)
-        return {'start_date':start_date,'expiry_date':expiry,'status':warranty_status(start_date, expiry, date.today()),'warranty_type':warranty_type}
+        return {'start_date':start_date,'expiry_date':expiry,'status':warranty_status(start_date, expiry, today_local()),'warranty_type':warranty_type}
     except WarrantyCalculationError as exc:
         raise HTTPException(400,str(exc))
 
@@ -31,7 +32,7 @@ def warranty_calculator(start_date: date, warranty_type: str, duration_value: in
 def warranty_lookup(warranty_no: str, user: User=Depends(require_permission('WARRANTY_CREATE')), db: Session=Depends(db_session)):
     row=db.scalar(select(ProductWarranty).where(ProductWarranty.branch_id==user.branch_id, ProductWarranty.warranty_no==warranty_no).with_for_update())
     if row is None: raise HTTPException(404,'Warranty not found')
-    status=warranty_status(row.start_date,row.expiry_date,date.today())
+    status=warranty_status(row.start_date,row.expiry_date,today_local())
     if row.status != status and status in {'EXPIRED','ACTIVE'}:
         row.status=status
         db.commit()
@@ -45,7 +46,7 @@ def manual_registration(payload: ManualWarrantyRegistrationIn, user: User=Depend
             raise WarrantyValidationError('Expiry date cannot be before start date')
         doc=ManualWarrantyDocument(branch_id=user.branch_id,reference_no=payload.reference_no.strip(),customer_name=payload.customer_name,item_description=payload.item_description,notes=payload.notes)
         db.add(doc); db.flush()
-        warranty=ProductWarranty(branch_id=user.branch_id,warranty_no=NumberingService.next_number(db,'MWR',str(user.branch_id)),start_date=payload.start_date,expiry_date=payload.expiry_date,warranty_type=payload.warranty_type,source='MANUAL_EXCEPTION',status=warranty_status(payload.start_date,payload.expiry_date,date.today()))
+        warranty=ProductWarranty(branch_id=user.branch_id,warranty_no=NumberingService.next_number(db,'MWR',str(user.branch_id)),start_date=payload.start_date,expiry_date=payload.expiry_date,warranty_type=payload.warranty_type,source='MANUAL_EXCEPTION',status=warranty_status(payload.start_date,payload.expiry_date,today_local()))
         db.add(warranty); db.flush()
         db.add(WarrantyDocumentEvent(manual_document_id=doc.id,warranty_id=warranty.id,event_type='ORIGINAL',actor_user_id=user.id))
         db.commit()
@@ -170,7 +171,7 @@ def list_warranties(q: str = '', status: str | None = None, limit: int = 500, us
         .limit(max(1, min(limit, 1000)))
     ).all()
 
-    today = date.today()
+    today = today_local()
     term = (q or '').strip().lower()
     wanted = (status or '').strip().upper()
     result = []
@@ -229,7 +230,7 @@ def warranty_serial_lookup(serial_number: str, user: User = Depends(require_perm
     if row is None:
         raise HTTPException(404, 'Warranty for serial/IMEI not found')
     warranty, unit, item = row
-    status = warranty_status(warranty.start_date, warranty.expiry_date, date.today())
+    status = warranty_status(warranty.start_date, warranty.expiry_date, today_local())
     if warranty.status != status and status in {'EXPIRED','ACTIVE'}:
         warranty.status = status; db.commit()
     return {'warranty_id': str(warranty.id), 'warranty_no': warranty.warranty_no, 'serial_number': unit.serial_number, 'item_code': item.item_code, 'description': item.description, 'start_date': warranty.start_date, 'expiry_date': warranty.expiry_date, 'status': status}

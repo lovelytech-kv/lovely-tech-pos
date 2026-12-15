@@ -283,10 +283,17 @@ class PurchaseService:
                 # never leaves a half-updated purchase date behind.
                 raise ValueError(f"Purchase date correction could not recalculate FIFO: {exc}") from exc
         # Replay can move allocations between lots; refresh the denormalised
-        # sale/repair totals that depend on every affected lot's cost.
+        # sale/repair totals that depend on every affected item's lots.
         from app.services.purchase_correction import recalculate_dependent_costs
-        for lot in replay_lots:
-            recalculate_dependent_costs(self.session, lot.id, Decimal(lot.unit_cost))
+        for branch_id, item_id in replayed_items:
+            item_lots = list(self.session.scalars(
+                select(PurchaseLot).where(
+                    PurchaseLot.branch_id == branch_id,
+                    PurchaseLot.item_id == item_id,
+                )
+            ))
+            for item_lot in item_lots:
+                recalculate_dependent_costs(self.session, item_lot.id, Decimal(item_lot.unit_cost))
 
         purchase.purchase_date = new_date
         purchase.version += 1

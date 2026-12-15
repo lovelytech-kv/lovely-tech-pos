@@ -32,7 +32,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, object_session
 
-from app.core.time import SHOP_TIMEZONE
+from app.core.time import local_date
 from app.models.finance import DaySession, ReloadEntry
 from app.models.inventory import DamageLossRecord, FifoAllocation, Purchase, PurchaseLine, StockMovement
 from app.models.ledger import LedgerEntry
@@ -144,7 +144,7 @@ def business_date(when: datetime) -> date:
     and 05:29 local the UTC date is still the previous day, so a movement at
     02:00 local must land on that local day in every report.
     """
-    return when.astimezone(SHOP_TIMEZONE).date()
+    return local_date(when)
 
 
 def _session_of(obj) -> Session:
