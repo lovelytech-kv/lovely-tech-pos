@@ -9,7 +9,7 @@ from app.models.master import Item
 from app.models.warranty import ProductWarranty
 from app.models.security import DocumentEvent
 from app.schemas.api import DocumentSearchOut
-from app.core.time import today_local
+from app.core.time import local_date_range_bounds, today_local
 from datetime import date, datetime, time, timedelta, timezone
 
 router=APIRouter(prefix='/documents',tags=['documents'])
@@ -42,8 +42,8 @@ def list_documents(
         date_from = business_today
         date_to = business_today
 
-    dt_from = datetime.combine(date_from, time.min, tzinfo=timezone.utc) if date_from else None
-    dt_to_excl = datetime.combine(date_to + timedelta(days=1), time.min, tzinfo=timezone.utc) if date_to else None
+    dt_from = local_date_range_bounds(date_from, date_from)[0] if date_from else None
+    dt_to_excl = local_date_range_bounds(date_to, date_to)[1] if date_to else None
 
     like = f'%{q.strip()}%' if q and q.strip() else None
     wanted = document_type.strip().upper() if document_type else None
@@ -192,7 +192,10 @@ def search(q:str='',user:User=Depends(require_any_permission('DOCUMENT_REPRINT',
     # Lost-bill recovery (Requirements 10): also find sales by customer, item and date.
     like=f'%{q}%'
     conds=[Customer.name.ilike(like),Customer.contact_no.ilike(like),Item.description.ilike(like),Item.item_code.ilike(like)]
-    try: conds.append(func.date(Sale.sale_datetime)==date.fromisoformat(q))
+    try:
+        search_day = date.fromisoformat(q)
+        search_start, search_end = local_date_range_bounds(search_day, search_day)
+        conds.append((Sale.sale_datetime >= search_start) & (Sale.sale_datetime < search_end))
     except ValueError: pass
     other_sales=db.scalars(select(Sale).outerjoin(Customer,Customer.id==Sale.customer_id).join(SaleLine,SaleLine.sale_id==Sale.id).join(Item,Item.id==SaleLine.item_id).where(Sale.branch_id==user.branch_id,*own,or_(*conds)).distinct().order_by(Sale.sale_datetime.desc()).limit(20)).all()
     seen={str(x.id) for x in sales}

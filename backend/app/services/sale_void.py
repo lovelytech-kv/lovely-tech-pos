@@ -17,6 +17,7 @@ from app.models.inventory import SerializedUnit, StockMovement
 from app.models.sales import CreditSettlement, Payment, Return, ReturnLine, Sale, SaleLine
 from app.models.security import AuditLog
 from app.models.warranty import ProductWarranty, WarrantyClaim
+from app.core.time import local_date
 from app.services.returns import ReturnService
 from app.services.ledger import build_sale_void_movements, post_ledger_entries
 
@@ -47,7 +48,7 @@ class SaleVoidService:
         if warranties and self.session.scalar(select(func.count(WarrantyClaim.id)).where(WarrantyClaim.product_warranty_id.in_([w.id for w in warranties]))):
             raise SaleVoidError("A warranty claim exists for this sale; it cannot be voided")
         closed = self.session.scalar(select(DaySession.id).where(
-            DaySession.branch_id == sale.branch_id, func.date(sale.sale_datetime) == DaySession.business_date, DaySession.status == "CLOSED"))
+            DaySession.branch_id == sale.branch_id, DaySession.business_date == local_date(sale.sale_datetime), DaySession.status == "CLOSED"))
         if closed is not None:
             raise SaleVoidError("The business day of this sale is closed; use a Return/Exchange instead")
 

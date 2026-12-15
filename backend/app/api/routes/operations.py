@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from app.backup.auto import ensure_close_backup
 from sqlalchemy.orm import Session
 from app.api.deps import db_session, require_permission
+from app.core.time import today_local
 from app.models.master import User
 from app.schemas.api import *
 from app.services.repairs import RepairService, RepairCreateRequest, RepairPaymentInput, RepairPartInput, RepairValidationError
@@ -118,7 +119,7 @@ def day_reload(payload:ReloadIn,user:User=Depends(require_permission('DAY_MANAGE
 @router.post('/day/cash-in', dependencies=[Depends(require_permission('DAY_MANAGE'))])
 def day_cash_in(payload:CashInIn,user:User=Depends(require_permission('DAY_MANAGE')),db:Session=Depends(db_session)):
     status=DayFinanceService(db)
-    row=status._open(user.branch_id,date.today())
+    row=status._open(user.branch_id,today_local())
     if not row: raise HTTPException(400,'No open business day')
     r=commit_or_400(db,lambda:status.add_other_cash_in(branch_id=user.branch_id,day_session_id=row.id,user_id=user.id,amount=payload.amount,note=payload.note)); return {'cash_in_id':str(r.id),'amount':r.amount}
 
@@ -206,7 +207,7 @@ def repair_part_damage_review(repair_id:str, part_id:str, payload:ApprovalReview
 def repair_warranty(repair_id:str,user:User=Depends(require_permission('REPAIR_CREATE')),db:Session=Depends(db_session)):
     row=db.scalar(select(RepairWarranty).join(Repair, Repair.id==RepairWarranty.repair_id).where(RepairWarranty.repair_id==repair_id, Repair.branch_id==user.branch_id))
     if not row: raise HTTPException(404,'Repair warranty not found')
-    status=warranty_status(row.start_date,row.expiry_date,date.today())
+    status=warranty_status(row.start_date,row.expiry_date,today_local())
     if row.status != status and status in {'ACTIVE','EXPIRED'}:
         row.status=status; db.commit()
     return {'repair_warranty_id':str(row.id),'repair_id':str(row.repair_id),'start_date':row.start_date,'expiry_date':row.expiry_date,'warranty_period':row.warranty_period,'status':status}
@@ -225,9 +226,9 @@ def repair_list(user:User=Depends(require_permission('REPAIR_CREATE')),db:Sessio
 
 @router.get('/day/status', response_model=DayStatusOut, dependencies=[Depends(require_permission('DAY_MANAGE'))])
 def day_status(user:User=Depends(require_permission('DAY_MANAGE')),db:Session=Depends(db_session)):
-    from datetime import date as dt_date
-    row=DayFinanceService(db)._open(user.branch_id,dt_date.today())
+    business_date = today_local()
+    row=DayFinanceService(db)._open(user.branch_id,business_date)
     if not row:
-        return DayStatusOut(day_session_id=None,business_date=dt_date.today(),status='NOT_STARTED',opening_cash=0)
+        return DayStatusOut(day_session_id=None,business_date=business_date,status='NOT_STARTED',opening_cash=0)
     expected=DayFinanceService(db).expected_cash(row)
     return DayStatusOut(day_session_id=row.id,business_date=row.business_date,status=row.status,opening_cash=row.opening_cash,expected_cash=expected,version=row.version)

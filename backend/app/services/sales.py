@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.time import local_date
 from app.fifo.engine import FifoEngine
 from app.models.master import Branch, Item, ItemType, WarrantyDefault
 from app.models.sales import Payment, Sale, SaleLine
@@ -449,7 +450,7 @@ class SaleService:
                 branch_id=request.branch_id,
                 sale_line=line,
                 item=item,
-                sale_date=now.date(),
+                sale_date=local_date(now),
                 serialized_unit_id=input_line.serialized_unit_id,
                 warranty_type=input_line.warranty_type,
                 warranty_duration_value=input_line.warranty_duration_value,

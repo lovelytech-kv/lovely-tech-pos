@@ -253,8 +253,15 @@ class PurchaseCorrectionService:
                 self.session.flush()
                 FifoReplayService(self.session).replay_item(branch_id=lot.branch_id, item_id=lot.item_id, reason=reason)
                 # Replay can move allocations between lots, so refresh the
-                # denormalised sale/repair costs that depend on this lot.
-                recalculate_dependent_costs(self.session, lot.id, Decimal(lot.unit_cost))
+                # denormalised sale/repair costs for every lot of the item.
+                item_lots = list(self.session.scalars(
+                    select(PurchaseLot).where(
+                        PurchaseLot.branch_id == lot.branch_id,
+                        PurchaseLot.item_id == lot.item_id,
+                    )
+                ))
+                for item_lot in item_lots:
+                    recalculate_dependent_costs(self.session, item_lot.id, Decimal(item_lot.unit_cost))
             else:
                 lot.lot_date = new_date
                 purchase_line.line_date = new_date

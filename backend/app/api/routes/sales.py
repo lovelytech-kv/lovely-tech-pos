@@ -7,7 +7,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_session, require_permission
-from app.core.time import today_local
+from app.core.time import local_date, local_day_bounds, today_local
 from app.models.master import Item, User
 from app.models.sales import Customer, Payment, Sale, SaleLine
 from app.models.security import ApprovalRequest, AuditLog
@@ -118,12 +118,11 @@ def list_sales(
 
     if date_from is not None:
         stmt = stmt.where(
-            Sale.sale_datetime >= datetime.combine(date_from, time.min, tzinfo=timezone.utc)
+            Sale.sale_datetime >= local_day_bounds(date_from)[0]
         )
     if date_to is not None:
         stmt = stmt.where(
-            Sale.sale_datetime
-            < datetime.combine(date_to + timedelta(days=1), time.min, tzinfo=timezone.utc)
+            Sale.sale_datetime < local_day_bounds(date_to)[1]
         )
 
     if status:
@@ -316,7 +315,7 @@ def create_sale(payload: SaleIn, user: User = Depends(require_permission("SALE_C
         now = datetime.now(timezone.utc)
         if sale_datetime > now:
             raise HTTPException(400, "Sale date/time cannot be in the future")
-        if sale_datetime.date() != now.date() and user.role.code.upper() != "ADMIN":
+        if local_date(sale_datetime) != today_local() and user.role.code.upper() != "ADMIN":
             raise HTTPException(403, "Backdated or missed sale entry is Admin-only")
     approval: ApprovalRequest | None = None
     approval_ok = False

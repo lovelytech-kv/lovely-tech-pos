@@ -21,6 +21,7 @@ from uuid import UUID
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.time import local_day_bounds
 from app.models.inventory import DamageLossRecord, Purchase, PurchaseLine, StockAdjustment, StockMovement
 from app.models.master import Item, User
 from app.models.sales import Repair, RepairPart, Return, Sale, SaleLine
@@ -73,9 +74,9 @@ MOVEMENT_TYPE_OPTIONS = [
 def _conditions(branch_id, date_from: date | None, date_to: date | None, movement_type: str | None, q: str | None):
     conditions = [StockMovement.branch_id == branch_id]
     if date_from is not None:
-        conditions.append(func.date(StockMovement.occurred_at) >= date_from)
+        conditions.append(StockMovement.occurred_at >= local_day_bounds(date_from)[0])
     if date_to is not None:
-        conditions.append(func.date(StockMovement.occurred_at) <= date_to)
+        conditions.append(StockMovement.occurred_at < local_day_bounds(date_to)[1])
     if movement_type:
         selected = movement_type.strip().upper()
         if selected == 'PURCHASE':

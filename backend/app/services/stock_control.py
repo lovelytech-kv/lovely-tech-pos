@@ -4,6 +4,7 @@ from decimal import Decimal
 from datetime import datetime, timezone
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
+from app.core.time import local_date
 from app.models.inventory import StockAdjustment, DamageLossRecord, StockMovement, PurchaseLot, FifoAllocation, SerializedUnit
 from app.models.master import Item
 from app.models.security import AuditLog
@@ -51,7 +52,7 @@ class StockControlService:
         if quantity_delta > 0:
             movement=StockMovement(branch_id=branch_id,item_id=item_id,source_type='STOCK_ADJUSTMENT',source_id=row.id,quantity_delta=quantity_delta,occurred_at=now,reason=reason)
             self.session.add(movement); self.session.flush()
-            latest=self.session.scalar(select(PurchaseLot).where(PurchaseLot.branch_id==branch_id,PurchaseLot.item_id==item_id,PurchaseLot.lot_date<=now.date()).order_by(PurchaseLot.lot_date.desc(),PurchaseLot.created_at.desc(),PurchaseLot.id.desc()).with_for_update())
+            latest=self.session.scalar(select(PurchaseLot).where(PurchaseLot.branch_id==branch_id,PurchaseLot.item_id==item_id,PurchaseLot.lot_date<=local_date(now)).order_by(PurchaseLot.lot_date.desc(),PurchaseLot.created_at.desc(),PurchaseLot.id.desc()).with_for_update())
             if latest is None:
                 raise StockControlError('A positive stock correction requires an existing purchase-lot cost reference')
             self.session.add(FifoAllocation(stock_movement_id=movement.id,purchase_lot_id=None,allocated_quantity=quantity_delta,allocated_unit_cost=latest.unit_cost,allocation_status='ADJUSTMENT_POOL',created_at=now))

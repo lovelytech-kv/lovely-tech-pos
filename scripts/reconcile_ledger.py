@@ -234,26 +234,36 @@ def expected_totals(db, start: date, end: date) -> dict[str, Decimal]:
     refund_cash_all = ZERO
     refund_cash_drawer = ZERO
     expense_out = ZERO
+    expense_drawer = ZERO
     purchase_out = ZERO
 
-    # Sales (voided sales net to zero in the ledger, so exclude them here).
-    for sale in db.scalars(select(Sale).where(
-        Sale.status == "COMPLETED",
-        local_date(Sale.sale_datetime).between(start, end),
-    )):
-        sales_revenue += money(sale.grand_total)
-        sales_cost += money(sale.total_cost)
+    # Sales: original rows sit on the sale's local day, while a void's reversal
+    # rows sit on the day the void happened.  When both fall inside the window
+    # they net to zero; a backdated void can split them across two windows.
+    void_days = dict(db.execute(
+        select(LedgerEntry.source_id, func.max(LedgerEntry.entry_date))
+        .where(LedgerEntry.source_type == "SALE_VOID")
+        .group_by(LedgerEntry.source_id)
+    ).all())
 
-    for payment in db.execute(
-        select(Payment, Sale.status)
-        .join(Sale, Sale.id == Payment.sale_id)
-        .where(Sale.status == "COMPLETED", local_date(Sale.sale_datetime).between(start, end))
-    ).all():
-        row, _ = payment
-        amount = money(row.amount)
-        sale_cash_all += amount
-        if (row.payment_method or "").upper() == "CASH":
-            sale_cash_drawer += amount
+    for sale in db.scalars(select(Sale).where(Sale.status.in_(("COMPLETED", "VOIDED")))):
+        sale_day = on_date(sale.sale_datetime)
+        void_day = void_days.get(sale.id) if sale.status == "VOIDED" else None
+        sale_in_window = sale_day is not None and start <= sale_day <= end
+        void_in_window = void_day is not None and start <= void_day <= end
+        if not sale_in_window and not void_in_window:
+            continue
+        payments = list(db.scalars(select(Payment).where(Payment.sale_id == sale.id)))
+        for sign, active in ((1, sale_in_window), (-1, void_in_window)):
+            if not active:
+                continue
+            sales_revenue += sign * money(sale.grand_total)
+            sales_cost += sign * money(sale.total_cost)
+            for payment in payments:
+                amount = money(payment.amount)
+                sale_cash_all += sign * amount
+                if (payment.payment_method or "").upper() == "CASH":
+                    sale_cash_drawer += sign * amount
 
     # Returns and their damaged/good cost split.
     for ret in db.scalars(select(Return).where(
@@ -353,7 +363,12 @@ def expected_totals(db, start: date, end: date) -> dict[str, Decimal]:
         Expense.status == "APPROVED",
         Expense.expense_date.between(start, end),
     )):
-        expenses += money(expense.amount)
+        amount = money(expense.amount)
+        expenses += amount
+        # Chunk 42: an approved CASH expense reduces the physical drawer only
+        # when the operator ticked "Deduct from Cash Drawer".
+        if (expense.payment_method or "").upper() == "CASH" and getattr(expense, "deduct_from_drawer", False):
+            expense_drawer += amount
     expense_out = expenses
 
     for purchase in db.scalars(select(Purchase).where(
@@ -391,7 +406,8 @@ def expected_totals(db, start: date, end: date) -> dict[str, Decimal]:
     )
     cash_drawer = (
         sale_cash_drawer + repair_cash_drawer + settlement_drawer
-        + other_income_drawer + other_cash + reloads - refund_cash_drawer
+        + other_income_drawer + other_cash + reloads
+        - refund_cash_drawer - expense_drawer
     )
     return {
         "profit": money(profit),

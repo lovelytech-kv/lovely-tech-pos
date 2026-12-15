@@ -6,7 +6,8 @@ from decimal import Decimal, ROUND_HALF_UP
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from app.models.finance import DayEnd, DaySession, OtherCashIn, ReloadEntry
-from app.models.sales import Payment, RepairPayment, CreditSettlement, Repair, ReturnPayment, Return
+from app.core.time import local_day_bounds
+from app.models.sales import Payment, RepairPayment, CreditSettlement, Repair, ReturnPayment, Return, Expense, OtherIncome
 from app.services.ledger import (
     build_other_cash_in_movements,
     build_reload_movements,
@@ -118,12 +119,16 @@ class DayFinanceService:
         return row
     def expected_cash(self, day: DaySession)->Decimal:
         from app.models.sales import Sale
-        cash_sales=self.session.scalar(select(func.coalesce(func.sum(Payment.amount),0)).join(Sale,Sale.id==Payment.sale_id).where(Sale.branch_id==day.branch_id,Sale.status=='COMPLETED',func.date(Sale.sale_datetime)==day.business_date,Payment.payment_method=='CASH')) or 0
-        repair_cash=self.session.scalar(select(func.coalesce(func.sum(RepairPayment.amount),0)).join(Repair, Repair.id==RepairPayment.repair_id).where(Repair.branch_id==day.branch_id,func.date(RepairPayment.payment_datetime)==day.business_date,RepairPayment.payment_method=='CASH',RepairPayment.payment_type.in_(('RECEIPT','REVERSAL')))) or 0
-        settlement_cash=self.session.scalar(select(func.coalesce(func.sum(CreditSettlement.amount),0)).where(CreditSettlement.branch_id==day.branch_id,func.date(CreditSettlement.settlement_datetime)==day.business_date,CreditSettlement.payment_method=='CASH')) or 0
-        refund_cash=self.session.scalar(select(func.coalesce(func.sum(ReturnPayment.amount),0)).join(Return, Return.id==ReturnPayment.return_id).where(Return.branch_id==day.branch_id,func.date(ReturnPayment.payment_datetime)==day.business_date,ReturnPayment.payment_method=='CASH',Return.status=='COMPLETED')) or 0
+        day_start, day_end = local_day_bounds(day.business_date)
+        cash_sales=self.session.scalar(select(func.coalesce(func.sum(Payment.amount),0)).join(Sale,Sale.id==Payment.sale_id).where(Sale.branch_id==day.branch_id,Sale.status=='COMPLETED',Sale.sale_datetime>=day_start,Sale.sale_datetime<day_end,Payment.payment_method=='CASH')) or 0
+        repair_cash=self.session.scalar(select(func.coalesce(func.sum(RepairPayment.amount),0)).join(Repair, Repair.id==RepairPayment.repair_id).where(Repair.branch_id==day.branch_id,RepairPayment.payment_datetime>=day_start,RepairPayment.payment_datetime<day_end,RepairPayment.payment_method=='CASH',RepairPayment.payment_type.in_(('RECEIPT','REVERSAL')))) or 0
+        settlement_cash=self.session.scalar(select(func.coalesce(func.sum(CreditSettlement.amount),0)).where(CreditSettlement.branch_id==day.branch_id,CreditSettlement.settlement_datetime>=day_start,CreditSettlement.settlement_datetime<day_end,CreditSettlement.payment_method=='CASH')) or 0
+        refund_cash=self.session.scalar(select(func.coalesce(func.sum(ReturnPayment.amount),0)).join(Return, Return.id==ReturnPayment.return_id).where(Return.branch_id==day.branch_id,ReturnPayment.payment_datetime>=day_start,ReturnPayment.payment_datetime<day_end,ReturnPayment.payment_method=='CASH',Return.status=='COMPLETED')) or 0
         reloads=self.session.scalar(select(func.coalesce(func.sum(ReloadEntry.amount),0)).where(ReloadEntry.day_session_id==day.id)) or 0
-        other=self.session.scalar(select(func.coalesce(func.sum(OtherCashIn.amount),0)).where(OtherCashIn.day_session_id==day.id)) or 0
+        other_cash=self.session.scalar(select(func.coalesce(func.sum(OtherCashIn.amount),0)).where(OtherCashIn.day_session_id==day.id)) or 0
+        other_income_drawer=self.session.scalar(select(func.coalesce(func.sum(OtherIncome.amount),0)).where(OtherIncome.branch_id==day.branch_id,OtherIncome.income_date==day.business_date,OtherIncome.status=='APPROVED',OtherIncome.payment_method=='CASH',OtherIncome.deduct_from_drawer.is_(True))) or 0
+        expense_drawer=self.session.scalar(select(func.coalesce(func.sum(Expense.amount),0)).where(Expense.branch_id==day.branch_id,Expense.expense_date==day.business_date,Expense.status=='APPROVED',Expense.payment_method=='CASH',Expense.deduct_from_drawer.is_(True))) or 0
+        other=Decimal(other_cash)+Decimal(other_income_drawer)-Decimal(expense_drawer)
         return self.money(day.opening_cash+Decimal(cash_sales)+Decimal(repair_cash)+Decimal(settlement_cash)-Decimal(refund_cash)+Decimal(reloads)+Decimal(other))
     def end_day(self, *, day_session_id,user_id,version: int | None = None,actual_cash,denominations=None,reason,note=None)->DayEndResult:
         day=self.session.scalar(select(DaySession).where(DaySession.id==day_session_id).with_for_update())

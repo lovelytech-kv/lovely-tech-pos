@@ -12,6 +12,7 @@ from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.time import local_date
 from app.fifo.engine import FifoEngine
 from app.models.inventory import DamageLossRecord, FifoAllocation, PurchaseLot, StockMovement, SerializedUnit
 from app.models.sales import Exchange, Return, ReturnLine, ReturnPayment, Sale, SaleLine
@@ -302,7 +303,7 @@ class ReturnService:
         sale = self.session.scalar(select(Sale).where(Sale.id == request.original_sale_id).with_for_update())
         if sale is None or sale.branch_id != request.branch_id or sale.status != "COMPLETED":
             raise ReturnValidationError("Original sale is not available for return")
-        if not request.admin_override and (now.date() - sale.sale_datetime.date()).days > 7:
+        if not request.admin_override and (local_date(now) - local_date(sale.sale_datetime)).days > 7:
             raise ReturnValidationError("Return is outside the normal 7-day window")
 
         # Validate and aggregate the whole request before mutating anything.
