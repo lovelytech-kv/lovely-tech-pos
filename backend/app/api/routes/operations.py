@@ -11,7 +11,7 @@ from app.core.time import today_local
 from app.models.master import User
 from app.schemas.api import *
 from app.services.repairs import RepairService, RepairCreateRequest, RepairPaymentInput, RepairPartInput, RepairValidationError
-from app.services.day_finance import DayFinanceService, DayFinanceError
+from app.services.day_finance import DayFinanceService, DayFinanceError, DaySessionConflictError
 from app.services.approvals import ApprovalService, ApprovalError
 from app.services.settlements import SettlementService, SettlementError
 from app.models.sales import RepairWarranty, Repair
@@ -46,6 +46,8 @@ def _close_backup_gate(db: Session, user: User, what: str):
 def commit_or_400(db, fn):
     try:
         result=fn(); db.commit(); return result
+    except DaySessionConflictError as e:
+        db.rollback(); raise HTTPException(409,str(e))
     except (RepairValidationError,DayFinanceError,ApprovalError,SettlementError,ValueError) as e:
         db.rollback(); raise HTTPException(400,str(e))
 
@@ -114,7 +116,11 @@ def day_continue(payload:DateRangeIn,user:User=Depends(require_permission('DAY_M
 
 @router.post('/day/reload', dependencies=[Depends(require_permission('DAY_MANAGE'))])
 def day_reload(payload:ReloadIn,user:User=Depends(require_permission('DAY_MANAGE')),db:Session=Depends(db_session)):
-    r=commit_or_400(db,lambda:DayFinanceService(db).add_reload(day_session_id=payload.day_session_id,user_id=user.id,provider=payload.provider,amount=payload.amount,note=payload.note)); return {'reload_id':str(r.id),'amount':r.amount,'provider':r.provider}
+    from app.models.finance import DaySession
+    day=db.get(DaySession,payload.day_session_id)
+    if not day or day.branch_id != user.branch_id:
+        raise HTTPException(404,'Day session not found')
+    r=commit_or_400(db,lambda:DayFinanceService(db).add_reload(day_session_id=payload.day_session_id,user_id=user.id,provider=payload.provider,amount=payload.amount,note=payload.note,branch_id=user.branch_id)); return {'reload_id':str(r.id),'amount':r.amount,'provider':r.provider}
 
 @router.post('/day/cash-in', dependencies=[Depends(require_permission('DAY_MANAGE'))])
 def day_cash_in(payload:CashInIn,user:User=Depends(require_permission('DAY_MANAGE')),db:Session=Depends(db_session)):

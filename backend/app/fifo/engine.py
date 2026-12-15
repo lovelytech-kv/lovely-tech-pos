@@ -119,7 +119,8 @@ class FifoEngine:
         pools = list(self.session.scalars(
             select(FifoAllocation).where(
                 FifoAllocation.purchase_lot_id.is_(None),
-                FifoAllocation.allocation_status == "ADJUSTMENT_POOL",
+                FifoAllocation.allocation_status.in_(("ADJUSTMENT_POOL", "WARRANTY_REPLACEMENT_POOL")),
+                FifoAllocation.allocated_quantity > ZERO,
                 FifoAllocation.stock_movement_id != movement.id,
             ).join(StockMovement, StockMovement.id == FifoAllocation.stock_movement_id).where(
                 StockMovement.branch_id == branch_id, StockMovement.item_id == item_id,
@@ -163,12 +164,21 @@ class FifoEngine:
                 break
             take = min(remaining, Decimal(pool.allocated_quantity))
             unit_cost = Decimal(pool.allocated_unit_cost or ZERO)
+            pool_status = pool.allocation_status
             pool.allocated_quantity -= take
             if pool.allocated_quantity == ZERO:
-                self.session.delete(pool)
+                if pool_status == "WARRANTY_REPLACEMENT_POOL":
+                    # Preserve the replacement cost lineage row even after the
+                    # whole pool is consumed so claim -> replacement -> sale
+                    # remains traceable.
+                    pool.allocation_status = "WARRANTY_REPLACEMENT_CONSUMED"
+                else:
+                    self.session.delete(pool)
             self.session.add(FifoAllocation(
                 stock_movement_id=movement.id, purchase_lot_id=None, allocated_quantity=take,
-                allocated_unit_cost=unit_cost, allocation_status="ADJUSTMENT_ALLOCATED", created_at=now,
+                allocated_unit_cost=unit_cost,
+                allocation_status=("WARRANTY_REPLACEMENT_ALLOCATED" if pool_status == "WARRANTY_REPLACEMENT_POOL" else "ADJUSTMENT_ALLOCATED"),
+                created_at=now,
             ))
             remaining -= take; allocated += take; total_cost += take * unit_cost
 

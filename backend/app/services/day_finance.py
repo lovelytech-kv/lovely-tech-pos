@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.models.finance import DayEnd, DaySession, OtherCashIn, ReloadEntry
 from app.core.time import local_day_bounds
@@ -17,6 +18,7 @@ from app.services.ledger import (
 CENT=Decimal('0.01')
 ZERO=Decimal('0')
 class DayFinanceError(ValueError): pass
+class DaySessionConflictError(DayFinanceError): pass
 @dataclass(frozen=True)
 class DayStartResult:
     day_session_id: uuid.UUID
@@ -65,10 +67,18 @@ class DayFinanceService:
         return self.session.scalar(select(DaySession).where(DaySession.branch_id==branch_id,DaySession.business_date==business_date,DaySession.status.in_(['OPEN','SHIFT_ENDED'])).with_for_update())
     def start_day(self, *, branch_id, user_id, business_date: date, opening_cash: Decimal, denominations=None, note=None):
         if opening_cash<ZERO: raise DayFinanceError('Opening cash cannot be negative')
-        if self._open(branch_id,business_date): raise DayFinanceError('Business day is already open')
+        if self._open(branch_id,business_date): raise DaySessionConflictError('Business day is already open')
         normalized_denoms = self.validate_denominations(denominations, opening_cash, field_name='Opening cash')
         row=DaySession(branch_id=branch_id,business_date=business_date,started_at=datetime.now(timezone.utc),started_by=user_id,status='OPEN',opening_cash=self.money(opening_cash),opening_note=note,opening_denominations=normalized_denoms)
-        self.session.add(row); self.session.flush(); return DayStartResult(row.id,row.business_date,row.opening_cash)
+        try:
+            with self.session.begin_nested():
+                self.session.add(row); self.session.flush()
+        except IntegrityError as exc:
+            constraint = str(getattr(exc, 'orig', exc)).lower()
+            if 'uq_day_sessions_branch_date' in constraint or 'day_sessions' in constraint:
+                raise DaySessionConflictError('Business day is already open') from exc
+            raise
+        return DayStartResult(row.id,row.business_date,row.opening_cash)
     def continue_day(self, *, branch_id, business_date: date):
         row=self._open(branch_id,business_date)
         if not row: raise DayFinanceError('No open business day')
@@ -99,12 +109,14 @@ class DayFinanceService:
         self.session.add(__import__('app.models.security',fromlist=['AuditLog']).AuditLog(branch_id=branch_id,actor_user_id=user_id,action_type='DAY_REOPENED',entity_type='DAY_SESSION',entity_id=row.id,timestamp=datetime.now(timezone.utc),reason='Admin reopened closed business day',source_transaction_id=row.id))
         self.session.flush(); return row
 
-    def add_reload(self, *, day_session_id, user_id, provider, amount, note=None):
+    def add_reload(self, *, day_session_id, user_id, provider, amount, note=None, branch_id=None):
         if amount<=ZERO: raise DayFinanceError('Reload amount must be positive')
         if provider not in {'Dialog', 'Airtel', 'Mobitel', 'Hutch'}:
             raise DayFinanceError('Unsupported reload provider')
+        if branch_id is None: raise DayFinanceError('Branch is required to record reload')
         day=self.session.scalar(select(DaySession).where(DaySession.id==day_session_id).with_for_update())
         if not day or day.status not in {'OPEN','SHIFT_ENDED'}: raise DayFinanceError('Day is not open')
+        if day.branch_id != branch_id: raise DayFinanceError('Day session does not belong to this branch')
         existing=self.session.scalar(select(ReloadEntry).where(ReloadEntry.day_session_id==day.id).with_for_update())
         if existing is not None:
             raise DayFinanceError('Reload has already been entered for this business day')
