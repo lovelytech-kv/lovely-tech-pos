@@ -183,9 +183,19 @@ def expected_counts(db) -> dict[str, int]:
 
     repair_sources = 0
     for repair in db.scalars(select(Repair)):
-        if repair.status in ledger.REPAIR_POSTING_STATUSES:
-            repair_sources += 1
-        elif repair.status == "CANCELLED" and audit_timestamp(db, "REPAIR_DELIVERED", repair.id):
+        should_post = repair.status in ledger.REPAIR_POSTING_STATUSES or (
+            repair.status == "CANCELLED" and audit_timestamp(db, "REPAIR_DELIVERED", repair.id)
+        )
+        if not should_post:
+            continue
+        # A zero-value repair intentionally posts no ledger row (amounts must be > 0).
+        revenue = repair.final_amount if repair.final_amount is not None else repair.total_amount
+        parts = list(db.scalars(select(RepairPart).where(RepairPart.repair_id == repair.id)))
+        parts_cost = sum(
+            (money(part.fifo_cost) for part in parts if (part.status or "").upper() == "USED"),
+            ZERO,
+        )
+        if money(revenue) > ZERO or parts_cost > ZERO:
             repair_sources += 1
     counts["REPAIR"] = repair_sources
 

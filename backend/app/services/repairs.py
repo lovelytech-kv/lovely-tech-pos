@@ -94,6 +94,8 @@ class RepairService:
         "RETURNED TO CUSTOMER": set(),
         "CANCELLED": set(),
     }
+    # Parts and amounts may only change before the repair is delivered/cancelled.
+    ACTIVE_STATUSES = {"RECEIVED", "CHECKING", "WAITING FOR CUSTOMER", "WAITING FOR PART", "REPAIRING", "READY"}
     PAYMENT_METHODS = {"CASH","CARD","ONLINE"}
 
     def __init__(self, session: Session):
@@ -235,7 +237,8 @@ class RepairService:
         if inp.quantity <= ZERO: raise RepairValidationError("Part quantity must be greater than zero")
         if inp.charge_amount < ZERO: raise RepairValidationError("Part charge cannot be negative")
         repair = self.session.scalar(select(Repair).where(Repair.id == repair_id, Repair.branch_id == branch_id).with_for_update())
-        if repair is None or repair.status == "CANCELLED": raise RepairValidationError("Repair is not available")
+        if repair is None or repair.status not in self.ACTIVE_STATUSES:
+            raise RepairValidationError(f"Repair parts cannot be added while repair is {repair.status if repair else 'missing'}")
         part_id = uuid.uuid4()
         allocation = self.fifo.consume(branch_id=branch_id, item_id=inp.item_id, quantity=inp.quantity, source_type="REPAIR_PART", source_id=part_id, occurred_at=datetime.now(timezone.utc), reason=f"Repair {repair.repair_no}")
         # stock_movement_id must reference the StockMovement row the FIFO engine actually created
@@ -255,6 +258,8 @@ class RepairService:
         part = self.session.scalar(select(RepairPart).where(RepairPart.id==part_id, RepairPart.repair_id==repair_id).with_for_update())
         if repair is None or part is None:
             raise RepairValidationError("Repair part not found")
+        if repair.status not in self.ACTIVE_STATUSES:
+            raise RepairValidationError(f"Repair parts cannot be removed while repair is {repair.status}")
         if part.status != "USED":
             raise RepairValidationError("Only currently used parts can be removed")
         now=datetime.now(timezone.utc)
@@ -300,6 +305,7 @@ class RepairService:
                 return existing
         repair = self.session.scalar(select(Repair).where(Repair.id == repair_id, Repair.branch_id == branch_id).with_for_update())
         if repair is None: raise RepairValidationError("Repair not found")
+        if repair.status == "CANCELLED": raise RepairValidationError("Cannot add a payment to a cancelled repair")
         payment = RepairPayment(repair_id=repair.id, payment_method=method, amount=self.money(inp.amount), payment_datetime=datetime.now(timezone.utc), reference=inp.reference, proof_reference=inp.reference, proof_no=NumberingService.next_number(self.session, "REC", str(branch_id)), payment_type=inp.payment_type, idempotency_key=idempotency_key)
         self.session.add(payment); self.session.flush()
         self._audit(branch_id, actor_user_id, "REPAIR_PAYMENT_ADDED", repair, payment.payment_datetime, {"amount": str(payment.amount), "method": method})
@@ -381,6 +387,8 @@ class RepairService:
         repair = self.session.scalar(select(Repair).where(Repair.id == repair_id, Repair.branch_id == branch_id).with_for_update())
         if repair is None: raise RepairValidationError("Repair not found")
         if version is not None and repair.version != version: raise RepairValidationError("Repair changed; reload before editing")
+        if repair.status not in self.ACTIVE_STATUSES:
+            raise RepairValidationError(f"Repair amounts cannot be finalized while repair is {repair.status}")
         repair.final_amount = self.money(final_amount); repair.total_amount = self.money(final_amount); repair.labour_amount = self.money(labour_amount)
         repair.repair_invoice_ref = repair_invoice_ref; repair.description_amount = description_amount; repair.hand_over_date = hand_over_date
         if repair.warranty_period and (hand_over_date or today_local()):

@@ -67,7 +67,7 @@ def purchase_history(user: User = Depends(require_permission('PURCHASE_COST')), 
         .join(Item, Item.id == PurchaseLine.item_id)
         .where(Purchase.branch_id == user.branch_id)
         .order_by(Purchase.purchase_date.desc(), Purchase.created_at.desc(), PurchaseLine.created_at)
-        .limit(500)
+        .limit(5000)
     ).all()
     return [
         PurchaseHistoryLineOut(
