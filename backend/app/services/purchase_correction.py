@@ -9,11 +9,14 @@ from sqlalchemy.orm import Session
 from app.models.inventory import Purchase, PurchaseLine, PurchaseLot, FifoAllocation, StockMovement
 from app.models.master import Item, ItemType
 from app.models.security import AuditLog
-from app.models.sales import Payment, Sale, SaleLine, RepairPart
+from app.models.sales import Payment, Repair, RepairPart, Return, ReturnLine, Sale, SaleLine
 from app.fifo.replay import FifoReplayService, FifoReplayError
 from app.services.ledger import (
+    REPAIR_POSTING_STATUSES,
     adjust_source_amount,
     build_purchase_movements,
+    build_repair_delivered_movements,
+    build_return_movements,
     build_sale_movements,
     has_source_entries,
 )
@@ -40,6 +43,8 @@ def recalculate_dependent_costs(session: Session, lot_id, new_cost: Decimal) -> 
         ).with_for_update()
     ))
     affected_sales: set = set()
+    affected_sale_lines: set = set()
+    affected_parts: set = set()
     affected_repairs: set = set()
     changed_quantity = Decimal("0")
     for allocation in allocations:
@@ -52,8 +57,10 @@ def recalculate_dependent_costs(session: Session, lot_id, new_cost: Decimal) -> 
             line = session.scalar(select(SaleLine).where(SaleLine.id == movement.source_id))
             if line:
                 affected_sales.add(line.sale_id)
+                affected_sale_lines.add(line.id)
         elif movement.source_type == "REPAIR_PART":
-            affected_repairs.add(movement.source_id)
+            # REPAIR_PART movements store the RepairPart id in source_id.
+            affected_parts.add(movement.source_id)
 
     # autoflush is disabled for this app: persist the repriced allocations before re-summing them.
     session.flush()
@@ -71,19 +78,41 @@ def recalculate_dependent_costs(session: Session, lot_id, new_cost: Decimal) -> 
         sale.total_cost = Decimal(sale_cost or 0).quantize(Decimal("0.01"))
 
     # RepairPart stores its FIFO cost as a denormalized field for quick display.
-    for movement_id in affected_repairs:
-        part = session.scalar(select(RepairPart).where(RepairPart.stock_movement_id == movement_id).with_for_update())
+    for part_id in affected_parts:
+        part = session.scalar(select(RepairPart).where(RepairPart.id == part_id).with_for_update())
         if not part:
             continue
+        movement_id = part.stock_movement_id
         total = session.scalar(
             select(func.coalesce(func.sum(FifoAllocation.allocated_quantity * FifoAllocation.allocated_unit_cost), 0))
             .where(FifoAllocation.stock_movement_id == movement_id, FifoAllocation.allocated_unit_cost.is_not(None))
-        )
+        ) if movement_id else Decimal("0")
         part.fifo_cost = Decimal(total or 0).quantize(Decimal("0.01"))
+        affected_repairs.add(part.repair_id)
+
+    affected_returns: set = set()
+    if affected_sale_lines:
+        affected_returns = set(session.scalars(
+            select(ReturnLine.return_id)
+            .join(Return, Return.id == ReturnLine.return_id)
+            .where(
+                ReturnLine.original_sale_line_id.in_(affected_sale_lines),
+                Return.status == "COMPLETED",
+            )
+        ))
 
     session.flush()
-    _post_cost_adjustments(session, lot_id, affected_sales)
-    return {"allocation_count": len(allocations), "quantity": changed_quantity, "sale_count": len(affected_sales), "repair_part_count": len(affected_repairs)}
+    _post_cost_adjustments(
+        session, lot_id, affected_sales,
+        affected_repair_ids=affected_repairs,
+        affected_return_ids=affected_returns,
+    )
+    return {
+        "allocation_count": len(allocations),
+        "quantity": changed_quantity,
+        "sale_count": len(affected_sales),
+        "repair_part_count": len(affected_parts),
+    }
 
 
 def _adjust_rows(session: Session, rows: list[dict]) -> int:
@@ -112,7 +141,10 @@ def _adjust_rows(session: Session, rows: list[dict]) -> int:
     return posted
 
 
-def _post_cost_adjustments(session: Session, lot_id, affected_sale_ids=()) -> None:
+def _post_cost_adjustments(
+    session: Session, lot_id, affected_sale_ids=(),
+    *, affected_repair_ids=(), affected_return_ids=(),
+) -> None:
     """Keep the append-only ledger aligned after a purchase cost correction."""
     lot = session.get(PurchaseLot, lot_id)
     if lot is not None:
@@ -130,6 +162,20 @@ def _post_cost_adjustments(session: Session, lot_id, affected_sale_ids=()) -> No
         lines = list(session.scalars(select(SaleLine).where(SaleLine.sale_id == sale.id)))
         payments = list(session.scalars(select(Payment).where(Payment.sale_id == sale.id)))
         _adjust_rows(session, build_sale_movements(sale, lines, payments))
+
+    for repair_id in affected_repair_ids:
+        repair = session.get(Repair, repair_id)
+        if repair is None or repair.status not in REPAIR_POSTING_STATUSES:
+            continue
+        parts = list(session.scalars(select(RepairPart).where(RepairPart.repair_id == repair.id)))
+        _adjust_rows(session, build_repair_delivered_movements(repair, parts))
+
+    for return_id in affected_return_ids:
+        ret = session.get(Return, return_id)
+        if ret is None or ret.status != "COMPLETED":
+            continue
+        lines = list(session.scalars(select(ReturnLine).where(ReturnLine.return_id == ret.id)))
+        _adjust_rows(session, build_return_movements(ret, lines))
 
 
 class PurchaseCorrectionService:
@@ -213,6 +259,11 @@ class PurchaseCorrectionService:
             movement = StockMovement(branch_id=lot.branch_id, item_id=lot.item_id, source_type="PURCHASE_CORRECTION", source_id=line.id, quantity_delta=-reduce_qty, occurred_at=now, reason=reason)
             self.session.add(movement); self.session.flush()
             self.session.add(FifoAllocation(stock_movement_id=movement.id, purchase_lot_id=lot.id, allocated_quantity=reduce_qty, allocated_unit_cost=lot.unit_cost, allocation_status="PURCHASE_QUANTITY_CORRECTION", created_at=now))
+        # Keep the purchase CASH_OUT ledger aligned with the corrected total
+        # (the increase path also refreshes dependent costs above; the second
+        # adjustment check is a no-op when already aligned).
+        self.session.flush()
+        _post_cost_adjustments(self.session, lot.id)
         if actor_user_id:
             self.session.add(AuditLog(branch_id=lot.branch_id, actor_user_id=actor_user_id, action_type="PURCHASE_QUANTITY_CORRECTED", entity_type="PURCHASE_LINE", entity_id=line.id, timestamp=now, reason=reason, before_json={"quantity":str(old)}, after_json={"quantity":str(new)}, source_transaction_id=line.id))
         self.session.flush()
