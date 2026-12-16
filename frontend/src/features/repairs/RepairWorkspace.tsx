@@ -8,6 +8,7 @@ import { toast } from '../../ui/toast';
 import { printHtml } from '../../lib/printHtml';
 import { notifyCashChanged } from '../../lib/cashEvents';
 import { UnitPickerModal, type AvailableUnit } from '../../components/UnitPickerModal';
+import { ConsumablePickerModal } from '../../components/ConsumablePickerModal';
 
 export type RepairRow = {
   repair_id: string;
@@ -36,7 +37,20 @@ type RepairDetail = RepairRow & {
   description_amount?: string | null;
   hand_over_date?: string | null;
   parts: RepairPart[];
+  consumables?: RepairConsumable[];
   payments: RepairPayment[];
+};
+
+export type RepairConsumable = {
+  id: string;
+  item_id: string;
+  item_code?: string | null;
+  description?: string | null;
+  quantity: string | number;
+  fifo_cost: string | number | null;
+  notes?: string | null;
+  created_by?: string | null;
+  created_at?: string | null;
 };
 
 type RepairPart = {
@@ -492,7 +506,9 @@ function RepairDetailPanel({
   const [partOverrideReason, setPartOverrideReason] = useState('');
   const [partInlineError, setPartInlineError] = useState('');
   const [warranty, setWarranty] = useState<any>(null);
+  const [consumablePickerOpen, setConsumablePickerOpen] = useState(false);
   const modal = useModal();
+  const canEditConsumables = ['RECEIVED', 'CHECKING', 'WAITING FOR CUSTOMER', 'WAITING FOR PART', 'REPAIRING', 'READY'].includes(detail.status);
   const selectedPartItem = partItems.find((item) => item.item_id === partItemId) || null;
   const selectedPartTracking = partTrackingMethod(selectedPartItem);
   const selectedPartIsImei = !!selectedPartItem && selectedPartTracking === 'IMEI';
@@ -680,6 +696,30 @@ function RepairDetailPanel({
     );
   }
 
+  async function attachConsumable(itemId: string, quantity: string) {
+    await onAction(`/repairs/${detail.repair_id}/consumable`, {
+      item_id: itemId,
+      quantity,
+      notes: null,
+    });
+    toast.success('Consumable added');
+  }
+
+  async function removeConsumable(consumable: RepairConsumable) {
+    const reason = await modal.prompt({
+      title: 'Remove Consumable',
+      message: 'Enter the reason for removing this consumable (stock will be restored).',
+      placeholder: 'Reason',
+      confirmText: 'Remove Consumable',
+    });
+    if (!reason?.trim()) return;
+    await onAction(
+      `/repairs/${detail.repair_id}/consumable/${consumable.id}/remove`,
+      { reason: reason.trim() },
+    );
+    toast.success('Consumable removed');
+  }
+
   async function reversePayment(payment: RepairPayment) {
     const reason = await modal.prompt({
       title: 'Reverse / Refund Payment',
@@ -778,6 +818,15 @@ function RepairDetailPanel({
             damaged removals go through Admin damage review.
           </p>
         </div>
+        {canEditConsumables && (
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            onClick={() => setConsumablePickerOpen(true)}
+          >
+            Add Consumable
+          </button>
+        )}
       </div>
 
       <div className="form-grid compact">
@@ -932,6 +981,38 @@ function RepairDetailPanel({
 
       <div className="section-divider" />
 
+      <h4>Consumables</h4>
+      <p className="muted">
+        Shop supplies used during this repair. They are deducted from stock as internal use
+        and are not added to the customer bill.
+      </p>
+      <div className="list-stack">
+        {(detail.consumables ?? []).length === 0 && <p className="muted">No consumables used yet.</p>}
+        {(detail.consumables ?? []).map((consumable) => (
+          <div className="stock-row" key={consumable.id}>
+            <span>
+              <b>{consumable.item_code || consumable.item_id}</b>
+              {consumable.description ? ` · ${consumable.description}` : ''} · Qty {consumable.quantity}
+              {consumable.notes ? ` · ${consumable.notes}` : ''}
+            </span>
+            {isAdmin && consumable.fifo_cost != null && (
+              <span><small>FIFO Rs. {money(consumable.fifo_cost)}</small></span>
+            )}
+            {canEditConsumables && (
+              <button
+                type="button"
+                className="btn-danger btn-sm"
+                onClick={() => void removeConsumable(consumable)}
+              >
+                Remove
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+
+      <div className="section-divider" />
+
       <h4>Labor charge</h4>
       <p className="muted">Add labour without a physical part — no FIFO stock is consumed.</p>
       <div className="form-grid compact">
@@ -1049,6 +1130,14 @@ function RepairDetailPanel({
           <b>{warranty.status}</b> · {warranty.start_date} →{' '}
           {warranty.expiry_date || 'No expiry'} · {warranty.warranty_period}
         </div>
+      )}
+      {consumablePickerOpen && (
+        <ConsumablePickerModal
+          repairId={detail.repair_id}
+          onAttach={attachConsumable}
+          onClose={() => setConsumablePickerOpen(false)}
+          onError={onError}
+        />
       )}
       {unitPickerOpen && selectedPartItem && (
         <UnitPickerModal

@@ -15,13 +15,15 @@ from app.core.time import today_local
 from app.fifo.engine import FifoEngine
 from app.models.inventory import DamageLossRecord, FifoAllocation, PurchaseLot, SerializedUnit, StockMovement
 from app.models.master import Item, User
-from app.models.sales import Repair, RepairPart, RepairPayment, RepairWarranty
+from app.models.sales import Repair, RepairConsumable, RepairPart, RepairPayment, RepairWarranty
 from app.models.security import AuditLog, DocumentEvent, IdempotencyKey
 from app.services.numbering import NumberingService
 from app.services.unit_tracking import fifo_next_lot_id
 from app.services.ledger import (
     build_damage_loss_movements,
     build_repair_cancel_movements,
+    build_repair_consumable_loss_movements,
+    build_repair_consumable_reversal_movements,
     build_repair_delivered_movements,
     build_repair_payment_movements,
     post_ledger_entries,
@@ -68,6 +70,12 @@ class RepairPartInput:
     serialized_unit_id: uuid.UUID | None = None
     admin_override: bool = False
     override_reason: str | None = None
+
+@dataclass(frozen=True)
+class RepairConsumableInput:
+    item_id: uuid.UUID
+    quantity: Decimal
+    notes: str | None = None
 
 @dataclass(frozen=True)
 class RepairPaymentInput:
@@ -227,8 +235,9 @@ class RepairService:
         if repair is None:
             raise RepairValidationError("Repair not found")
         parts = self.session.scalars(select(RepairPart).where(RepairPart.repair_id == repair.id).order_by(RepairPart.created_at.asc())).all()
+        consumables = self.session.scalars(select(RepairConsumable).where(RepairConsumable.repair_id == repair.id).order_by(RepairConsumable.created_at.asc())).all()
         payments = self.session.scalars(select(RepairPayment).where(RepairPayment.repair_id == repair.id).order_by(RepairPayment.payment_datetime.asc())).all()
-        part_item_ids = {x.item_id for x in parts}
+        part_item_ids = {x.item_id for x in parts} | {x.item_id for x in consumables}
         part_items = {i.id: i for i in self.session.scalars(select(Item).where(Item.id.in_(part_item_ids))).all()} if part_item_ids else {}
         unit_ids = {x.serialized_unit_id for x in parts if x.serialized_unit_id}
         part_units = {u.id: u for u in self.session.scalars(select(SerializedUnit).where(SerializedUnit.id.in_(unit_ids))).all()} if unit_ids else {}
@@ -242,6 +251,7 @@ class RepairService:
             "repair_invoice_ref": repair.repair_invoice_ref, "description_amount": repair.description_amount,
             "outstanding": self.outstanding(repair.id, branch_id),
             "parts": [{"id": str(x.id), "item_id": str(x.item_id), "item_code": part_items[x.item_id].item_code if x.item_id in part_items else None, "description": part_items[x.item_id].description if x.item_id in part_items else None, "quantity": x.quantity, "charge_amount": x.charge_amount, "fifo_cost": x.fifo_cost if include_costs else None, "status": x.status, "notes": x.notes, "serialized_unit_id": str(x.serialized_unit_id) if x.serialized_unit_id else None, "serial_number": part_units[x.serialized_unit_id].serial_number if x.serialized_unit_id and x.serialized_unit_id in part_units else None} for x in parts],
+            "consumables": [{"id": str(x.id), "item_id": str(x.item_id), "item_code": part_items[x.item_id].item_code if x.item_id in part_items else None, "description": part_items[x.item_id].description if x.item_id in part_items else None, "quantity": x.quantity, "fifo_cost": x.fifo_cost if include_costs else None, "notes": x.notes, "created_by": str(x.created_by), "created_at": x.created_at} for x in consumables],
             "payments": [{"id": str(x.id), "method": x.payment_method, "amount": x.amount, "payment_datetime": x.payment_datetime, "reference": x.reference, "proof_no": x.proof_no, "payment_type": x.payment_type, "reversal_of_id": str(x.reversal_of_id) if x.reversal_of_id else None} for x in payments],
         }
 
@@ -314,6 +324,101 @@ class RepairService:
             ))
         return part
 
+
+    def add_consumable(self, repair_id: uuid.UUID, branch_id: uuid.UUID, actor_user_id: uuid.UUID, inp: RepairConsumableInput) -> RepairConsumable:
+        if inp.quantity <= ZERO:
+            raise RepairValidationError("Consumable quantity must be greater than zero")
+        repair = self.session.scalar(select(Repair).where(Repair.id == repair_id, Repair.branch_id == branch_id).with_for_update())
+        if repair is None:
+            raise RepairValidationError("Repair not found")
+        if repair.status not in self.ACTIVE_STATUSES:
+            raise RepairValidationError(f"Repair consumables cannot be added while repair is {repair.status}")
+        item = self.session.scalar(select(Item).where(Item.id == inp.item_id).with_for_update())
+        if item is None:
+            raise RepairValidationError("Item not found")
+        if not item.is_active:
+            raise RepairValidationError("Item is inactive")
+        if (item.item_kind or "POS").strip().upper() != "CONSUMABLE":
+            raise RepairValidationError("Only CONSUMABLE items can be attached as repair consumables")
+        tracking_method = (item.tracking_method or "QUANTITY_FIFO").strip().upper()
+        if tracking_method != "QUANTITY_FIFO":
+            raise RepairValidationError("Consumables must use QUANTITY_FIFO tracking")
+        now = datetime.now(timezone.utc)
+        consumable_id = uuid.uuid4()
+        allocation = self.fifo.consume(
+            branch_id=branch_id, item_id=inp.item_id, quantity=inp.quantity,
+            source_type="REPAIR_CONSUMABLE", source_id=consumable_id,
+            occurred_at=now, reason=f"Repair {repair.repair_no}",
+        )
+        row = RepairConsumable(
+            id=consumable_id, repair_id=repair.id, item_id=inp.item_id,
+            quantity=inp.quantity, fifo_cost=self.money(allocation.total_cost),
+            stock_movement_id=allocation.movement_id, notes=inp.notes,
+            created_by=actor_user_id, created_at=now,
+        )
+        self.session.add(row); self.session.flush()
+        self._audit(branch_id, actor_user_id, "REPAIR_CONSUMABLE_ADDED", repair, now, {
+            "consumable_id": str(row.id), "item_id": str(inp.item_id),
+            "quantity": str(inp.quantity), "fifo_cost": str(row.fifo_cost),
+        })
+        post_ledger_entries(self.session, build_repair_consumable_loss_movements(row, repair, occurred_at=now))
+        return row
+
+    def remove_consumable(self, repair_id: uuid.UUID, consumable_id: uuid.UUID, branch_id: uuid.UUID, actor_user_id: uuid.UUID, *, reason: str) -> RepairConsumable:
+        reason = (reason or "").strip()
+        if not reason:
+            raise RepairValidationError("Removal reason is required")
+        repair = self.session.scalar(select(Repair).where(Repair.id == repair_id, Repair.branch_id == branch_id).with_for_update())
+        consumable = self.session.scalar(select(RepairConsumable).where(RepairConsumable.id == consumable_id, RepairConsumable.repair_id == repair_id).with_for_update())
+        if repair is None or consumable is None:
+            raise RepairValidationError("Repair consumable not found")
+        if repair.status not in self.ACTIVE_STATUSES:
+            raise RepairValidationError(f"Repair consumables cannot be removed while repair is {repair.status}")
+        now = datetime.now(timezone.utc)
+        movement = self.session.scalar(select(StockMovement).where(StockMovement.id == consumable.stock_movement_id).with_for_update()) if consumable.stock_movement_id else None
+        if movement is not None:
+            allocations = list(self.session.scalars(
+                select(FifoAllocation)
+                .where(FifoAllocation.stock_movement_id == movement.id, FifoAllocation.purchase_lot_id.is_not(None))
+                .order_by(FifoAllocation.created_at.desc(), FifoAllocation.id.desc())
+                .with_for_update()
+            ))
+            remaining = Decimal(consumable.quantity)
+            reverse = StockMovement(
+                branch_id=branch_id, item_id=consumable.item_id,
+                source_type="REPAIR_CONSUMABLE_RETURN", source_id=repair_id,
+                quantity_delta=consumable.quantity, occurred_at=now,
+                reason=f"Repair consumable removed: {reason}",
+            )
+            self.session.add(reverse); self.session.flush()
+            for alloc in allocations:
+                if remaining <= ZERO:
+                    break
+                take = min(remaining, Decimal(alloc.allocated_quantity))
+                lot = self.session.scalar(select(PurchaseLot).where(PurchaseLot.id == alloc.purchase_lot_id).with_for_update())
+                if lot:
+                    lot.remaining_quantity = Decimal(lot.remaining_quantity) + take
+                    lot.is_closed = False
+                    self.session.add(FifoAllocation(
+                        stock_movement_id=reverse.id, purchase_lot_id=lot.id,
+                        allocated_quantity=take, allocated_unit_cost=lot.unit_cost,
+                        allocation_status="REPAIR_CONSUMABLE_RETURN", created_at=now,
+                    ))
+                    remaining -= take
+            if remaining > ZERO:
+                self.session.add(FifoAllocation(
+                    stock_movement_id=reverse.id, purchase_lot_id=None,
+                    allocated_quantity=remaining, allocated_unit_cost=None,
+                    allocation_status="UNRESOLVED_REPAIR_CONSUMABLE_RETURN", created_at=now,
+                ))
+        post_ledger_entries(self.session, build_repair_consumable_reversal_movements(consumable, repair, reason=reason, created_by=actor_user_id, occurred_at=now))
+        self._audit(branch_id, actor_user_id, "REPAIR_CONSUMABLE_REMOVED", repair, now, {
+            "consumable_id": str(consumable.id), "item_id": str(consumable.item_id),
+            "quantity": str(consumable.quantity), "fifo_cost": str(consumable.fifo_cost), "reason": reason,
+        })
+        self.session.delete(consumable)
+        self.session.flush()
+        return consumable
 
     def remove_part(self, repair_id: uuid.UUID, part_id: uuid.UUID, branch_id: uuid.UUID, actor_user_id: uuid.UUID, *, condition: str, reason: str) -> RepairPart:
         if condition not in {"GOOD", "DAMAGED"}:

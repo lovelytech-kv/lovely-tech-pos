@@ -140,7 +140,7 @@ class Item(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     warranty_defaults = relationship("WarrantyDefault", back_populates="item")
     __table_args__ = (
         CheckConstraint("master_sale_price IS NULL OR master_sale_price >= 0", name="ck_items_sale_price_nonnegative"),
-        CheckConstraint("item_kind IN ('POS', 'REPAIR')", name="ck_items_item_kind"),
+        CheckConstraint("item_kind IN ('POS', 'REPAIR', 'CONSUMABLE')", name="ck_items_item_kind"),
         CheckConstraint(
             "tracking_method IN ('QUANTITY_FIFO', 'INDIVIDUAL_UNIT', 'IMEI')",
             name="ck_items_tracking_method",

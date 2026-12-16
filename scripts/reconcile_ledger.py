@@ -48,6 +48,7 @@ from app.models.sales import (  # noqa: E402
     OtherIncome,
     Payment,
     Repair,
+    RepairConsumable,
     RepairPart,
     RepairPayment,
     Return,
@@ -102,21 +103,25 @@ def audit_timestamp(db, action_type: str, entity_id):
     )
 
 
-def restock_prior_status(db, record_id):
+def _json_obj(raw):
     import json
 
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return {}
+    return raw or {}
+
+
+def restock_prior_status(db, record_id):
     raw = db.scalar(
         select(AuditLog.before_json)
         .where(AuditLog.action_type == "DAMAGE_RESTOCK", AuditLog.entity_id == record_id)
         .order_by(AuditLog.timestamp.desc())
         .limit(1)
     )
-    if isinstance(raw, str):
-        try:
-            raw = json.loads(raw)
-        except ValueError:
-            return None
-    return (raw or {}).get("review_status")
+    return _json_obj(raw).get("review_status")
 
 
 def ledger_totals(db, start: date, end: date) -> dict[str, Decimal]:
@@ -215,6 +220,21 @@ def expected_counts(db) -> dict[str, int]:
                 restocks += 1
     counts["DAMAGE_LOSS"] = damages
     counts["DAMAGE_RESTOCK"] = restocks
+
+    # Chunk 8a — each repair consumable with a positive FIFO cost posts one
+    # append-only source (LOSS at attach; optional reversal keeps the same id).
+    consumable_ids = set()
+    for raw in db.scalars(
+        select(AuditLog.after_json).where(AuditLog.action_type == "REPAIR_CONSUMABLE_ADDED")
+    ):
+        data = _json_obj(raw)
+        cid = data.get("consumable_id")
+        if cid and money(data.get("fifo_cost", 0)) > ZERO:
+            consumable_ids.add(str(cid))
+    for row in db.scalars(select(RepairConsumable)):
+        if money(row.fifo_cost) > ZERO:
+            consumable_ids.add(str(row.id))
+    counts["REPAIR_CONSUMABLE"] = len(consumable_ids)
     return counts
 
 
@@ -231,6 +251,7 @@ def expected_totals(db, start: date, end: date) -> dict[str, Decimal]:
     expenses = ZERO
     damage_loss = ZERO
     damage_reversal = ZERO
+    repair_consumable_loss = ZERO
     sale_cash_all = ZERO
     sale_cash_drawer = ZERO
     repair_cash_all = ZERO
@@ -402,12 +423,28 @@ def expected_totals(db, start: date, end: date) -> dict[str, Decimal]:
             if in_range(rec.updated_at, start, end):
                 damage_reversal += cost
 
+    # Chunk 8a — repair consumables are expensed as internal-use LOSS at attach;
+    # removing one appends an EXPENSE_REVERSAL on the removal day.
+    for audit in db.scalars(
+        select(AuditLog)
+        .where(AuditLog.action_type.in_(("REPAIR_CONSUMABLE_ADDED", "REPAIR_CONSUMABLE_REMOVED")))
+        .order_by(AuditLog.timestamp, AuditLog.id)
+    ):
+        cost = money(_json_obj(audit.after_json).get("fifo_cost", 0))
+        if cost <= ZERO or not in_range(audit.timestamp, start, end):
+            continue
+        if audit.action_type == "REPAIR_CONSUMABLE_ADDED":
+            repair_consumable_loss += cost
+        else:
+            repair_consumable_loss -= cost
+
     profit = (
         sales_revenue - sales_cost
         - return_revenue + return_cost_restored - return_damaged_loss
         + repair_revenue - repair_cost
         + other_income + return_charge
         - expenses - damage_loss + damage_reversal
+        - repair_consumable_loss
     )
     cash_in_hands = (
         sale_cash_all + repair_cash_all + settlement_all

@@ -2,7 +2,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from sqlalchemy import Date, DateTime, ForeignKey, Index, Numeric, String, Text, Uuid, Boolean
+from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.session import Base
 from app.models.common import UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin
@@ -139,6 +139,25 @@ class RepairPart(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     # Chunk 6b — exact unit consumed when an INDIVIDUAL_UNIT item is attached to a repair.
     serialized_unit_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("serialized_units.id", ondelete="RESTRICT"))
     notes: Mapped[str | None] = mapped_column(Text)
+
+class RepairConsumable(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "repair_consumables"
+    repair_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("repairs.id", ondelete="RESTRICT"), nullable=False)
+    item_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("items.id", ondelete="RESTRICT"), nullable=False)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(18, 3), nullable=False)
+    fifo_cost: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    stock_movement_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("stock_movements.id", ondelete="RESTRICT"), nullable=False)
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc), server_default=text("NOW()"))
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="ck_repair_consumables_quantity_positive"),
+        CheckConstraint("fifo_cost >= 0", name="ck_repair_consumables_fifo_cost_nonnegative"),
+        Index("ix_repair_consumables_repair_id", "repair_id"),
+        Index("ix_repair_consumables_item_id", "item_id"),
+    )
+
 
 class RepairPayment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "repair_payments"

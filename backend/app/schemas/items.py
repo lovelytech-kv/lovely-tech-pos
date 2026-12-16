@@ -17,7 +17,7 @@ class ItemCreateIn(BaseModel):
     # Chunk 42 — Category is mandatory; the Item Type is an optional refinement.
     category_id: UUID
     item_type_id: UUID | None = None
-    item_kind: Literal['POS', 'REPAIR'] = 'POS'
+    item_kind: Literal['POS', 'REPAIR', 'CONSUMABLE'] = 'POS'
     tracking_method: str | None = Field(default=None, max_length=30)
     brand: str | None = Field(default=None, max_length=100)
     model: str | None = Field(default=None, max_length=100)
@@ -36,7 +36,7 @@ class ItemUpdateIn(BaseModel):
     description: str = Field(min_length=1, max_length=255)
     category_id: UUID
     item_type_id: UUID | None = None
-    item_kind: Literal['POS', 'REPAIR'] | None = None
+    item_kind: Literal['POS', 'REPAIR', 'CONSUMABLE'] | None = None
     tracking_method: str | None = Field(default=None, max_length=30)
     admin_override: bool = False
     override_reason: str | None = Field(default=None, max_length=500)
