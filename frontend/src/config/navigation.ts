@@ -21,6 +21,7 @@ export const NAV_ITEMS: NavItem[] = [
   { key: 'Stock', label: 'Stock', icon: 'Stock', group: 'primary', permission: 'stock.view' },
   { key: 'Purchases', label: 'Purchases', icon: 'Purchases', group: 'primary', permission: 'purchases.view' },
   { key: 'Cash/Day', label: 'Cash / Day', icon: 'Cash/Day', group: 'primary', permission: 'cash.view' },
+  { key: 'ReloadSim', label: 'Reload & SIM', icon: 'ReloadSim', group: 'primary', permission: 'RELOAD_SIM_VIEW' },
   { key: 'Reports', label: 'Reports', icon: 'Reports', group: 'primary', permission: 'reports.view' },
   { key: 'Returns', label: 'Returns', icon: 'Returns', group: 'more', permission: 'returns.view' },
   { key: 'Expenses', label: 'Expenses', icon: 'Expenses', group: 'more', permission: 'expenses.view' },
@@ -33,7 +34,7 @@ export const NAV_ITEMS: NavItem[] = [
 
 export function getNavForRole(
   role: 'ADMIN' | 'CASHIER',
-  permissions: string[],
+  permissions: readonly string[],
 ): NavItem[] {
   const isAdmin = role === 'ADMIN';
   return NAV_ITEMS.filter((item) => {

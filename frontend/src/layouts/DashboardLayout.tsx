@@ -17,6 +17,8 @@ type Props = {
   onLogout: () => void;
   children: ReactNode;
   headerActions?: ReactNode;
+  /** Effective server permission codes (GET /permissions/mine). */
+  serverPermissions?: string[];
 };
 
 const SIDEBAR_STORAGE_KEY = 'ltpos_sidebar_collapsed';
@@ -31,7 +33,7 @@ function loadSidebarCollapsed(): boolean {
   }
 }
 
-export function DashboardLayout({ user, activeKey, onNavigate, onLogout, children, headerActions }: Props) {
+export function DashboardLayout({ user, activeKey, onNavigate, onLogout, children, headerActions, serverPermissions = [] }: Props) {
   const [serverState, setServerState] = useState<'checking' | 'online' | 'offline'>('checking');
   const [collapsed, setCollapsed] = useState<boolean>(loadSidebarCollapsed);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
@@ -42,8 +44,8 @@ export function DashboardLayout({ user, activeKey, onNavigate, onLogout, childre
   const logoUrl = getLogoDataUrl();
 
   const role = isAdmin ? 'ADMIN' : 'CASHIER';
-  const permissions: Permission[] = loadPermissions()[role] ?? getDefaultPermissions(role);
-  const navItems = getNavForRole(role, permissions);
+  const localPermissions: Permission[] = loadPermissions()[role] ?? getDefaultPermissions(role);
+  const navItems = getNavForRole(role, [...localPermissions, ...serverPermissions]);
   const primaryItems = navItems.filter((item) => item.group === 'primary');
   const moreItems = navItems.filter((item) => item.group === 'more');
   const adminItems = navItems.filter((item) => item.group === 'admin');
