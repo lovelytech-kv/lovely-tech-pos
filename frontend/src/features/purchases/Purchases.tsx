@@ -7,7 +7,18 @@ import { toast } from '../../ui/toast';
 import { useModal } from '../../ui/modals';
 import { Icon } from '../../components/Icon';
 
-type Item = { item_id: string; item_code: string; description: string; stock: string | number; is_serialized?: boolean };
+type TrackingMethod = 'QUANTITY_FIFO' | 'INDIVIDUAL_UNIT' | 'IMEI';
+type Item = {
+  item_id: string;
+  item_code: string;
+  description: string;
+  stock: string | number;
+  is_serialized?: boolean;
+  tracking_method?: TrackingMethod | string | null;
+  category_id?: string;
+  unit_prefix?: string | null;
+  code_prefix?: string | null;
+};
 type Supplier = { supplier_id: string; name: string; contact_no?: string | null; address?: string | null };
 
 type DraftLine = {
@@ -90,8 +101,28 @@ function emptyLine(): DraftLine {
   return { key: crypto.randomUUID(), item: null, search: '', results: [], searching: false, quantity: '1', unitCost: '', serials: '' };
 }
 
+export function trackingMethodOf(item?: { tracking_method?: string | null; is_serialized?: boolean } | null): TrackingMethod {
+  const method = String(item?.tracking_method || '').trim().toUpperCase();
+  if (method === 'QUANTITY_FIFO' || method === 'INDIVIDUAL_UNIT' || method === 'IMEI') return method;
+  return item?.is_serialized ? 'IMEI' : 'QUANTITY_FIFO';
+}
+
+export function unitCodePreview(prefix: string | null | undefined, quantity: number): string {
+  const count = Math.max(1, Math.trunc(Number.isFinite(quantity) ? quantity : 1));
+  const cleanPrefix = String(prefix || '').trim().toUpperCase();
+  let example = '';
+  if (cleanPrefix) {
+    const first = `${cleanPrefix}${String(1).padStart(5, '0')}`;
+    const last = `${cleanPrefix}${String(count).padStart(5, '0')}`;
+    example = count > 1 ? ` (e.g., ${first} ... ${last})` : ` (e.g., ${first})`;
+  }
+  return count === 1
+    ? `1 unit code will be auto-generated${example}`
+    : `${count} unit codes will be auto-generated${example}`;
+}
+
 function lineQuantity(line: DraftLine): number {
-  return line.item?.is_serialized ? parseSerials(line.serials).length : Number(line.quantity || 0);
+  return trackingMethodOf(line.item) === 'IMEI' ? parseSerials(line.serials).length : Number(line.quantity || 0);
 }
 
 // Money math stays string/bigint based so float artefacts can never reach the UI.
@@ -113,7 +144,7 @@ function validateLine(line: DraftLine, isAdmin: boolean): LineErrors {
   const errors: LineErrors = {};
   if (!line.item) errors.item = 'Choose an item';
   const qty = lineQuantity(line);
-  if (line.item?.is_serialized) {
+  if (trackingMethodOf(line.item) === 'IMEI') {
     if (qty < 1) errors.quantity = 'Enter at least one IMEI/serial';
   } else if (!Number.isInteger(qty) || qty < 1) {
     errors.quantity = 'Qty must be 1 or more';
@@ -147,6 +178,8 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
   const [supplierForm, setSupplierForm] = useState({ name: '', contact_no: '', address: '' });
   const [supplierFormError, setSupplierFormError] = useState('');
   const [supplierSaving, setSupplierSaving] = useState(false);
+  const [successNotice, setSuccessNotice] = useState('');
+  const [categoryPrefixes, setCategoryPrefixes] = useState<Record<string, { code_prefix: string | null; unit_prefix: string | null }>>({});
 
   // History state
   const [history, setHistory] = useState<PurchaseSummary[]>([]);
@@ -188,6 +221,24 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
       catch (err) { onError?.((err as Error).message); }
     })();
   }, [isAdmin]);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const masters = await api<{ categories?: Array<{ id: string; code_prefix?: string | null; unit_prefix?: string | null }> }>('/items/masters');
+        const next: Record<string, { code_prefix: string | null; unit_prefix: string | null }> = {};
+        for (const category of masters?.categories ?? []) {
+          next[category.id] = {
+            code_prefix: category.code_prefix || null,
+            unit_prefix: category.unit_prefix || null,
+          };
+        }
+        setCategoryPrefixes(next);
+      } catch {
+        // Prefix preview is optional; the backend still generates unit codes.
+      }
+    })();
+  }, []);
 
   // Deep links from the dashboard open Purchase history directly (e.g. cost-pending queue).
   useEffect(() => {
@@ -249,17 +300,39 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
     setLines(prev => prev.map(line => (line.key === key ? { ...line, ...patch } : line)));
   }
 
+  function unitPrefixFor(item: Item | null): string | null {
+    if (!item) return null;
+    const category = item.category_id ? categoryPrefixes[item.category_id] : undefined;
+    return item.unit_prefix
+      || category?.unit_prefix
+      || item.code_prefix
+      || category?.code_prefix
+      || null;
+  }
+
   // Selecting an item that is already on another line merges into that line instead of
-  // creating a duplicate. Serialized items merge their IMEI lists; others add quantities.
-  function pickLineItem(key: string, picked: Item) {
+  // creating a duplicate. IMEI items merge their serial lists; others add quantities.
+  async function pickLineItem(key: string, picked: Item) {
     const current = lines.find(line => line.key === key);
-    const existing = lines.find(line => line.key !== key && line.item?.item_id === picked.item_id);
     if (!current) return;
+    let resolved = picked;
+    if (trackingMethodOf(picked) === 'INDIVIDUAL_UNIT' && !picked.category_id) {
+      try {
+        const detail = await api<Item>(`/items/${encodeURIComponent(picked.item_id)}`);
+        if (detail && !Array.isArray(detail) && typeof detail === 'object') {
+          resolved = { ...picked, ...detail, tracking_method: picked.tracking_method ?? detail.tracking_method };
+        }
+      } catch {
+        // Prefix preview falls back to a generic hint when details are unavailable.
+      }
+    }
+    const existing = lines.find(line => line.key !== key && line.item?.item_id === resolved.item_id);
     if (!existing) {
-      patchLine(key, { item: picked, results: [], search: '' });
+      patchLine(key, { item: resolved, results: [], search: '' });
       return;
     }
-    if (picked.is_serialized) {
+    const method = trackingMethodOf(resolved);
+    if (method === 'IMEI') {
       const mergedSerials = [existing.serials.trim(), current.serials.trim()].filter(Boolean).join('\n');
       setLines(prev => prev
         .filter(line => line.key !== key)
@@ -274,10 +347,10 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
           return { ...line, quantity: String(base + added) };
         }));
     }
-    const mergedTotal = picked.is_serialized
+    const mergedTotal = method === 'IMEI'
       ? parseSerials(`${existing.serials}\n${current.serials}`).length
       : (Math.max(0, Math.trunc(Number(existing.quantity || 0))) || 0) + (Math.max(0, Math.trunc(Number(current.quantity || 0))) || 1);
-    toast.success(`${picked.item_code} is already on this purchase — merged into one line (${mergedTotal}${picked.is_serialized ? ' IMEI' : ''}).`);
+    toast.success(`${resolved.item_code} is already on this purchase — merged into one line (${mergedTotal}${method === 'IMEI' ? ' IMEI' : ''}).`);
   }
 
   function addLine() {
@@ -381,6 +454,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
     setSubmitAttempted(false);
     setSaveError('');
     setValidationError([]);
+    setSuccessNotice('');
     setPurchaseKey(crypto.randomUUID());
   }
 
@@ -405,11 +479,14 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
       toast.error('Purchase is incomplete — check the highlighted fields.');
       return;
     }
-    const allSerials = lines.flatMap(line => (line.item?.is_serialized ? parseSerials(line.serials) : []));
+    const allSerials = lines.flatMap(line => (trackingMethodOf(line.item) === 'IMEI' ? parseSerials(line.serials) : []));
     if (new Set(allSerials).size !== allSerials.length) {
       toast.error('The same IMEI/serial is entered more than once.');
       return;
     }
+    const generatedUnitCount = lines
+      .filter(line => trackingMethodOf(line.item) === 'INDIVIDUAL_UNIT')
+      .reduce((sum, line) => sum + Math.max(0, Math.trunc(Number(line.quantity || 0))), 0);
     setBusy(true);
     try {
       await api('/purchases', {
@@ -420,10 +497,11 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
           notes: notes.trim() || null,
           supplier_id: isAdmin ? (supplierId || null) : null,
           lines: lines.map(line => {
-            const serials = line.item?.is_serialized ? parseSerials(line.serials) : [];
+            const method = trackingMethodOf(line.item);
+            const serials = method === 'IMEI' ? parseSerials(line.serials) : [];
             const payload: Record<string, unknown> = {
               item_id: line.item?.item_id,
-              quantity: line.item?.is_serialized ? String(serials.length) : line.quantity,
+              quantity: method === 'IMEI' ? String(serials.length) : line.quantity,
               line_date: date,
             };
             if (serials.length) payload.serial_numbers = serials;
@@ -435,6 +513,9 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
       });
       toast.success(`Purchase saved with ${lines.length} line(s).`);
       resetEntry();
+      if (generatedUnitCount > 0) {
+        setSuccessNotice(`${generatedUnitCount} unit code${generatedUnitCount === 1 ? '' : 's'} generated. View in Stock → Serialized.`);
+      }
       if (historyLoaded) void loadHistory();
     } catch (err) {
       setSaveError((err as Error).message);
@@ -675,6 +756,10 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
             </div>
           )}
 
+          {successNotice && (
+            <div className="success-banner" role="status">{successNotice}</div>
+          )}
+
           <div className="purchases-entry-grid">
             <div className="glass panel">
               <div className="section-head">
@@ -734,7 +819,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                                         <button
                                           key={item.item_id}
                                           type="button"
-                                          onClick={() => pickLineItem(line.key, item)}
+                                          onClick={() => void pickLineItem(line.key, item)}
                                         >
                                           <b>{item.item_code}</b> · {item.description} <small>stock {item.stock}</small>
                                         </button>
@@ -746,7 +831,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                               {showError && errors.item && <span className="item-field-error">{errors.item}</span>}
                             </td>
                             <td>
-                              {line.item?.is_serialized ? (
+                              {trackingMethodOf(line.item) === 'IMEI' ? (
                                 <div className="purchase-serial-cell">
                                   <span className="feature-badge">{lineQuantity(line)} IMEI</span>
                                   <textarea
@@ -756,14 +841,22 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                                     aria-label="IMEI list for this line"
                                     className={showError && errors.quantity ? 'input-error' : ''}
                                   />
+                                  <small className="item-hint">Enter one IMEI per unit (quantity must match)</small>
                                 </div>
                               ) : (
-                                <input
-                                  {...intInputProps(line.quantity, (value) => patchLine(line.key, { quantity: value }), 1)}
-                                  className={showError && errors.quantity ? 'input-error' : ''}
-                                  style={{ width: 84 }}
-                                  aria-label="Line quantity"
-                                />
+                                <>
+                                  <input
+                                    {...intInputProps(line.quantity, (value) => patchLine(line.key, { quantity: value }), 1)}
+                                    className={showError && errors.quantity ? 'input-error' : ''}
+                                    style={{ width: 84 }}
+                                    aria-label="Line quantity"
+                                  />
+                                  {line.item && trackingMethodOf(line.item) === 'INDIVIDUAL_UNIT' && (
+                                    <small className="item-hint purchase-unit-hint">
+                                      {unitCodePreview(unitPrefixFor(line.item), Number(line.quantity || 0))}
+                                    </small>
+                                  )}
+                                </>
                               )}
                               {showError && errors.quantity && <span className="item-field-error">{errors.quantity}</span>}
                             </td>

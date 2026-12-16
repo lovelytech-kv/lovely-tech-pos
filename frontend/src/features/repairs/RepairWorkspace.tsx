@@ -7,6 +7,7 @@ import { useModal } from '../../ui/modals';
 import { toast } from '../../ui/toast';
 import { printHtml } from '../../lib/printHtml';
 import { notifyCashChanged } from '../../lib/cashEvents';
+import { UnitPickerModal, type AvailableUnit } from '../../components/UnitPickerModal';
 
 export type RepairRow = {
   repair_id: string;
@@ -41,12 +42,22 @@ type RepairDetail = RepairRow & {
 type RepairPart = {
   id: string;
   item_id: string;
+  item_code?: string | null;
+  description?: string | null;
   quantity: string | number;
   charge_amount: string | number;
   fifo_cost: string | number | null;
   status: string;
   notes?: string | null;
+  serialized_unit_id?: string | null;
+  serial_number?: string | null;
 };
+
+function partTrackingMethod(item?: { tracking_method?: string | null; is_serialized?: boolean } | null): 'QUANTITY_FIFO' | 'IMEI' | 'INDIVIDUAL_UNIT' {
+  const method = String(item?.tracking_method || '').trim().toUpperCase();
+  if (method === 'QUANTITY_FIFO' || method === 'INDIVIDUAL_UNIT' || method === 'IMEI') return method;
+  return item?.is_serialized ? 'IMEI' : 'QUANTITY_FIFO';
+}
 
 type RepairPayment = {
   id: string;
@@ -475,8 +486,17 @@ function RepairDetailPanel({
   const [partQuantity, setPartQuantity] = useState('1');
   const [partCharge, setPartCharge] = useState('0');
   const [partNote, setPartNote] = useState('');
+  const [partUnit, setPartUnit] = useState<AvailableUnit | null>(null);
+  const [unitPickerOpen, setUnitPickerOpen] = useState(false);
+  const [partUnitOverride, setPartUnitOverride] = useState(false);
+  const [partOverrideReason, setPartOverrideReason] = useState('');
+  const [partInlineError, setPartInlineError] = useState('');
   const [warranty, setWarranty] = useState<any>(null);
   const modal = useModal();
+  const selectedPartItem = partItems.find((item) => item.item_id === partItemId) || null;
+  const selectedPartTracking = partTrackingMethod(selectedPartItem);
+  const selectedPartIsImei = !!selectedPartItem && selectedPartTracking === 'IMEI';
+  const selectedPartIsIndividual = !!selectedPartItem && selectedPartTracking === 'INDIVIDUAL_UNIT';
 
   useEffect(() => {
     setFinalAmount(String(detail.final_amount ?? ''));
@@ -519,22 +539,82 @@ function RepairDetailPanel({
     toast.success(`Labour charge Rs. ${charge.toFixed(2)} added`);
   }
 
+  function selectPartItem(itemId: string) {
+    setPartItemId(itemId);
+    setPartUnit(null);
+    setPartUnitOverride(false);
+    setPartOverrideReason('');
+    setPartInlineError('');
+    const item = partItems.find((row) => row.item_id === itemId);
+    if (partTrackingMethod(item) === 'INDIVIDUAL_UNIT') setPartQuantity('1');
+  }
+
+  function clearPartUnit() {
+    setPartUnit(null);
+    setPartUnitOverride(false);
+    setPartOverrideReason('');
+    setPartInlineError('');
+  }
+
   async function addPart() {
     if (!partItemId) {
       onError('Select a part first.');
       return;
     }
+    const method = partTrackingMethod(selectedPartItem);
+    if (method === 'IMEI') {
+      setPartInlineError('IMEI-tracked items cannot be used as repair parts');
+      return;
+    }
+    if (method === 'INDIVIDUAL_UNIT' && !partUnit) {
+      setUnitPickerOpen(true);
+      return;
+    }
 
-    await onAction(`/repairs/${detail.repair_id}/part`, {
+    const body: Record<string, unknown> = {
       item_id: partItemId,
       quantity: partQuantity,
       charge_amount: partCharge,
       notes: partNote.trim() || null,
-    });
+    };
+    let queryString = '';
+    if (method === 'INDIVIDUAL_UNIT' && partUnit) {
+      body.quantity = '1';
+      body.serialized_unit_id = partUnit.unit_id;
+      if (partUnit.is_fifo_next === false) {
+        if (!isAdmin) {
+          onError('This unit is not the FIFO-next unit. Select the FIFO-next unit instead.');
+          return;
+        }
+        if (!partUnitOverride) {
+          setPartInlineError('Enable "Continue with override" to attach a non-FIFO unit.');
+          return;
+        }
+        if (!partOverrideReason.trim()) {
+          setPartInlineError('Enter an override reason to attach a non-FIFO unit.');
+          return;
+        }
+        const password = await modal.prompt({
+          title: 'Admin re-authentication',
+          message: 'Enter admin password to attach a non-FIFO unit',
+          placeholder: 'Password',
+          type: 'password',
+          confirmText: 'Use Part',
+        });
+        if (!password) return;
+        queryString = `?admin_password=${encodeURIComponent(password)}`;
+        body.admin_override = true;
+        body.override_reason = partOverrideReason.trim();
+      }
+    }
+
+    const basePath = `/repairs/${detail.repair_id}/part`;
+    await onAction(basePath + queryString, body);
 
     setPartQuantity('1');
     setPartCharge('0');
     setPartNote('');
+    clearPartUnit();
   }
 
   async function addPayment() {
@@ -710,7 +790,7 @@ function RepairDetailPanel({
           placeholder="Search part / barcode / item code"
         />
         <button onClick={() => void searchParts()}>Find Part</button>
-        <select value={partItemId} onChange={(event) => setPartItemId(event.target.value)}>
+        <select aria-label="Part item" value={partItemId} onChange={(event) => selectPartItem(event.target.value)}>
           <option value="">Select part</option>
           {partItems.map((item) => (
             <option key={item.item_id} value={item.item_id}>
@@ -731,17 +811,69 @@ function RepairDetailPanel({
           onChange={(event) => setPartNote(event.target.value)}
           placeholder="Part note"
         />
-        <button disabled={!partItemId} onClick={() => void addPart()}>
+        <button disabled={!partItemId || selectedPartIsImei} onClick={() => void addPart()}>
           Use Part
         </button>
       </div>
+
+      {selectedPartIsImei && (
+        <p className="field-error" role="alert">IMEI-tracked items cannot be used as repair parts</p>
+      )}
+
+      {selectedPartIsIndividual && (
+        <div className="repair-part-unit">
+          {partUnit ? (
+            <>
+              <span className="unit-code-chip">{partUnit.serial_number}</span>
+              <button type="button" className="ghost btn-sm" onClick={() => setUnitPickerOpen(true)}>Replace</button>
+              <button type="button" className="ghost btn-sm" onClick={clearPartUnit}>Remove</button>
+            </>
+          ) : (
+            <button type="button" className="btn-sm" onClick={() => setUnitPickerOpen(true)}>Select Unit</button>
+          )}
+          {partUnit && partUnit.is_fifo_next === false && (
+            <div className="unit-fifo-warning" role="alert">
+              <div><b>This unit is not the FIFO-next unit.</b></div>
+              {isAdmin ? (
+                <div className="unit-override-controls">
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={partUnitOverride}
+                      onChange={(event) => setPartUnitOverride(event.target.checked)}
+                    />
+                    Continue with override
+                  </label>
+                  {partUnitOverride && (
+                    <input
+                      aria-label="Override reason"
+                      placeholder="Override reason"
+                      value={partOverrideReason}
+                      onChange={(event) => setPartOverrideReason(event.target.value)}
+                    />
+                  )}
+                </div>
+              ) : (
+                <button type="button" className="btn-sm" onClick={() => setUnitPickerOpen(true)}>
+                  Select FIFO-next unit instead
+                </button>
+              )}
+            </div>
+          )}
+          {partInlineError && <p className="field-error" role="alert">{partInlineError}</p>}
+        </div>
+      )}
 
       <div className="list-stack">
         {detail.parts.length === 0 && <p className="muted">No parts used yet.</p>}
         {detail.parts.map((part) => (
           <div className="stock-row" key={part.id}>
             <span>
-              <b>{part.item_id}</b> · Qty {part.quantity} · {part.status}
+              <b>{part.item_code || part.item_id}</b>
+              {part.description ? ` · ${part.description}` : ''} · Qty {part.quantity} · {part.status}
+              {(part.serial_number || part.serialized_unit_id) && (
+                <> <span className="unit-code-chip">{part.serial_number || part.serialized_unit_id}</span></>
+              )}
               {part.notes ? ` · ${part.notes}` : ''}
             </span>
             <span>
@@ -917,6 +1049,22 @@ function RepairDetailPanel({
           <b>{warranty.status}</b> · {warranty.start_date} →{' '}
           {warranty.expiry_date || 'No expiry'} · {warranty.warranty_period}
         </div>
+      )}
+      {unitPickerOpen && selectedPartItem && (
+        <UnitPickerModal
+          itemId={selectedPartItem.item_id}
+          itemLabel={`${selectedPartItem.item_code} · ${selectedPartItem.description}`}
+          isAdmin={isAdmin}
+          onSelect={(unit) => {
+            setPartUnit(unit);
+            setPartUnitOverride(false);
+            setPartOverrideReason('');
+            setPartInlineError('');
+            setUnitPickerOpen(false);
+          }}
+          onClose={() => setUnitPickerOpen(false)}
+          onError={onError}
+        />
       )}
     </div>
   );

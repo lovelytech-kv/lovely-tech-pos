@@ -28,6 +28,7 @@ import { buildReceiptHTML, DEFAULT_TEMPLATES, loadDefaultTemplate, readCachedTem
 import { BackupTab } from './BackupTab';
 import { isBackupSettingsDirty, setBackupSettingsDirty } from '../backup/dirtyGuard';
 import { CustomerPickerModal, type PickerCustomer } from './CustomerPickerModal';
+import { UnitPickerModal, type AvailableUnit } from '../../components/UnitPickerModal';
 import { NavIcon } from '../../components/NavIcon';
 import { Icon } from '../../components/Icon';
 import { ItemsWorkspace } from '../items/ItemsWorkspace';
@@ -36,8 +37,19 @@ import { ErrorLogPanel } from '../admin/ErrorLogPanel';
 
 type User = { display_name:string; role:string; branch_id:string; username?:string };
 type WarrantyDefault = { warranty_type:string; duration_value?:number|null; custom_rule?:string|null };
-type Item = { item_id:string; item_code:string; description:string; sale_price:string|number|null; stock:string|number; brand?:string; model?:string; warranty_default?:WarrantyDefault|null; is_serialized?:boolean };
-type CartLine = Item & { line_id:string; serial_number?:string; quantity:string; price:string; discount:string; serialized_unit_id?:string; warranty_override?:WarrantyDefault|null };
+type Item = { item_id:string; item_code:string; description:string; sale_price:string|number|null; stock:string|number; brand?:string; model?:string; warranty_default?:WarrantyDefault|null; is_serialized?:boolean; tracking_method?:string|null };
+type CartLine = Item & { line_id:string; serial_number?:string; quantity:string; price:string; discount:string; serialized_unit_id?:string; warranty_override?:WarrantyDefault|null; unit_is_fifo_next?:boolean; unit_override?:boolean; unit_override_reason?:string };
+type TrackingMethod = 'QUANTITY_FIFO' | 'IMEI' | 'INDIVIDUAL_UNIT';
+
+function trackingMethodOf(item?: { tracking_method?: string | null; is_serialized?: boolean } | null): TrackingMethod {
+  const method = String(item?.tracking_method || '').trim().toUpperCase();
+  if (method === 'QUANTITY_FIFO' || method === 'INDIVIDUAL_UNIT' || method === 'IMEI') return method;
+  return item?.is_serialized ? 'IMEI' : 'QUANTITY_FIFO';
+}
+
+function isUnitTrackedItem(item?: { tracking_method?: string | null; is_serialized?: boolean } | null): boolean {
+  return trackingMethodOf(item) !== 'QUANTITY_FIFO';
+}
 type DocType = 'SYSTEM_PRINTED' | 'MANUAL' | 'NO_PRINT';
 const today = todayLocal;
 
@@ -328,6 +340,7 @@ export function SalesTab({isAdmin,onError,onNavigate}:{isAdmin:boolean,onError:(
   const [suggestions,setSuggestions]=useState<Item[]>([]);
   const [suggestOpen,setSuggestOpen]=useState(false);
   const [highlightIndex,setHighlightIndex]=useState(-1);
+  const [unitPickerLineId,setUnitPickerLineId]=useState<string|null>(null);
   const searchSeqRef=useRef(0);
   const searchAbortRef=useRef<AbortController|null>(null);
   const shop = useShopProfile();
@@ -430,6 +443,7 @@ useEffect(() => {
       item_code: item.item_code,
       description: item.description,
       is_serialized: item.is_serialized,
+      tracking_method: item.tracking_method,
       sale_price: item.sale_price,
       stock: item.stock,
       warranty_default: item.warranty_default,
@@ -440,7 +454,8 @@ useEffect(() => {
   }
 
   function addItemWithFocus(item: Item) {
-    if (item.is_serialized) {
+    const method = trackingMethodOf(item);
+    if (method !== 'QUANTITY_FIFO') {
       const newId = `${item.item_id}:${crypto.randomUUID()}`;
       setCart(c => [...c, {
         ...item,
@@ -450,7 +465,7 @@ useEffect(() => {
         discount: '0',
         warranty_override: null,
       }]);
-      setToast(`Added phone model, scan IMEI`);
+      setToast(method === 'IMEI' ? `Added phone model, scan IMEI` : `Added ${item.description}, select a unit`);
       recordRecent(item);
       return;
     }
@@ -480,7 +495,7 @@ useEffect(() => {
       onError('That IMEI is already in the cart.');
       return;
     }
-    const empty = cartRef.current.find(x => x.item_id === unit.item_id && x.is_serialized && !x.serialized_unit_id);
+    const empty = cartRef.current.find(x => x.item_id === unit.item_id && isUnitTrackedItem(x) && !x.serialized_unit_id);
     if (empty) {
       setCart(c => c.map(x => x.line_id === empty.line_id ? {
         ...x,
@@ -488,12 +503,13 @@ useEffect(() => {
         serial_number: unit.serial_number,
         quantity: '1',
       } : x));
-      setToast(`Added: ${empty.description} (IMEI: ${unit.serial_number})`);
+      setToast(`Added: ${empty.description} (${trackingMethodOf(empty) === 'IMEI' ? 'IMEI' : 'Unit'}: ${unit.serial_number})`);
       recordRecent({
         item_id: empty.item_id,
         item_code: empty.item_code,
         description: empty.description,
         is_serialized: empty.is_serialized,
+        tracking_method: empty.tracking_method,
         sale_price: empty.sale_price,
         stock: empty.stock,
         warranty_default: empty.warranty_default,
@@ -521,7 +537,7 @@ useEffect(() => {
         serial_number: unit.serial_number,
       };
       setCart(c => [...c, newLine]);
-      setToast(`Added: ${item.description} (IMEI: ${unit.serial_number})`);
+      setToast(`Added: ${item.description} (${trackingMethodOf(item) === 'IMEI' ? 'IMEI' : 'Unit'}: ${unit.serial_number})`);
       recordRecent(item);
     } catch (e) {
       onError((e as Error).message);
@@ -583,6 +599,20 @@ useEffect(() => {
 
   async function loadCustomerHistory(){try{if(!customer){onError('Select a customer first.');return} setCustomerHistory(await api<any>(`/customers/${customer}/history`))}catch(e){onError((e as Error).message)}}
   function edit(id:string,k:'quantity'|'price'|'discount',v:string){setCart(c=>c.map(x=>x.line_id===id?{...x,[k]:v}:x))}
+  function applyUnitToLine(lineId:string, unit:AvailableUnit){
+    if(cartRef.current.some(x=>x.line_id!==lineId && x.serialized_unit_id===unit.unit_id)){
+      onError('That unit is already in the cart.');
+      return;
+    }
+    setCart(c=>c.map(x=>x.line_id===lineId?{...x,serialized_unit_id:unit.unit_id,serial_number:unit.serial_number,quantity:'1',unit_is_fifo_next:unit.is_fifo_next,unit_override:false,unit_override_reason:''}:x));
+    setUnitPickerLineId(null);
+  }
+  function clearLineUnit(lineId:string){
+    setCart(c=>c.map(x=>x.line_id===lineId?{...x,serialized_unit_id:undefined,serial_number:undefined,unit_is_fifo_next:undefined,unit_override:false,unit_override_reason:''}:x));
+  }
+  function patchUnitOverride(lineId:string, patch:{unit_override?:boolean;unit_override_reason?:string}){
+    setCart(c=>c.map(x=>x.line_id===lineId?{...x,...patch}:x));
+  }
   function setWarrantyOverride(id:string, value:string){setCart(c=>c.map(x=>x.line_id===id?{...x,warranty_override:value==='DEFAULT'?null:{...(x.warranty_default||{warranty_type:'NONE'}),warranty_type:value,duration_value:value==='DAYS'||value==='MONTHS'?(x.warranty_override?.duration_value||x.warranty_default?.duration_value||null):null,custom_rule:value==='CUSTOM'?(x.warranty_override?.custom_rule||x.warranty_default?.custom_rule||''):null}}:x))}
 
   async function writeReceipt(sale: any, shop: { getShopName: () => string; getLogoDataUrl: (forcedTheme?: 'light' | 'dark') => string | null }, fullShop?: any, template?: ReceiptTemplate): Promise<boolean> {
@@ -610,8 +640,19 @@ useEffect(() => {
       setBusy(true);
       if(!cart.length){onError('Add at least one item.');return}
       if(saleCredit && !customer){onError('Credit sale requires a customer. Add one above the cart.');return}
-      const noImei=cart.find(x=>x.is_serialized&&!x.serialized_unit_id);
-      if(noImei){onError(`Select the IMEI / serial number for ${noImei.description} (scan the IMEI into the search box).`);return}
+      const noUnit=cart.find(x=>isUnitTrackedItem(x)&&!x.serialized_unit_id);
+      if(noUnit){
+        onError(trackingMethodOf(noUnit)==='IMEI'
+          ? `Select the IMEI / serial number for ${noUnit.description} (scan the IMEI into the search box).`
+          : `Select a unit for ${noUnit.description} before completing the sale.`);
+        return;
+      }
+      for(const line of cart){
+        if(!isUnitTrackedItem(line) || line.unit_is_fifo_next !== false) continue;
+        if(!isAdmin){onError(`This unit is not the FIFO-next unit. Select the FIFO-next unit instead for ${line.description}.`);return}
+        if(!line.unit_override){onError(`Enable "Continue with override" for ${line.description} to sell a non-FIFO unit.`);return}
+        if(!String(line.unit_override_reason||'').trim()){onError('Enter an override reason for the non-FIFO unit.');return}
+      }
       if(cart.some(x=>!x.price||!moneyPositive(x.price))){onError('Enter a sale price for every item.');return}
       if(saleDoc==='MANUAL'&&!manualRef.trim()){onError('Manual invoice reference is required.');return}
       if(cart.some(x=>moneyPositive(moneySub(x.discount,moneyTimesQty(x.price,x.quantity))))){onError('Discount cannot exceed line total.');return}
@@ -627,16 +668,24 @@ useEffect(() => {
         ['ONLINE', online],
       ].filter(([,v]) => moneyPositive(String(v))).map(([method, amount]) => ({ method, amount: String(amount) }));
       const salePayload = {
-        lines: cart.map(x => ({
-          item_id: x.item_id,
-          quantity: x.quantity,
-          unit_price: String(x.price),
-          discount: String(x.discount),
-          serialized_unit_id: x.serialized_unit_id || null,
-          warranty_type: x.warranty_override?.warranty_type || null,
-          warranty_duration_value: x.warranty_override?.duration_value || null,
-          warranty_custom_rule: x.warranty_override?.custom_rule || null,
-        })),
+        lines: cart.map(x => {
+          const tracked = isUnitTrackedItem(x);
+          const payload: Record<string, unknown> = {
+            item_id: x.item_id,
+            quantity: x.quantity,
+            unit_price: String(x.price),
+            discount: String(x.discount),
+            warranty_type: x.warranty_override?.warranty_type || null,
+            warranty_duration_value: x.warranty_override?.duration_value || null,
+            warranty_custom_rule: x.warranty_override?.custom_rule || null,
+          };
+          if (tracked) payload.serialized_unit_id = x.serialized_unit_id || null;
+          if (tracked && isAdmin && x.unit_is_fifo_next === false && x.unit_override) {
+            payload.admin_override = true;
+            payload.override_reason = String(x.unit_override_reason || '').trim();
+          }
+          return payload;
+        }),
         payments,
         credit_sale: saleCredit,
         customer_id: customer || null,
@@ -921,9 +970,51 @@ useEffect(() => {
                         Rs. {money(x.price)} each
                         {Number(x.discount) > 0 ? ` · Disc. Rs. ${money(x.discount)}` : ''}
                       </div>
-                      {x.is_serialized && (
+                      {isUnitTrackedItem(x) && (
                         <div className={`line-serial ${x.serialized_unit_id ? '' : 'missing'}`}>
-                          {x.serialized_unit_id ? `IMEI: ${x.serial_number}` : <><Icon name="warning-triangle" size={14} /> IMEI required — scan now</>}
+                          {x.serialized_unit_id ? (
+                            <>
+                              <span className="unit-code-chip">
+                                {trackingMethodOf(x) === 'IMEI' ? `IMEI: ${x.serial_number}` : x.serial_number}
+                              </span>
+                              <button type="button" className="ghost btn-sm line-unit-action" onClick={() => setUnitPickerLineId(x.line_id)}>Replace</button>
+                              <button type="button" className="ghost btn-sm line-unit-action" onClick={() => clearLineUnit(x.line_id)}>Remove</button>
+                            </>
+                          ) : (
+                            <>
+                              <span><Icon name="warning-triangle" size={14} /> {trackingMethodOf(x) === 'IMEI' ? 'IMEI required — scan now' : 'Unit required'}</span>
+                              <button type="button" className="btn-sm line-unit-action" onClick={() => setUnitPickerLineId(x.line_id)}>Select Unit</button>
+                            </>
+                          )}
+                        </div>
+                      )}
+                      {isUnitTrackedItem(x) && x.serialized_unit_id && x.unit_is_fifo_next === false && (
+                        <div className="unit-fifo-warning" role="alert">
+                          <div><Icon name="warning-triangle" size={14} /> This unit is not the FIFO-next unit.</div>
+                          {isAdmin ? (
+                            <div className="unit-override-controls">
+                              <label className="check">
+                                <input
+                                  type="checkbox"
+                                  checked={!!x.unit_override}
+                                  onChange={e => patchUnitOverride(x.line_id, { unit_override: e.target.checked })}
+                                />
+                                Continue with override
+                              </label>
+                              {x.unit_override && (
+                                <input
+                                  aria-label="Override reason"
+                                  placeholder="Override reason"
+                                  value={x.unit_override_reason || ''}
+                                  onChange={e => patchUnitOverride(x.line_id, { unit_override_reason: e.target.value })}
+                                />
+                              )}
+                            </div>
+                          ) : (
+                            <button type="button" className="btn-sm" onClick={() => setUnitPickerLineId(x.line_id)}>
+                              Select FIFO-next unit instead
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -937,7 +1028,7 @@ useEffect(() => {
                       min="1"
                       step="1"
                       value={x.quantity}
-                      disabled={!!x.is_serialized}
+                      disabled={isUnitTrackedItem(x)}
                       onChange={e => {
                         const raw = e.target.value;
                         if (raw === '') { edit(x.line_id, 'quantity', '1'); return; }
@@ -1120,6 +1211,20 @@ useEffect(() => {
           onClose={() => setPickerOpen(false)}
         />
       )}
+      {unitPickerLineId && (() => {
+        const line = cart.find(item => item.line_id === unitPickerLineId);
+        if (!line) return null;
+        return (
+          <UnitPickerModal
+            itemId={line.item_id}
+            itemLabel={`${line.item_code} · ${line.description}`}
+            isAdmin={isAdmin}
+            onSelect={(unit) => applyUnitToLine(line.line_id, unit)}
+            onClose={() => setUnitPickerLineId(null)}
+            onError={onError}
+          />
+        );
+      })()}
     </section>
   );
 }

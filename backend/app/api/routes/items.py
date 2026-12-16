@@ -56,6 +56,11 @@ def admin_list_items(q: str = "", active_only: bool = False, kind: str | None = 
     if limit is not None:
         stmt = stmt.limit(max(1, min(int(limit), 1000)))
     rows = db.scalars(stmt).all()
+    movement_ids: set = set()
+    if rows:
+        movement_ids = set(db.scalars(
+            select(StockMovement.item_id).where(StockMovement.item_id.in_([x.id for x in rows])).distinct()
+        ).all())
     out=[]
     for item in rows:
         bars=sorted(item.barcodes, key=lambda b: (not b.is_primary, b.barcode))
@@ -63,15 +68,21 @@ def admin_list_items(q: str = "", active_only: bool = False, kind: str | None = 
             (w for w in sorted(item.warranty_defaults, key=lambda w: w.created_at, reverse=True) if w.is_active),
             None,
         )
-        out.append(_out(item,bars))
+        out.append(_out(item,bars,has_movements=item.id in movement_ids))
     return out
 
 @router.get("/masters")
 def item_masters(user: User = Depends(require_any_permission("ITEM_VIEW", "ITEM_EDIT", "STOCK_VIEW")), db: Session = Depends(db_session)):
     cats = db.scalars(select(Category).where(Category.is_active.is_(True)).order_by(Category.name)).all()
     types = db.scalars(select(ItemType).where(ItemType.is_active.is_(True)).order_by(ItemType.name)).all()
+    category_counts = dict(db.execute(
+        select(Item.category_id, func.count(Item.id))
+        .where(Item.category_id.is_not(None))
+        .group_by(Item.category_id)
+    ).all())
     return {"categories":[{"id":str(x.id),"name":x.name,"parent_id":str(x.parent_id) if x.parent_id else None,
-                           "code_prefix":x.code_prefix,"unit_prefix":x.unit_prefix} for x in cats],
+                           "code_prefix":x.code_prefix,"unit_prefix":x.unit_prefix,
+                           "item_count":int(category_counts.get(x.id, 0))} for x in cats],
             "item_types":[{"id":str(x.id),"code":x.code,"name":x.name,"is_serialized":x.is_serialized,
                            "category_id":str(x.category_id) if x.category_id else None} for x in types]}
 
@@ -290,13 +301,18 @@ def _compat_pairs_out(item) -> list[dict]:
     return out
 
 
-def _out(item, barcodes):
+def _item_has_movements(db: Session, item_id) -> bool:
+    return db.scalar(select(StockMovement.id).where(StockMovement.item_id == item_id).limit(1)) is not None
+
+
+def _out(item, barcodes, *, has_movements: bool | None = None):
     # Admin item-master responses may include the active default warranty. Never expose
     # purchase cost or profit through this endpoint.
     default = getattr(item, "_warranty_default", None)
     brand_ref = getattr(item, 'brand_ref', None)
     model_ref = getattr(item, 'model_ref', None)
     return {"item_id": str(item.id), "item_code": item.item_code, "description": item.description,
+            "has_stock_movements": bool(has_movements),
             "brand": item.brand, "model": item.model, "compatible_models": item.compatible_models, "category_id": str(item.category_id),
             "item_type_id": str(item.item_type_id) if item.item_type_id else None,
             "item_kind": item.item_kind or "POS",
@@ -377,7 +393,7 @@ def create_item(payload: ItemCreateIn, user: User = Depends(require_any_permissi
                                 "compatibility_mode": item.compatibility_mode}))
     db.commit()
     db.refresh(item)
-    return _out(item, list(db.scalars(select(ItemBarcode).where(ItemBarcode.item_id == item.id)).all()))
+    return _out(item, list(db.scalars(select(ItemBarcode).where(ItemBarcode.item_id == item.id)).all()), has_movements=False)
 
 @router.put("/{item_id}")
 def update_item(item_id: str, payload: ItemUpdateIn, user: User = Depends(require_permission("ITEM_EDIT")), db: Session = Depends(db_session)):
@@ -495,7 +511,7 @@ def update_item(item_id: str, payload: ItemUpdateIn, user: User = Depends(requir
     db.commit()
     db.refresh(item)
     bars=list(db.scalars(select(ItemBarcode).where(ItemBarcode.item_id == item.id)).all())
-    return _out(item,bars)
+    return _out(item,bars,has_movements=_item_has_movements(db, item.id))
 
 @router.delete('/{item_id}')
 def deactivate_item(item_id: str, user: User = Depends(require_permission('ITEM_DELETE')), db: Session = Depends(db_session)):
@@ -781,4 +797,4 @@ def get_item(item_id: str, user: User = Depends(require_any_permission("ITEM_VIE
         .order_by(WarrantyDefault.created_at.desc())
     )
     bars = list(db.scalars(select(ItemBarcode).where(ItemBarcode.item_id == item.id)).all())
-    return _out(item, bars)
+    return _out(item, bars, has_movements=_item_has_movements(db, item.id))

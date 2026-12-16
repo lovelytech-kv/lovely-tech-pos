@@ -205,7 +205,7 @@ def repair_part(repair_id:str,payload:RepairPartIn,admin_password:str|None=None,
 @router.post('/repairs/{repair_id}/part/{part_id}/remove', dependencies=[Depends(require_permission('REPAIR_UPDATE'))])
 def repair_part_remove(repair_id:str, part_id:str, payload:RepairPartRemoveIn, user:User=Depends(require_permission('REPAIR_UPDATE')), db:Session=Depends(db_session)):
     part=commit_or_400(db,lambda:RepairService(db).remove_part(repair_id,part_id,user.branch_id,user.id,condition=payload.condition,reason=payload.reason))
-    return {'part_id':str(part.id),'status':part.status}
+    return {'part_id':str(part.id),'status':part.status,'serialized_unit_id':str(part.serialized_unit_id) if part.serialized_unit_id else None}
 
 @router.post('/repairs/{repair_id}/part/{part_id}/damage-review', dependencies=[Depends(require_permission('WARRANTY_DECIDE'))])
 def repair_part_damage_review(repair_id:str, part_id:str, payload:ApprovalReviewIn, admin_password:str|None=None, user:User=Depends(require_permission('WARRANTY_DECIDE')), db:Session=Depends(db_session)):

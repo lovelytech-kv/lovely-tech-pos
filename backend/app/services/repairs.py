@@ -228,6 +228,10 @@ class RepairService:
             raise RepairValidationError("Repair not found")
         parts = self.session.scalars(select(RepairPart).where(RepairPart.repair_id == repair.id).order_by(RepairPart.created_at.asc())).all()
         payments = self.session.scalars(select(RepairPayment).where(RepairPayment.repair_id == repair.id).order_by(RepairPayment.payment_datetime.asc())).all()
+        part_item_ids = {x.item_id for x in parts}
+        part_items = {i.id: i for i in self.session.scalars(select(Item).where(Item.id.in_(part_item_ids))).all()} if part_item_ids else {}
+        unit_ids = {x.serialized_unit_id for x in parts if x.serialized_unit_id}
+        part_units = {u.id: u for u in self.session.scalars(select(SerializedUnit).where(SerializedUnit.id.in_(unit_ids))).all()} if unit_ids else {}
         return {
             "repair_id": str(repair.id), "repair_no": repair.repair_no, "status": repair.status, "version": repair.version,
             "device_brand": repair.device_brand, "model": repair.model, "device_imei": repair.device_imei, "given_accessories": repair.given_accessories,
@@ -237,7 +241,7 @@ class RepairService:
             "labour_amount": repair.labour_amount, "warranty_period": repair.warranty_period,
             "repair_invoice_ref": repair.repair_invoice_ref, "description_amount": repair.description_amount,
             "outstanding": self.outstanding(repair.id, branch_id),
-            "parts": [{"id": str(x.id), "item_id": str(x.item_id), "quantity": x.quantity, "charge_amount": x.charge_amount, "fifo_cost": x.fifo_cost if include_costs else None, "status": x.status, "notes": x.notes, "serialized_unit_id": str(x.serialized_unit_id) if x.serialized_unit_id else None} for x in parts],
+            "parts": [{"id": str(x.id), "item_id": str(x.item_id), "item_code": part_items[x.item_id].item_code if x.item_id in part_items else None, "description": part_items[x.item_id].description if x.item_id in part_items else None, "quantity": x.quantity, "charge_amount": x.charge_amount, "fifo_cost": x.fifo_cost if include_costs else None, "status": x.status, "notes": x.notes, "serialized_unit_id": str(x.serialized_unit_id) if x.serialized_unit_id else None, "serial_number": part_units[x.serialized_unit_id].serial_number if x.serialized_unit_id and x.serialized_unit_id in part_units else None} for x in parts],
             "payments": [{"id": str(x.id), "method": x.payment_method, "amount": x.amount, "payment_datetime": x.payment_datetime, "reference": x.reference, "proof_no": x.proof_no, "payment_type": x.payment_type, "reversal_of_id": str(x.reversal_of_id) if x.reversal_of_id else None} for x in payments],
         }
 

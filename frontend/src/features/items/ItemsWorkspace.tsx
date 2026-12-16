@@ -8,6 +8,7 @@ import { Icon } from '../../components/Icon';
 import { CategoryTypeManager } from './CategoryTypeManager';
 
 type ItemKind = 'POS' | 'REPAIR';
+type TrackingMethod = 'QUANTITY_FIFO' | 'INDIVIDUAL_UNIT' | 'IMEI';
 type CompatibilityMode = 'MODEL_SPECIFIC' | 'MULTIPLE_MODELS' | 'PART_CONNECTOR_BASED' | 'UNIVERSAL';
 type CompatibilityPair = { brand_id: string; model_id: string };
 type Brand = { id: string; name: string; is_active: boolean };
@@ -27,6 +28,8 @@ type ItemRow = {
   category_id: string;
   item_type_id: string | null;
   item_kind: ItemKind;
+  tracking_method?: TrackingMethod | string | null;
+  has_stock_movements?: boolean;
   compatibility_mode: CompatibilityMode | null;
   brand_id: string | null;
   brand_name: string | null;
@@ -621,11 +624,30 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
   );
 }
 
+const TRACKING_METHOD_HELP: Record<TrackingMethod, string> = {
+  QUANTITY_FIFO: 'Counted stock; FIFO costing. No per-unit codes.',
+  INDIVIDUAL_UNIT: 'Each physical unit gets an auto code (e.g., DSP00001).',
+  IMEI: 'Each unit identified by IMEI / serial number.',
+};
+
+function normalizeTrackingMethod(value?: string | null): TrackingMethod {
+  const method = String(value || '').trim().toUpperCase();
+  if (method === 'INDIVIDUAL_UNIT' || method === 'IMEI' || method === 'QUANTITY_FIFO') return method;
+  return 'QUANTITY_FIFO';
+}
+
+function trackingOptionsForKind(kind: ItemKind): TrackingMethod[] {
+  return kind === 'REPAIR'
+    ? ['QUANTITY_FIFO', 'INDIVIDUAL_UNIT']
+    : ['QUANTITY_FIFO', 'IMEI', 'INDIVIDUAL_UNIT'];
+}
+
 type ItemFormState = {
   description: string;
   category_id: string;
   item_type_id: string;
   item_kind: ItemKind;
+  tracking_method: TrackingMethod;
   compatibility_mode: CompatibilityMode | '';
   compat_brand_id: string;
   compat_model_id: string;
@@ -647,6 +669,7 @@ function buildInitialState(item: ItemRow | null, defaultKind: ItemKind = 'POS'):
     category_id: item?.category_id ?? '',
     item_type_id: item?.item_type_id ?? '',
     item_kind: item?.item_kind ?? defaultKind,
+    tracking_method: normalizeTrackingMethod(item?.tracking_method),
     compatibility_mode: item?.compatibility_mode ?? '',
     compat_brand_id: item?.brand_id ?? '',
     compat_model_id: item?.model_id ?? '',
@@ -1018,6 +1041,20 @@ function ItemFormModal({
     setForm((prev) => ({ ...prev, [key]: value }));
   }
 
+  function changeItemKind(kind: ItemKind) {
+    setForm((prev) => ({
+      ...prev,
+      item_kind: kind,
+      tracking_method: kind === 'REPAIR' && prev.tracking_method === 'IMEI'
+        ? 'QUANTITY_FIFO'
+        : prev.tracking_method,
+    }));
+  }
+
+  const itemHasMovements = !!item?.has_stock_movements;
+  const trackingChanged = !!item && form.tracking_method !== normalizeTrackingMethod(item.tracking_method);
+  const trackingOptions = trackingOptionsForKind(form.item_kind);
+
   function markTouched(field: string) {
     setTouched((prev) => ({ ...prev, [field]: true }));
   }
@@ -1156,11 +1193,36 @@ function ItemFormModal({
         }
       : { compatibility_mode: null, brand_id: null, model_id: null, item_compatibility: [] };
 
+    let adminOverride: { admin_override?: boolean; override_reason?: string } = {};
+    if (item && trackingChanged && itemHasMovements) {
+      const reason = await modal.prompt({
+        title: 'Change tracking method?',
+        message: 'This item already has stock movements. Enter the reason for changing its tracking method.',
+        placeholder: 'Override reason',
+        confirmText: 'Continue',
+      });
+      if (!reason || !reason.trim()) {
+        toast.error('An override reason is required');
+        return;
+      }
+      const password = await modal.prompt({
+        title: 'Admin re-authentication',
+        message: 'Enter your admin password to confirm the tracking method change',
+        placeholder: 'Password',
+        type: 'password',
+        confirmText: 'Confirm',
+      });
+      if (!password) return;
+      adminOverride = { admin_override: true, override_reason: reason.trim() };
+    }
+
     const payload = {
       description: form.description.trim(),
       category_id: form.category_id,
       item_type_id: form.item_type_id || null,
       item_kind: form.item_kind,
+      tracking_method: form.tracking_method,
+      ...adminOverride,
       brand: form.brand.trim() || null,
       model: form.model.trim() || null,
       compatible_models: form.compatible_models.trim() || null,
@@ -1500,17 +1562,47 @@ function ItemFormModal({
                     className={form.item_kind === 'POS' ? '' : 'ghost'}
                     aria-pressed={form.item_kind === 'POS'}
                     disabled={readOnly}
-                    onClick={() => patch('item_kind', 'POS')}
+                    onClick={() => changeItemKind('POS')}
                   >POS Item</button>
                   <button
                     type="button"
                     className={form.item_kind === 'REPAIR' ? '' : 'ghost'}
                     aria-pressed={form.item_kind === 'REPAIR'}
                     disabled={readOnly}
-                    onClick={() => patch('item_kind', 'REPAIR')}
+                    onClick={() => changeItemKind('REPAIR')}
                   >Repair Item</button>
                 </div>
                 <small className="item-hint">POS items appear in the sales search; Repair items appear when adding repair parts.</small>
+              </div>
+
+              <div className="item-field">
+                <label htmlFor="item-tracking-method">Tracking Method</label>
+                <select
+                  id="item-tracking-method"
+                  value={form.tracking_method}
+                  onChange={(event) => patch('tracking_method', event.target.value as TrackingMethod)}
+                  disabled={readOnly || (itemHasMovements && readOnly)}
+                  aria-describedby="item-tracking-method-hint"
+                >
+                  {trackingOptions.map((method) => (
+                    <option key={method} value={method}>
+                      {method === 'QUANTITY_FIFO'
+                        ? 'Quantity / FIFO'
+                        : method === 'INDIVIDUAL_UNIT'
+                          ? 'Individual Unit'
+                          : 'IMEI / Serial'}
+                    </option>
+                  ))}
+                </select>
+                <small className="item-hint" id="item-tracking-method-hint">
+                  {TRACKING_METHOD_HELP[form.tracking_method]}
+                </small>
+                {itemHasMovements && readOnly && (
+                  <small className="item-hint">Cannot change tracking method after stock exists</small>
+                )}
+                {itemHasMovements && !readOnly && trackingChanged && (
+                  <small className="item-hint">Changing tracking method on an item with stock requires admin override confirmation on save.</small>
+                )}
               </div>
 
               {form.item_kind === 'REPAIR' && (

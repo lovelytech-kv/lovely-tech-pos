@@ -141,7 +141,35 @@ class DayFinanceService:
         other_income_drawer=self.session.scalar(select(func.coalesce(func.sum(OtherIncome.amount),0)).where(OtherIncome.branch_id==day.branch_id,OtherIncome.income_date==day.business_date,OtherIncome.status=='APPROVED',OtherIncome.payment_method=='CASH',OtherIncome.deduct_from_drawer.is_(True))) or 0
         expense_drawer=self.session.scalar(select(func.coalesce(func.sum(Expense.amount),0)).where(Expense.branch_id==day.branch_id,Expense.expense_date==day.business_date,Expense.status=='APPROVED',Expense.payment_method=='CASH',Expense.deduct_from_drawer.is_(True))) or 0
         other=Decimal(other_cash)+Decimal(other_income_drawer)-Decimal(expense_drawer)
+        pos_expected = self._pos_expected_cash(
+            day, cash_sales, repair_cash, settlement_cash, refund_cash, reloads, other
+        )
+        # Chunk 7a - reload/SIM are separate from the POS ledger but still
+        # affect the physical cash drawer for the business day.
+        reload_sim = self._reload_sim_drawer_cash(day)
+        return self.money(pos_expected + reload_sim)
+
+    def _pos_expected_cash(self, day: DaySession, cash_sales, repair_cash, settlement_cash, refund_cash, reloads, other) -> Decimal:
         return self.money(day.opening_cash+Decimal(cash_sales)+Decimal(repair_cash)+Decimal(settlement_cash)-Decimal(refund_cash)+Decimal(reloads)+Decimal(other))
+
+    def _reload_sim_drawer_cash(self, day: DaySession) -> Decimal:
+        """Direct (non-ledger) reload/SIM drawer effect for one business day.
+
+        The new tables store the shop-local business date directly, so the
+        target ``day.business_date`` is the local calendar date produced by the
+        Chunk 1.5 timezone helpers.
+        """
+        from app.models.reload_sim import (
+            ReloadCustomerSale,
+            ReloadTopup,
+            SimBuy,
+            SimSale,
+        )
+        customer_cash=self.session.scalar(select(func.coalesce(func.sum(ReloadCustomerSale.amount),0)).where(ReloadCustomerSale.branch_id==day.branch_id,ReloadCustomerSale.business_date==day.business_date,ReloadCustomerSale.payment_method=='CASH')) or 0
+        topup_drawer=self.session.scalar(select(func.coalesce(func.sum(ReloadTopup.amount),0)).where(ReloadTopup.branch_id==day.branch_id,ReloadTopup.business_date==day.business_date,ReloadTopup.source=='DRAWER')) or 0
+        sim_sale_cash=self.session.scalar(select(func.coalesce(func.sum(SimSale.total_amount),0)).where(SimSale.branch_id==day.branch_id,SimSale.business_date==day.business_date,SimSale.payment_method=='CASH')) or 0
+        sim_buy_drawer=self.session.scalar(select(func.coalesce(func.sum(SimBuy.total_cost),0)).where(SimBuy.branch_id==day.branch_id,SimBuy.business_date==day.business_date,SimBuy.drawer_effect.is_(True))) or 0
+        return Decimal(customer_cash)-Decimal(topup_drawer)+Decimal(sim_sale_cash)-Decimal(sim_buy_drawer)
     def end_day(self, *, day_session_id,user_id,version: int | None = None,actual_cash,denominations=None,reason,note=None)->DayEndResult:
         day=self.session.scalar(select(DaySession).where(DaySession.id==day_session_id).with_for_update())
         if not day or day.status not in {'OPEN','SHIFT_ENDED'}: raise DayFinanceError('Day is not open')

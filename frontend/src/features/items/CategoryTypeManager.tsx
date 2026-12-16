@@ -5,10 +5,24 @@ import { toast } from '../../ui/toast';
 import { useModal } from '../../ui/modals';
 import { Modal } from '../../ui/Modal';
 
-type CategoryRow = { id: string; name: string; parent_id: string | null };
+type CategoryRow = {
+  id: string;
+  name: string;
+  parent_id: string | null;
+  code_prefix?: string | null;
+  unit_prefix?: string | null;
+  item_count?: number;
+};
 type ItemTypeRow = { id: string; code: string; name: string; is_serialized: boolean; category_id: string | null };
 type MastersResponse = { categories?: CategoryRow[]; item_types?: ItemTypeRow[] };
-type CategoryDraft = { id: string; name: string; parent_id: string | null };
+type CategoryDraft = {
+  id: string;
+  name: string;
+  parent_id: string | null;
+  code_prefix: string;
+  unit_prefix: string;
+  item_count: number;
+};
 type TypeDraft = { id: string; code: string; name: string; is_serialized: boolean; category_id: string | null; original_serialized: boolean };
 
 export function slugifyTypeCode(name: string): string {
@@ -164,20 +178,51 @@ export function CategoryTypeManager({
     }
   }
 
+  function prefixError(value: string, field: 'code_prefix' | 'unit_prefix', currentId: string): string | null {
+    const prefix = value.trim();
+    if (!prefix) return null;
+    if (prefix.length > 10 || !/^[A-Za-z0-9]+$/.test(prefix)) {
+      return field === 'code_prefix'
+        ? 'Item Code Prefix must be 1-10 alphanumeric characters'
+        : 'Unit Code Prefix must be 1-10 alphanumeric characters';
+    }
+    const upper = prefix.toUpperCase();
+    const duplicate = categories.some((category) => category.id !== currentId
+      && String((field === 'code_prefix' ? category.code_prefix : category.unit_prefix) || '').toUpperCase() === upper);
+    if (duplicate) {
+      return field === 'code_prefix'
+        ? 'Item Code Prefix is already used by another category'
+        : 'Unit Code Prefix is already used by another category';
+    }
+    return null;
+  }
+
   async function saveCategory() {
     if (!editCat || busyRef.current) return;
     const name = editCat.name.trim();
     if (!name) { toast.error('Category name is required'); return; }
+    const codeError = prefixError(editCat.code_prefix, 'code_prefix', editCat.id);
+    const unitError = prefixError(editCat.unit_prefix, 'unit_prefix', editCat.id);
+    if (codeError || unitError) {
+      toast.error((codeError || unitError) as string);
+      return;
+    }
     setBusy('edit-category');
     try {
-      await api(`/items/categories/${editCat.id}`, {
+      const result = await api<{ warning?: string | null }>(`/items/categories/${editCat.id}`, {
         method: 'PUT',
-        body: JSON.stringify({ name, parent_id: editCat.parent_id || null }),
+        body: JSON.stringify({
+          name,
+          parent_id: editCat.parent_id || null,
+          code_prefix: editCat.code_prefix.trim().toUpperCase() || null,
+          unit_prefix: editCat.unit_prefix.trim().toUpperCase() || null,
+        }),
       });
       setEditCat(null);
       await load();
       await notifyChanged();
       toast.success('Category updated');
+      if (result?.warning) toast.error(result.warning);
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
@@ -449,22 +494,59 @@ export function CategoryTypeManager({
 
                 <div className="category-manager-list">
                   {categories.length === 0 && <p className="muted">No active categories.</p>}
-                  {categories.map((category) => editCat && editCat.id === category.id ? (
-                    <div className="category-manager-row" key={category.id}>
-                      <input
-                        value={editCat.name}
-                        maxLength={120}
-                        aria-label="Category name"
-                        onChange={(event) => setEditCat({ ...editCat, name: event.target.value })}
-                      />
-                      <select
-                        value={editCat.parent_id || ''}
-                        aria-label="Parent category"
-                        onChange={(event) => setEditCat({ ...editCat, parent_id: event.target.value || null })}
-                      >
-                        <option value="">No parent</option>
-                        {categoryOptions.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
-                      </select>
+                  {categories.map((category) => editCat && editCat.id === category.id ? (() => {
+                    const codeError = prefixError(editCat.code_prefix, 'code_prefix', editCat.id);
+                    const unitError = prefixError(editCat.unit_prefix, 'unit_prefix', editCat.id);
+                    return (
+                    <div className="category-manager-row category-manager-edit-row" key={category.id}>
+                      <div className="category-manager-edit-fields">
+                        <div className="category-manager-edit-controls">
+                          <input
+                            value={editCat.name}
+                            maxLength={120}
+                            aria-label="Category name"
+                            onChange={(event) => setEditCat({ ...editCat, name: event.target.value })}
+                          />
+                          <select
+                            value={editCat.parent_id || ''}
+                            aria-label="Parent category"
+                            onChange={(event) => setEditCat({ ...editCat, parent_id: event.target.value || null })}
+                          >
+                            <option value="">No parent</option>
+                            {categoryOptions.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+                          </select>
+                        </div>
+                        <div className="category-manager-prefix-grid">
+                          <label className="item-field">
+                            <span>Item Code Prefix</span>
+                            <input
+                              value={editCat.code_prefix}
+                              maxLength={10}
+                              aria-label="Item Code Prefix"
+                              placeholder="e.g. IMD"
+                              onChange={(event) => setEditCat({ ...editCat, code_prefix: event.target.value })}
+                            />
+                          </label>
+                          <label className="item-field">
+                            <span>Unit Code Prefix</span>
+                            <input
+                              value={editCat.unit_prefix}
+                              maxLength={10}
+                              aria-label="Unit Code Prefix"
+                              placeholder="e.g. DSP"
+                              onChange={(event) => setEditCat({ ...editCat, unit_prefix: event.target.value })}
+                            />
+                          </label>
+                        </div>
+                        {codeError && <span className="item-field-error" role="alert">{codeError}</span>}
+                        {unitError && <span className="item-field-error" role="alert">{unitError}</span>}
+                        <small className="item-hint">Example: IMD → IMD0001 for items; DSP → DSP00001 for units.</small>
+                        {editCat.item_count > 0 && (
+                          <p className="category-manager-prefix-warning" role="note">
+                            Changing the prefix will not rename existing items. New items will use the new prefix.
+                          </p>
+                        )}
+                      </div>
                       <span className="category-manager-actions">
                         <button type="button" className="btn-primary btn-sm" disabled={busy === 'edit-category'} onClick={() => void saveCategory()}>
                           {busy === 'edit-category' ? 'Saving…' : 'Save'}
@@ -472,7 +554,8 @@ export function CategoryTypeManager({
                         <button type="button" className="btn-ghost btn-sm" disabled={busy === 'edit-category'} onClick={() => setEditCat(null)}>Cancel</button>
                       </span>
                     </div>
-                  ) : (
+                    );
+                  })() : (
                     <div className="category-manager-row" key={category.id}>
                       <span className="category-manager-name">{category.name}</span>
                       <span className="category-manager-actions">
@@ -480,7 +563,14 @@ export function CategoryTypeManager({
                           type="button"
                           className="ghost btn-sm"
                           disabled={!!busy}
-                          onClick={() => setEditCat({ id: category.id, name: category.name, parent_id: category.parent_id || null })}
+                          onClick={() => setEditCat({
+                            id: category.id,
+                            name: category.name,
+                            parent_id: category.parent_id || null,
+                            code_prefix: category.code_prefix || '',
+                            unit_prefix: category.unit_prefix || '',
+                            item_count: Number(category.item_count || 0),
+                          })}
                         >Edit</button>
                         <button
                           type="button"
