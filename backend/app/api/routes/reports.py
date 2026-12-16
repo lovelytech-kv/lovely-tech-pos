@@ -5,6 +5,7 @@ from app.api.deps import db_session, require_permission
 from app.core.time import local_date_range_bounds
 from app.models.master import User
 from app.schemas.api import DateRangeIn, ReportOut
+from app.schemas.profit_separation import ProfitSeparationIn, ProfitSeparationOut
 from app.services.reports import ReportService
 
 router = APIRouter(prefix="/reports", tags=["reports"])
@@ -14,6 +15,22 @@ def _require_admin(user: User, report_name: str) -> None:
     """Profit/cost-bearing reports are never exported to a cashier."""
     if user.role.code.upper() != "ADMIN":
         raise HTTPException(403, f"{report_name} is Admin-only")
+
+
+@router.post("/profit-separation", response_model=ProfitSeparationOut)
+def profit_separation(payload: ProfitSeparationIn, user: User = Depends(require_permission("REPORT_VIEW")), db: Session = Depends(db_session)):
+    """Chunk 8b — Admin-only business section profit separation report (read-only)."""
+    _require_admin(user, "Profit separation report")
+    if payload.date_from is None or payload.date_to is None:
+        raise HTTPException(400, "date_from and date_to are required")
+    if payload.date_to < payload.date_from:
+        raise HTTPException(400, "End date cannot be before start date")
+    from app.services.profit_separation import ProfitSeparationService
+    return ProfitSeparationService(db).build(
+        branch_id=user.branch_id,
+        date_from=payload.date_from,
+        date_to=payload.date_to,
+    )
 
 
 @router.post("/sales-summary", response_model=ReportOut)

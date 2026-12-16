@@ -10,6 +10,7 @@ import { ReturnsWorkspace } from '../returns/ReturnsWorkspace';
 import { WarrantyWorkspace } from '../warranty/WarrantyWorkspace';
 import { StockMovements } from '../stock/StockMovements';
 import { CustomReports } from '../reports/CustomReports';
+import { ProfitSeparationPanel } from '../reports/ProfitSeparationPanel';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { HomeDashboard } from '../home/HomeDashboard';
 import { SalesHistory } from '../sales/SalesHistory';
@@ -1277,7 +1278,7 @@ function ExpensesTab({isAdmin,onError}:{isAdmin:boolean;onError:(x:string)=>void
 
 function daySpan(start:string,end:string){const a=Date.parse(start),b=Date.parse(end);if(Number.isNaN(a)||Number.isNaN(b))return 0;return Math.floor((b-a)/86400000)+1}
 
-function ReportsTab({isAdmin,onError}:{isAdmin:boolean,onError:(x:string)=>void}){
+export function ReportsTab({isAdmin,onError}:{isAdmin:boolean,onError:(x:string)=>void}){
  const [d,setD]=useState<any>(),[comparison,setComparison]=useState<any>(),[summary,setSummary]=useState<any>(),[drawerDays,setDrawerDays]=useState<any[]>([]),[cashiers,setCashiers]=useState<any[]>([]),[rows,setRows]=useState<any[]>([]),[start,setStart]=useState(()=>today().slice(0,7)+'-01'),[end,setEnd]=useState(today()),[reportType,setReportType]=useState('sales'),[loading,setLoading]=useState(false),[reportView,setReportView]=useState<'standard'|'custom'>('standard');
  const ledgerType=reportType==='profit'||reportType==='cash-flow'||reportType==='cash-in-hands'||reportType==='cash-drawer';
  const span=daySpan(start,end);
@@ -1333,6 +1334,7 @@ function ReportsTab({isAdmin,onError}:{isAdmin:boolean,onError:(x:string)=>void}
    {rangeError&&<p className="field-error">{rangeError}</p>}
    {!isAdmin&&<p className="muted">Profit, cash flow, cash in hands and cash drawer reports are Admin-only.</p>}
   </div>
+  {isAdmin&&<ProfitSeparationPanel isAdmin={isAdmin} onError={onError}/>}
   {loading&&<div className="glass panel report-loading"><span className="spinner" aria-label="Loading report"/><span>Loading report…</span></div>}
   {!loading&&reportType==='profit'&&summary&&<>
    <div className="glass panel"><div className="report-grid"><Metric t="Net Profit" v={`Rs. ${money(summary.profit?.amount)}`}/><Metric t="Revenue" v={`Rs. ${money(summary.profit?.breakdown?.revenue)}`}/><Metric t="COGS" v={`Rs. ${money(summary.profit?.breakdown?.cogs)}`}/><Metric t="Expenses" v={`Rs. ${money(summary.profit?.breakdown?.expenses)}`}/><Metric t="Losses" v={`Rs. ${money(summary.profit?.breakdown?.losses)}`}/><Metric t="Other Income" v={`Rs. ${money(summary.profit?.breakdown?.other_income)}`}/></div></div>
