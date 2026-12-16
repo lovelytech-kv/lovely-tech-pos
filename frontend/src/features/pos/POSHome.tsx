@@ -34,6 +34,9 @@ import { Icon } from '../../components/Icon';
 import { ItemsWorkspace } from '../items/ItemsWorkspace';
 import { ItemCostReviewPanel } from '../items/ItemCostReviewPanel';
 import { ErrorLogPanel } from '../admin/ErrorLogPanel';
+import { ReloadSimWorkspace } from '../reload_sim/ReloadSimWorkspace';
+import { reloadSimAccess } from '../reload_sim/reloadSimShared';
+import { useMyPermissions } from '../../hooks/useMyPermissions';
 
 type User = { display_name:string; role:string; branch_id:string; username?:string };
 type WarrantyDefault = { warranty_type:string; duration_value?:number|null; custom_rule?:string|null };
@@ -119,6 +122,11 @@ export function POSHome({user,onLogout}:{user:User,onLogout:()=>void}) {
   const [tab,setTab]=useState('Dashboard'); const [error,setError]=useState('');
   const [purchasesNavStatus,setPurchasesNavStatus]=useState<'ALL'|'PENDING'>('ALL');
   const isAdmin=user.role.toUpperCase()==='ADMIN';
+  const serverPermissions = useMyPermissions();
+  const reloadSim = reloadSimAccess(user.role, serverPermissions);
+  const canViewReloadSim = reloadSim.canView;
+  const canEditReloadSim = reloadSim.canEdit;
+  const canManageReloadBrands = reloadSim.canManageBrands;
   const modal=useModal();
   function applyNavigate(key:string,options?:{purchasesStatus?:'PENDING'}){
     setPurchasesNavStatus(key==='Purchases'&&options?.purchasesStatus==='PENDING'?'PENDING':'ALL');
@@ -157,9 +165,9 @@ export function POSHome({user,onLogout}:{user:User,onLogout:()=>void}) {
     }
     serverLogout().finally(onLogout);
   }
-  return <DashboardLayout user={user} activeKey={tab} onNavigate={navigate} onLogout={doLogout} headerActions={tab!=='Sales'&&<button type="button" className="app-header-action" onClick={()=>navigate('Sales')}>+ New Sale</button>}>
+  return <DashboardLayout user={user} activeKey={tab} onNavigate={navigate} onLogout={doLogout} serverPermissions={serverPermissions ?? []} headerActions={tab!=='Sales'&&<button type="button" className="app-header-action" onClick={()=>navigate('Sales')}>+ New Sale</button>}>
     {error&&<div className="error-banner" role="alert"><span>{error}</span><button className="error-dismiss" aria-label="Dismiss error" onClick={()=>setError('')}><Icon name="close-x" size={16} /></button></div>}
-    {tab==='Dashboard'&&<HomeDashboard user={user} onNavigate={navigate}/>} {tab==='Customers'&&<CustomersTab onError={setError}/>} {tab==='Items'&&<ItemsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Sales'&&<SalesTab isAdmin={isAdmin} onError={setError} onNavigate={setTab}/>} {tab==='SalesHistory'&&<SalesHistory isAdmin={isAdmin} onError={setError} onNavigate={setTab} user={user}/>} {tab==='Returns'&&<ReturnsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Repairs'&&<><RepairForm onError={setError} /><RepairWorkspace isAdmin={isAdmin} onError={setError}/></>} {tab==='Warranty'&&<WarrantyWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Stock'&&<StockMovements onError={setError}/>} {tab==='Purchases'&&<Purchases isAdmin={isAdmin} onError={setError} initialStatusFilter={purchasesNavStatus}/>} {tab==='Expenses'&&<ExpensesTab isAdmin={isAdmin} onError={setError}/>} {tab==='Cash/Day'&&<DayEnd isAdmin={isAdmin} onError={setError}/>} {tab==='Reports'&&<ReportsTab isAdmin={isAdmin} onError={setError}/>} {tab==='Documents'&&<DocumentsTab onError={setError}/>} {tab==='Settings'&&<SettingsPanel isAdmin={isAdmin} adminTools={isAdmin?<AdminTab onError={setError}/>:undefined}/>} {tab==='Users'&&isAdmin&&<UserManagement isAdmin={isAdmin} onError={setError}/>} {tab==='Backup'&&isAdmin&&<BackupTab isAdmin={isAdmin} onError={setError} onNavigate={navigate}/>} {tab==='ErrorLogs'&&isAdmin&&<ErrorLogPanel onError={setError}/>}
+    {tab==='Dashboard'&&<HomeDashboard user={user} onNavigate={navigate}/>} {tab==='Customers'&&<CustomersTab onError={setError}/>} {tab==='Items'&&<ItemsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Sales'&&<SalesTab isAdmin={isAdmin} onError={setError} onNavigate={setTab}/>} {tab==='SalesHistory'&&<SalesHistory isAdmin={isAdmin} onError={setError} onNavigate={setTab} user={user}/>} {tab==='Returns'&&<ReturnsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Repairs'&&<><RepairForm onError={setError} /><RepairWorkspace isAdmin={isAdmin} onError={setError}/></>} {tab==='Warranty'&&<WarrantyWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Stock'&&<StockMovements onError={setError}/>} {tab==='Purchases'&&<Purchases isAdmin={isAdmin} onError={setError} initialStatusFilter={purchasesNavStatus}/>} {tab==='Expenses'&&<ExpensesTab isAdmin={isAdmin} onError={setError}/>} {tab==='Cash/Day'&&<DayEnd isAdmin={isAdmin} onError={setError}/>} {tab==='ReloadSim'&&canViewReloadSim&&<ReloadSimWorkspace isAdmin={isAdmin} canEdit={canEditReloadSim} canManageBrands={canManageReloadBrands} onError={setError}/>} {tab==='Reports'&&<ReportsTab isAdmin={isAdmin} onError={setError}/>} {tab==='Documents'&&<DocumentsTab onError={setError}/>} {tab==='Settings'&&<SettingsPanel isAdmin={isAdmin} adminTools={isAdmin?<AdminTab onError={setError}/>:undefined}/>} {tab==='Users'&&isAdmin&&<UserManagement isAdmin={isAdmin} onError={setError}/>} {tab==='Backup'&&isAdmin&&<BackupTab isAdmin={isAdmin} onError={setError} onNavigate={navigate}/>} {tab==='ErrorLogs'&&isAdmin&&<ErrorLogPanel onError={setError}/>}
   </DashboardLayout>;
 }
 

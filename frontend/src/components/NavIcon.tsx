@@ -17,6 +17,7 @@ const NAV_ICON_NAMES: Record<string, IconName> = {
   Stock: 'boxes',
   Purchases: 'truck-down',
   'Cash/Day': 'cash-register',
+  ReloadSim: 'wallet',
   Reports: 'chart',
   Returns: 'return-undo',
   Expenses: 'wallet',
