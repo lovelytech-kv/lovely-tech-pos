@@ -1,5 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { configureManualServer } from '../api/client';
+import {
+  DISCOVERY_CANDIDATES_EVENT,
+  getLastDiscoveredCandidates,
+  type DiscoveryCandidate,
+} from '../services/discovery';
 import { Icon } from './Icon';
 
 export function AdminManualServerPanel({
@@ -7,17 +12,35 @@ export function AdminManualServerPanel({
   onBack,
   onRetry,
   initialError,
+  candidates: candidatesProp,
 }: {
   onConfigured: (identity?: Record<string, string> | null) => void;
   onBack: () => void;
   onRetry: () => Promise<void>;
   initialError?: string;
+  candidates?: DiscoveryCandidate[];
 }) {
   const [input, setInput] = useState('');
   const [error, setError] = useState(initialError ?? '');
   const [busy, setBusy] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [identity, setIdentity] = useState<Record<string, string> | null>(null);
+  const [candidates, setCandidates] = useState<DiscoveryCandidate[]>(
+    () => candidatesProp ?? getLastDiscoveredCandidates(),
+  );
+
+  useEffect(() => {
+    if (candidatesProp) setCandidates(candidatesProp);
+  }, [candidatesProp]);
+
+  useEffect(() => {
+    const updateCandidates = (event: Event) => {
+      const detail = (event as CustomEvent<DiscoveryCandidate[]>).detail;
+      if (Array.isArray(detail)) setCandidates(detail);
+    };
+    window.addEventListener(DISCOVERY_CANDIDATES_EVENT, updateCandidates);
+    return () => window.removeEventListener(DISCOVERY_CANDIDATES_EVENT, updateCandidates);
+  }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -92,6 +115,30 @@ export function AdminManualServerPanel({
             </button>
           </div>
         </form>
+
+        {candidates.length > 1 && (
+          <div className="discovery-candidates">
+            <p className="muted discovery-hint">Discovered servers — pick one to fill the address:</p>
+            <ul>
+              {candidates.map(candidate => (
+                <li key={`${candidate.source}|${candidate.host}|${candidate.port}`} className="discovery-candidate-row">
+                  <span>
+                    {candidate.host}:{candidate.port}{' '}
+                    <span className="discovery-source-badge">{candidate.source.toUpperCase()}</span>
+                  </span>
+                  <button
+                    type="button"
+                    className="ghost"
+                    disabled={busy || verifying}
+                    onClick={() => setInput(candidate.baseUrl)}
+                  >
+                    Use
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         <div className="manual-footer">
           <button className="ghost" onClick={() => { onRetry().catch(() => {}); }}>

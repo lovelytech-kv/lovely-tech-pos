@@ -36,6 +36,7 @@ $ServerMarker = Join-Path $DataRoot "server-mode"
 $ClientMarker = Join-Path $DataRoot "client-mode"
 $ServiceName = "LovelyTechPOSPostgres"
 $FirewallRule = "Lovely Tech POS API"
+$FirewallUdpRule = "Lovely Tech POS UDP Discovery"
 
 New-Item -ItemType Directory -Force -Path $DataRoot | Out-Null
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
@@ -373,6 +374,11 @@ try {
         if (-not $rule) {
             New-NetFirewallRule -DisplayName $FirewallRule -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8000 -Profile Domain,Private | Out-Null
             Write-Log "Added firewall rule for TCP 8000"
+        }
+        $udpRule = Get-NetFirewallRule -DisplayName $FirewallUdpRule -ErrorAction SilentlyContinue
+        if (-not $udpRule) {
+            New-NetFirewallRule -DisplayName $FirewallUdpRule -Direction Inbound -Action Allow -Protocol UDP -LocalPort 47891 -Profile Domain,Private | Out-Null
+            Write-Log "Added firewall rule for UDP 47891 (layered LAN discovery)"
         }
     } catch {
         Write-Log "WARNING: could not add firewall rule: $($_.Exception.Message)"

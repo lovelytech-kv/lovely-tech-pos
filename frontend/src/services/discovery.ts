@@ -22,6 +22,133 @@ const SERVER_START_TIMEOUT_MS = Number(import.meta.env.VITE_SERVER_START_TIMEOUT
 const SERVER_RETRY_INTERVAL_MS = Number(import.meta.env.VITE_SERVER_RETRY_INTERVAL_MS ?? 2000);
 const REQUIRED_TXT_FIELDS = ['product', 'instance_id', 'protocol_version', 'api_version', 'app_version', 'branch_code'] as const;
 
+/** Chunk 4.5 — layered discovery cache + pinned shop identity keys. */
+export const LAST_SERVER_URL_KEY = 'ltpos_last_server_url';
+export const PINNED_SHOP_UUID_KEY = 'ltpos_pinned_shop_uuid';
+export const DISCOVERY_CANDIDATES_EVENT = 'ltpos-discovery-candidates';
+const LAN_DISCOVERY_TIMEOUT_MS = Number(import.meta.env.VITE_LAN_DISCOVERY_TIMEOUT_MS ?? 3000);
+
+export type DiscoverySource = 'udp' | 'subnet' | 'mdns';
+
+/** Shape returned by the Tauri `discover_lan_servers` command. */
+export interface LanDiscoveredServer {
+  host: string;
+  port: number;
+  shop_uuid?: string | null;
+  instance_id?: string;
+  app_version?: string;
+  api_version?: string;
+  source: DiscoverySource | string;
+}
+
+export interface DiscoveryCandidate {
+  host: string;
+  port: number;
+  baseUrl: string;
+  source: DiscoverySource;
+  shop_uuid?: string | null;
+  instance_id?: string;
+  txt_records?: Record<string, string>;
+}
+
+let _lastDiscoveredCandidates: DiscoveryCandidate[] = [];
+
+export function getLastDiscoveredCandidates(): DiscoveryCandidate[] {
+  return _lastDiscoveredCandidates.map(candidate => ({ ...candidate }));
+}
+
+function publishDiscoveredCandidates(candidates: DiscoveryCandidate[]): void {
+  _lastDiscoveredCandidates = dedupeCandidates(candidates);
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(
+        new CustomEvent(DISCOVERY_CANDIDATES_EVENT, {
+          detail: getLastDiscoveredCandidates(),
+        }),
+      );
+    } catch {
+      // CustomEvent may be unavailable in a test stub; the cache still updates.
+    }
+  }
+}
+
+function normalizeDiscoverySource(source: unknown): DiscoverySource {
+  const normalized = String(source ?? '').trim().toLowerCase();
+  if (normalized === 'udp' || normalized === 'subnet' || normalized === 'mdns') return normalized;
+  return 'mdns';
+}
+
+function dedupeCandidates(candidates: DiscoveryCandidate[]): DiscoveryCandidate[] {
+  const seen = new Set<string>();
+  const out: DiscoveryCandidate[] = [];
+  for (const candidate of candidates) {
+    const key = `${candidate.source}|${candidate.host}|${candidate.port}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(candidate);
+  }
+  return out;
+}
+
+function readStorage(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // storage unavailable (private mode / tests)
+  }
+}
+
+function removeStorage(key: string): void {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // storage unavailable
+  }
+}
+
+export function getLastKnownServerUrl(): string | null {
+  const value = readStorage(LAST_SERVER_URL_KEY)?.trim();
+  return value || null;
+}
+
+export function setLastKnownServerUrl(baseUrl: string): void {
+  const clean = baseUrl.trim().replace(/\/$/, '');
+  if (clean) writeStorage(LAST_SERVER_URL_KEY, clean);
+}
+
+export function clearLastKnownServerUrl(): void {
+  removeStorage(LAST_SERVER_URL_KEY);
+}
+
+export function getPinnedShopUuid(): string | null {
+  const value = readStorage(PINNED_SHOP_UUID_KEY)?.trim();
+  return value || null;
+}
+
+/** Persist the shop UUID from the first successful verified join. */
+export function setPinnedShopUuid(shopUuid: string | null | undefined): void {
+  const clean = typeof shopUuid === 'string' ? shopUuid.trim() : '';
+  if (!clean) return;
+  if (!getPinnedShopUuid()) writeStorage(PINNED_SHOP_UUID_KEY, clean);
+}
+
+export function clearPinnedShopUuid(): void {
+  removeStorage(PINNED_SHOP_UUID_KEY);
+}
+
+export function persistVerifiedServer(baseUrl: string, identity: DiscoveryInfo): void {
+  setPinnedShopUuid(identity.shop_uuid);
+  setLastKnownServerUrl(baseUrl);
+}
+
 /**
  * Local backend first (Chunk 32).
  *
@@ -151,6 +278,9 @@ export interface DiscoveryInfo {
   app_version: string;
   instance_id: string;
   branch_code: string;
+  shop_uuid?: string;
+  shop_name?: string;
+  port?: number;
 }
 
 export interface ResolvedServer {
@@ -215,6 +345,7 @@ export function buildBaseUrl(address: string, port: number): string {
 }
 
 export function identityMatches(txt: Record<string, string>, info: DiscoveryInfo): boolean {
+  if (txt.shop_uuid && info.shop_uuid && txt.shop_uuid !== info.shop_uuid) return false;
   return (
     txt.product === info.product &&
     txt.instance_id === info.instance_id &&
@@ -252,7 +383,7 @@ async function fetchDiscoveryInfo(baseUrl: string, timeoutMs: number): Promise<D
       throw new Error(`HTTP ${res.status}`);
     }
     const data = await res.json();
-    return {
+    const info: DiscoveryInfo = {
       product: data.product,
       protocol_version: data.protocol_version,
       api_version: data.api_version,
@@ -260,6 +391,16 @@ async function fetchDiscoveryInfo(baseUrl: string, timeoutMs: number): Promise<D
       instance_id: data.instance_id,
       branch_code: data.branch_code,
     };
+    if (typeof data.shop_uuid === 'string' && data.shop_uuid.trim()) {
+      info.shop_uuid = data.shop_uuid.trim();
+    }
+    if (typeof data.shop_name === 'string' && data.shop_name.trim()) {
+      info.shop_name = data.shop_name.trim();
+    }
+    if (typeof data.port === 'number' && Number.isFinite(data.port)) {
+      info.port = data.port;
+    }
+    return info;
   } finally {
     clearTimeout(timer);
   }
@@ -289,6 +430,32 @@ export async function waitForLocalServer(): Promise<ResolvedServer | null> {
   }
 }
 
+function validPort(value: unknown, fallback: number | null = null): number | null {
+  const port = typeof value === 'number' ? value : parseInt(String(value ?? ''), 10);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return fallback;
+  return port;
+}
+
+function isLanDiscoveredServer(value: unknown): value is LanDiscoveredServer {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  // Legacy mDNS command results have txt_records/addresses and no host/source.
+  if ('txt_records' in record || 'addresses' in record) return false;
+  return typeof record.host === 'string' && record.host.trim() !== '' && typeof record.source === 'string';
+}
+
+function candidateShopMismatch(info: DiscoveryInfo, pinnedShopUuid: string | null): boolean {
+  if (!pinnedShopUuid) return false;
+  if (!info.shop_uuid) return true;
+  return info.shop_uuid !== pinnedShopUuid;
+}
+
+function shopMismatchError(baseUrl: string): Error {
+  return new Error(
+    `Identity mismatch for ${baseUrl}: server belongs to a different shop than the pinned shop UUID`,
+  );
+}
+
 export async function resolveServer(): Promise<ResolvedServer> {
   if (!isTauriEnvironment()) {
     const error = new Error('Discovery resolver only runs in Tauri environment') as DiscoveryError;
@@ -298,9 +465,9 @@ export async function resolveServer(): Promise<ResolvedServer> {
   }
 
   // Chunk 34 — a SERVER bypasses mDNS entirely and waits for its own loopback
-  // backend. CLIENT skips the loopback probe and goes straight to mDNS (then,
-  // in the UI, the Admin manual address). UNKNOWN keeps the historical
-  // loopback-first behaviour for older shells.
+  // backend. CLIENT skips the loopback probe and goes straight to the layered
+  // cascade (then, in the UI, the Admin manual address). UNKNOWN keeps the
+  // historical loopback-first behaviour for older shells.
   const role = await getMachineRole();
   if (role === 'SERVER') {
     const local = await waitForLocalServer();
@@ -318,6 +485,97 @@ export async function resolveServer(): Promise<ResolvedServer> {
     if (local) return local;
   }
 
+  let lastError: Error | null = null;
+  let lastErrorWasIdentityMismatch = false;
+  let candidatesTried = 0;
+
+  // Layer 1 — cached last-known server URL. Only trusted when we also have a
+  // pinned shop UUID; otherwise a stale cache could silently switch shops.
+  const pinnedAtStart = getPinnedShopUuid();
+  const cachedUrl = getLastKnownServerUrl();
+  if (pinnedAtStart && cachedUrl) {
+    candidatesTried += 1;
+    try {
+      const info = await fetchDiscoveryInfo(cachedUrl, DISCOVERY_HTTP_TIMEOUT_MS);
+      if (!hasAllIdentityFields(info) || candidateShopMismatch(info, pinnedAtStart)) {
+        lastError = shopMismatchError(cachedUrl);
+        lastErrorWasIdentityMismatch = true;
+        clearLastKnownServerUrl();
+      } else {
+        return { baseUrl: cachedUrl, identity: info };
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+      lastErrorWasIdentityMismatch = false;
+      clearLastKnownServerUrl();
+    }
+  }
+
+  // Layer 2 — Tauri layered discovery (UDP + /24 subnet sweep).
+  const lanCandidates: DiscoveryCandidate[] = [];
+  try {
+    const raw = await withTimeout(
+      invoke<unknown>('discover_lan_servers', { timeoutMs: LAN_DISCOVERY_TIMEOUT_MS }),
+      Math.max(500, LAN_DISCOVERY_TIMEOUT_MS + 500),
+      'Layered LAN discovery timed out.',
+    );
+    if (Array.isArray(raw)) {
+      for (const item of raw) {
+        if (!isLanDiscoveredServer(item)) continue;
+        const port = validPort(item.port);
+        if (!port) continue;
+        const host = item.host.trim();
+        lanCandidates.push({
+          host,
+          port,
+          baseUrl: buildBaseUrl(host, port),
+          source: normalizeDiscoverySource(item.source),
+          shop_uuid: typeof item.shop_uuid === 'string' ? item.shop_uuid : null,
+          instance_id: typeof item.instance_id === 'string' ? item.instance_id : undefined,
+        });
+      }
+    }
+  } catch (err) {
+    // Older shells may not expose discover_lan_servers; continue to mDNS.
+    if (!lastError) lastError = err instanceof Error ? err : new Error(String(err));
+  }
+  publishDiscoveredCandidates(lanCandidates);
+
+  const verifyDeadline = Date.now() + VERIFY_IDENTITY_TIMEOUT_MS;
+  for (const candidate of lanCandidates) {
+    const remaining = verifyDeadline - Date.now();
+    if (remaining <= 0) {
+      if (!lastError) lastError = new Error('Server identity verification timed out.');
+      lastErrorWasIdentityMismatch = false;
+      break;
+    }
+    candidatesTried += 1;
+    try {
+      const info = await fetchDiscoveryInfo(
+        candidate.baseUrl,
+        Math.min(DISCOVERY_HTTP_TIMEOUT_MS, remaining),
+      );
+      if (!hasAllIdentityFields(info)) {
+        lastError = new Error(
+          `Identity mismatch for ${candidate.baseUrl}: required identity fields are missing`,
+        );
+        lastErrorWasIdentityMismatch = true;
+        continue;
+      }
+      if (candidateShopMismatch(info, getPinnedShopUuid())) {
+        lastError = shopMismatchError(candidate.baseUrl);
+        lastErrorWasIdentityMismatch = true;
+        continue;
+      }
+      persistVerifiedServer(candidate.baseUrl, info);
+      return { baseUrl: candidate.baseUrl, identity: info };
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+      lastErrorWasIdentityMismatch = false;
+    }
+  }
+
+  // Layer 3 — existing mDNS discovery.
   let discovered: DiscoveredServer[];
   try {
     discovered = await withTimeout(
@@ -328,11 +586,36 @@ export async function resolveServer(): Promise<ResolvedServer> {
   } catch (err) {
     const error = new Error(`mDNS discovery failed: ${err}`) as DiscoveryError;
     error.code = 'TIMEOUT';
-    error.candidatesTried = 0;
+    error.candidatesTried = candidatesTried;
     throw error;
   }
+  if (!Array.isArray(discovered)) discovered = [];
+
+  const mdnsCandidates: DiscoveryCandidate[] = [];
+  for (const server of discovered) {
+    const port = validPort(server?.port) ?? 8000;
+    const addresses = Array.isArray(server?.addresses) ? server.addresses : [];
+    for (const address of addresses) {
+      mdnsCandidates.push({
+        host: address,
+        port,
+        baseUrl: buildBaseUrl(address, port),
+        source: 'mdns',
+        txt_records: server.txt_records,
+      });
+    }
+  }
+  publishDiscoveredCandidates([...lanCandidates, ...mdnsCandidates]);
 
   if (discovered.length === 0) {
+    if (lastError) {
+      const error = new Error(
+        `None of ${candidatesTried} discovered server(s) could be verified. Last error: ${lastError.message}`,
+      ) as DiscoveryError;
+      error.code = lastErrorWasIdentityMismatch ? 'IDENTITY_MISMATCH' : 'ALL_UNREACHABLE';
+      error.candidatesTried = candidatesTried;
+      throw error;
+    }
     const error = new Error('No Lovely Tech POS servers found on the LAN') as DiscoveryError;
     error.code = 'NO_SERVERS';
     error.candidatesTried = 0;
@@ -347,12 +630,7 @@ export async function resolveServer(): Promise<ResolvedServer> {
     throw error;
   }
 
-  let lastError: Error | null = null;
-  let lastErrorWasIdentityMismatch = false;
   let verified: ResolvedServer | null = null;
-  // One hard deadline for the whole identity-verification phase. Multiple
-  // advertised addresses must not multiply the 5s timeout into a 30s hang.
-  const verifyDeadline = Date.now() + VERIFY_IDENTITY_TIMEOUT_MS;
 
   for (const server of candidates) {
     // Try IPv4 first: it is the common LAN case and avoids slow IPv6 link-local timeouts.
@@ -372,6 +650,12 @@ export async function resolveServer(): Promise<ResolvedServer> {
           lastErrorWasIdentityMismatch = true;
           continue;
         }
+        if (candidateShopMismatch(info, getPinnedShopUuid())) {
+          lastError = shopMismatchError(baseUrl);
+          lastErrorWasIdentityMismatch = true;
+          continue;
+        }
+        persistVerifiedServer(baseUrl, info);
         verified = { baseUrl, identity: info };
         break;
       } catch (err) {
@@ -383,12 +667,13 @@ export async function resolveServer(): Promise<ResolvedServer> {
   }
 
   if (!verified) {
+    const totalTried = candidatesTried + candidates.length;
     const error = new Error(
       `None of ${candidates.length} discovered server(s) could be verified. ` +
       `Last error: ${lastError?.message ?? 'unknown'}`
     ) as DiscoveryError;
     error.code = lastErrorWasIdentityMismatch ? 'IDENTITY_MISMATCH' : 'ALL_UNREACHABLE';
-    error.candidatesTried = candidates.length;
+    error.candidatesTried = totalTried;
     throw error;
   }
 
@@ -542,6 +827,14 @@ export async function verifyManualServer(input: string): Promise<ResolvedServer>
       'the required identity fields (product, instance_id, protocol_version, api_version, app_version, branch_code) are missing.'
     );
   }
+  const pinnedShopUuid = getPinnedShopUuid();
+  if (pinnedShopUuid && (!info.shop_uuid || info.shop_uuid !== pinnedShopUuid)) {
+    throw new Error(
+      `Manual server at ${baseUrl} belongs to a different shop or did not report a shop UUID. ` +
+      'The connection was rejected to keep this PC bound to its pinned shop.'
+    );
+  }
+  persistVerifiedServer(baseUrl, info);
 
   return { baseUrl, identity: info };
 }

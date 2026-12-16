@@ -19,6 +19,7 @@ $LogDir = Join-Path $DataRoot "logs"
 $LogFile = Join-Path $LogDir "uninstall-postgres.log"
 $ServiceName = "LovelyTechPOSPostgres"
 $FirewallRule = "Lovely Tech POS API"
+$FirewallUdpRule = "Lovely Tech POS UDP Discovery"
 $DataDir = Join-Path $DataRoot "pgsql-data"
 
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
@@ -51,6 +52,11 @@ try {
         if ($rule) {
             Remove-NetFirewallRule -DisplayName $FirewallRule -ErrorAction SilentlyContinue
             Write-Log "Removed firewall rule $FirewallRule"
+        }
+        $udpRule = Get-NetFirewallRule -DisplayName $FirewallUdpRule -ErrorAction SilentlyContinue
+        if ($udpRule) {
+            Remove-NetFirewallRule -DisplayName $FirewallUdpRule -ErrorAction SilentlyContinue
+            Write-Log "Removed firewall rule $FirewallUdpRule"
         }
     } catch {
         Write-Log "Could not remove firewall rule: $($_.Exception.Message)"

@@ -18,17 +18,25 @@ pub struct DiscoveredServer {
     pub txt_records: HashMap<String, String>,
 }
 
-#[command]
-pub async fn discover_lovely_pos_servers() -> Result<Vec<DiscoveredServer>, String> {
+/// Blocking mDNS browse for `timeout`. Kept separate from the Tauri command
+/// so the layered UDP/subnet discovery can run it with the remaining budget.
+pub fn discover_mdns_servers(timeout: Duration) -> Result<Vec<DiscoveredServer>, String> {
     let daemon = ServiceDaemon::new().map_err(|e| format!("Failed to create mDNS daemon: {}", e))?;
 
-    let receiver = daemon.browse(SERVICE_TYPE).map_err(|e| format!("Failed to browse services: {}", e))?;
+    let receiver = daemon
+        .browse(SERVICE_TYPE)
+        .map_err(|e| format!("Failed to browse services: {}", e))?;
 
     let mut discovered = Vec::new();
     let start = std::time::Instant::now();
 
-    while start.elapsed() < DISCOVERY_TIMEOUT {
-        match receiver.recv_timeout(Duration::from_millis(500)) {
+    while start.elapsed() < timeout {
+        let remaining = timeout.saturating_sub(start.elapsed());
+        let wait = remaining.min(Duration::from_millis(500));
+        if wait.is_zero() {
+            break;
+        }
+        match receiver.recv_timeout(wait) {
             Ok(ServiceEvent::ServiceResolved(info)) => {
                 if let Some(server) = parse_service_info(info) {
                     discovered.push(server);
@@ -44,7 +52,7 @@ pub async fn discover_lovely_pos_servers() -> Result<Vec<DiscoveredServer>, Stri
                 // Other events (SearchStarted/SearchStopped/ServiceData); ignore
             }
             Err(flume::RecvTimeoutError::Timeout) => {
-                // Continue waiting
+                // Continue waiting until the overall timeout
             }
             Err(flume::RecvTimeoutError::Disconnected) => {
                 break;
@@ -52,9 +60,14 @@ pub async fn discover_lovely_pos_servers() -> Result<Vec<DiscoveredServer>, Stri
         }
     }
 
-    daemon.shutdown().map_err(|e| format!("Failed to shutdown mDNS daemon: {}", e))?;
+    let _ = daemon.shutdown();
 
     Ok(discovered)
+}
+
+#[command]
+pub async fn discover_lovely_pos_servers() -> Result<Vec<DiscoveredServer>, String> {
+    discover_mdns_servers(DISCOVERY_TIMEOUT)
 }
 
 fn parse_service_info(info: ServiceInfo) -> Option<DiscoveredServer> {

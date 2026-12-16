@@ -18,6 +18,7 @@ from app.services.error_logging import record_backend_exception
 from app.backup.auto import run_pending_sync_once
 from app.backup.scheduled import ScheduledBackupRunner
 from app.core.mdns import start_mdns_advertisement, stop_mdns_advertisement
+from app.core.discovery import start_udp_discovery_responder, stop_udp_discovery_responder
 from app.core.schema_version import verify_alembic_version
 from app.core.time_sync import start_time_sync, stop_time_sync
 from app.core.db_health import ping_database
@@ -93,9 +94,17 @@ async def lifespan(app: FastAPI):
     log.info("build=%s", BUILD_SHA)
     # Only SERVER machines advertise. CLIENT must not broadcast phantom
     # server entries that confuse discovery on the LAN.
+    advertise = _should_advertise_mdns()
     mdns_task = (
         asyncio.create_task(asyncio.to_thread(start_mdns_advertisement))
-        if _should_advertise_mdns()
+        if advertise
+        else None
+    )
+    # Chunk 4.5 — UDP responder runs alongside mDNS. It is best-effort: a
+    # busy port logs a warning and must never block or crash startup.
+    udp_task = (
+        asyncio.create_task(asyncio.to_thread(start_udp_discovery_responder))
+        if advertise
         else None
     )
     sync_task = asyncio.create_task(_pending_backup_sync_loop()) if settings.google_drive_rclone_remote else None
@@ -150,6 +159,12 @@ async def lifespan(app: FastAPI):
             except Exception:
                 pass
             await asyncio.to_thread(stop_mdns_advertisement)
+        if udp_task is not None:
+            try:
+                await udp_task
+            except Exception:
+                pass
+            await asyncio.to_thread(stop_udp_discovery_responder)
 
 
 app = FastAPI(

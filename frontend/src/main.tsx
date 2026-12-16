@@ -9,10 +9,14 @@ import { DiscoveryStatus } from './components/DiscoveryStatus';
 import { AdminManualServerPanel } from './components/AdminManualServerPanel';
 import { RecoveryCodesDisplay } from './features/users/RecoveryCodesDisplay';
 import {
+  DISCOVERY_CANDIDATES_EVENT,
   getInjectedMachineRole,
+  getLastDiscoveredCandidates,
   getMachineRole as resolveMachineRole,
   isClientOrManualMode,
   isTauriEnvironment,
+  setPinnedShopUuid,
+  type DiscoveryCandidate,
 } from './services/discovery';
 import {
   getOrCreateMachineConfig,
@@ -113,6 +117,9 @@ function App() {
   const [machineError, setMachineError] = useState<string | null>(null);
   const [showManualConfig, setShowManualConfig] = useState(false);
   const [manualConfigError, setManualConfigError] = useState<string | null>(null);
+  const [discoveryCandidates, setDiscoveryCandidates] = useState<DiscoveryCandidate[]>(
+    () => getLastDiscoveredCandidates(),
+  );
   const [machineRole, setMachineRoleState] = useState<MachineRole | null>(null);
   const [machineConfig, setMachineConfig] = useState<MachineConfig | null>(null);
   const [setupState, setSetupStateLocal] = useState<SetupState | null>(null);
@@ -128,6 +135,15 @@ function App() {
     const h = () => { logout(); setUser(null); };
     window.addEventListener('ltpos:session-expired', h);
     return () => window.removeEventListener('ltpos:session-expired', h);
+  }, []);
+
+  useEffect(() => {
+    const updateCandidates = (event: Event) => {
+      const detail = (event as CustomEvent<DiscoveryCandidate[]>).detail;
+      if (Array.isArray(detail)) setDiscoveryCandidates(detail);
+    };
+    window.addEventListener(DISCOVERY_CANDIDATES_EVENT, updateCandidates);
+    return () => window.removeEventListener(DISCOVERY_CANDIDATES_EVENT, updateCandidates);
   }, []);
 
   useEffect(() => {
@@ -345,6 +361,9 @@ function App() {
   };
 
   const handleManualConfigured = (identity?: Record<string, string> | null) => {
+    // Chunk 4.5 — pin the shop UUID from the first verified join so a later
+    // DHCP/IP change cannot silently point this client at a different shop.
+    setPinnedShopUuid(identity?.shop_uuid);
     // Chunk 42 — a verified manual client configuration skips the setup wizard
     // and the machine gate entirely and lands on Login.
     manualClientBypassRef.current = true;
@@ -377,6 +396,7 @@ function App() {
       <DiscoveryStatus
         onReady={() => setBootPhase('ready')}
         onConfigureManual={handleConfigureManual}
+        candidates={discoveryCandidates}
       />
     );
   }
@@ -385,6 +405,7 @@ function App() {
     return (
       <AdminManualServerPanel
         initialError={manualConfigError ?? undefined}
+        candidates={discoveryCandidates}
         onConfigured={handleManualConfigured}
         onBack={() => {
           setManualConfigError(null);

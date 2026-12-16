@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react';
-import { ensureApiBaseResolved, resetApiBaseResolution } from '../api/client';
-import { getInjectedMachineRole, MANUAL_VERIFY_ERROR, type MachineRole } from '../services/discovery';
+import { configureManualServer, ensureApiBaseResolved, resetApiBaseResolution } from '../api/client';
+import {
+  DISCOVERY_CANDIDATES_EVENT,
+  getInjectedMachineRole,
+  getLastDiscoveredCandidates,
+  MANUAL_VERIFY_ERROR,
+  type DiscoveryCandidate,
+  type MachineRole,
+} from '../services/discovery';
 import type { DiscoveryError } from '../services/discovery';
 
 type Phase = 'discovering' | 'ready' | 'failed';
@@ -25,12 +32,56 @@ function withDeadline<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   });
 }
 
-export function DiscoveryStatus({ onReady, onConfigureManual }: { onReady: () => void; onConfigureManual: (message?: string) => void }) {
+export function DiscoveryStatus({
+  onReady,
+  onConfigureManual,
+  candidates: candidatesProp,
+}: {
+  onReady: () => void;
+  onConfigureManual: (message?: string) => void;
+  candidates?: DiscoveryCandidate[];
+}) {
   const [phase, setPhase] = useState<Phase>('discovering');
   const [error, setError] = useState<DiscoveryError | null>(null);
   const [busy, setBusy] = useState(false);
   const [role, setRole] = useState<MachineRole>(() => getInjectedMachineRole());
+  const [candidates, setCandidates] = useState<DiscoveryCandidate[]>(
+    () => candidatesProp ?? getLastDiscoveredCandidates(),
+  );
   const serverStarting = role === 'SERVER';
+
+  useEffect(() => {
+    if (candidatesProp) setCandidates(candidatesProp);
+  }, [candidatesProp]);
+
+  useEffect(() => {
+    const updateCandidates = (event: Event) => {
+      const detail = (event as CustomEvent<DiscoveryCandidate[]>).detail;
+      if (Array.isArray(detail)) setCandidates(detail);
+    };
+    window.addEventListener(DISCOVERY_CANDIDATES_EVENT, updateCandidates);
+    return () => window.removeEventListener(DISCOVERY_CANDIDATES_EVENT, updateCandidates);
+  }, []);
+
+  async function pickCandidate(candidate: DiscoveryCandidate) {
+    setBusy(true);
+    setError(null);
+    try {
+      await configureManualServer(candidate.baseUrl);
+      setPhase('ready');
+      onReady();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Could not connect to the selected server.';
+      const discoveryError = new Error(message) as DiscoveryError;
+      discoveryError.code = 'IDENTITY_MISMATCH';
+      discoveryError.candidatesTried = 1;
+      setError(discoveryError);
+      setPhase('failed');
+      onConfigureManual(message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function attempt() {
     setBusy(true);
@@ -91,6 +142,32 @@ export function DiscoveryStatus({ onReady, onConfigureManual }: { onReady: () =>
 
   if (phase === 'ready') return null;
 
+  const candidateList = candidates.length > 1 ? (
+    <div className="discovery-candidates">
+      <p className="muted discovery-hint">Multiple servers found — pick one:</p>
+      <ul>
+        {candidates.map(candidate => (
+          <li key={`${candidate.source}|${candidate.host}|${candidate.port}`} className="discovery-candidate-row">
+            <span>
+              {candidate.host}:{candidate.port}{' '}
+              <span className="discovery-source-badge">{candidate.source.toUpperCase()}</span>
+            </span>
+            {!serverStarting && (
+              <button
+                type="button"
+                className="ghost"
+                disabled={busy}
+                onClick={() => pickCandidate(candidate)}
+              >
+                Connect
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  ) : null;
+
   return (
     <div className="discovery-overlay">
       <div className="discovery-card glass-card">
@@ -108,6 +185,7 @@ export function DiscoveryStatus({ onReady, onConfigureManual }: { onReady: () =>
                 <p className="muted discovery-hint">
                   Verification stops automatically after 5 seconds. If the server IP changed, connect manually.
                 </p>
+                {candidateList}
                 <div className="discovery-actions">
                   <button type="button" className="ghost" onClick={() => onConfigureManual()}>
                     Force Manual Connection
@@ -134,6 +212,7 @@ export function DiscoveryStatus({ onReady, onConfigureManual }: { onReady: () =>
                       ? ''
                       : ' Check that the server laptop is on and on the same LAN.'}
             </p>
+            {!serverStarting && candidateList}
             <div className="discovery-actions">
               <button className="primary" disabled={busy} onClick={retry}>
                 {busy ? 'Retrying…' : serverStarting ? 'Retry Startup' : 'Retry Discovery'}

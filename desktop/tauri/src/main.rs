@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod backend;
+mod discovery;
 mod mdns_discovery;
 
 fn main() {
@@ -48,6 +49,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             mdns_discovery::discover_lovely_pos_servers,
+            discovery::discover_lan_servers,
             backend::start_backend,
             backend::get_machine_role
         ])
