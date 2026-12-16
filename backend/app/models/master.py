@@ -1,7 +1,7 @@
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
-from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint, Uuid, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.session import Base
@@ -79,6 +79,26 @@ class ItemType(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     category_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("categories.id", ondelete="RESTRICT"))
     category = relationship(Category)
 
+class Brand(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Chunk 6a — dynamic device/part brand catalog."""
+    __tablename__ = "brands"
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    __table_args__ = (Index("uq_brands_lower_name", func.lower(name), unique=True),)
+
+
+class PhoneModel(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Chunk 6a — dynamic phone model catalog, scoped to one brand."""
+    __tablename__ = "phone_models"
+    brand_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("brands.id", ondelete="RESTRICT"), nullable=False)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    brand = relationship(Brand)
+    __table_args__ = (
+        Index("uq_phone_models_brand_lower_name", "brand_id", func.lower(name), unique=True),
+    )
+
+
 class Item(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     __tablename__ = "items"
     item_code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
@@ -89,6 +109,10 @@ class Item(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     category_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("categories.id", ondelete="RESTRICT"), nullable=False)
     item_type_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("item_types.id", ondelete="RESTRICT"))
     item_kind: Mapped[str] = mapped_column(String(20), nullable=False, default="POS", server_default="POS")
+    # Chunk 6a — structured compatibility for repair items. NULL = legacy item.
+    compatibility_mode: Mapped[str | None] = mapped_column(String(30))
+    brand_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("brands.id", ondelete="RESTRICT"))
+    model_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("phone_models.id", ondelete="RESTRICT"))
     master_sale_price: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
     buy_cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     needs_admin_review: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
@@ -96,12 +120,42 @@ class Item(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     category = relationship(Category)
     item_type = relationship(ItemType)
+    brand_ref = relationship(Brand, foreign_keys=[brand_id])
+    model_ref = relationship(PhoneModel, foreign_keys=[model_id])
+    compatibility_rows = relationship(
+        "ItemCompatibility",
+        back_populates="item",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+        order_by="ItemCompatibility.created_at",
+    )
     barcodes = relationship("ItemBarcode", back_populates="item", cascade="all, delete-orphan")
     warranty_defaults = relationship("WarrantyDefault", back_populates="item")
     __table_args__ = (
         CheckConstraint("master_sale_price IS NULL OR master_sale_price >= 0", name="ck_items_sale_price_nonnegative"),
         CheckConstraint("item_kind IN ('POS', 'REPAIR')", name="ck_items_item_kind"),
+        CheckConstraint(
+            "compatibility_mode IS NULL OR compatibility_mode IN "
+            "('MODEL_SPECIFIC', 'MULTIPLE_MODELS', 'PART_CONNECTOR_BASED', 'UNIVERSAL')",
+            name="ck_items_compatibility_mode",
+        ),
         Index("ix_items_search", "description", "brand", "model"),
+    )
+
+
+class ItemCompatibility(UUIDPrimaryKeyMixin, Base):
+    """Chunk 6a — (brand, model) pairs for MULTIPLE_MODELS repair items."""
+    __tablename__ = "item_compatibility"
+    item_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("items.id", ondelete="CASCADE"), nullable=False)
+    brand_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("brands.id", ondelete="RESTRICT"), nullable=False)
+    model_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("phone_models.id", ondelete="RESTRICT"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    item = relationship(Item, back_populates="compatibility_rows")
+    brand_ref = relationship(Brand, lazy="joined")
+    model_ref = relationship(PhoneModel, lazy="joined")
+    __table_args__ = (
+        Index("uq_item_compatibility_item_brand_model", "item_id", "brand_id", "model_id", unique=True),
+        Index("ix_item_compatibility_item", "item_id"),
     )
 
 class ItemBarcode(UUIDPrimaryKeyMixin, TimestampMixin, Base):
