@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from app.fifo.engine import FifoEngine
 from app.fifo.replay import FifoReplayError, FifoReplayService
 from app.models.inventory import FifoAllocation, Purchase, PurchaseLine, PurchaseLot, SerializedUnit, StockMovement
-from app.models.master import Item, ItemType
+from app.models.master import Category, Item
 from app.models.security import AuditLog, IdempotencyKey
 from app.services.numbering import NumberingService
 from app.services.ledger import build_purchase_movements, post_ledger_entries
@@ -159,15 +159,53 @@ class PurchaseService:
                 idem.completed_at = datetime.now(timezone.utc)
         return purchase
 
+    def _generate_unit_codes(self, branch_id, item: Item, quantity: int, seen: set[str]) -> list[str]:
+        """Chunk 6b — auto-generate unit codes for INDIVIDUAL_UNIT purchases."""
+        category = self.session.get(Category, item.category_id) if item.category_id else None
+        prefix = None
+        if category is not None:
+            prefix = (category.unit_prefix or category.code_prefix or "").strip().upper() or None
+        if not prefix:
+            alpha = "".join(ch for ch in (item.item_code or "") if ch.isalpha())[:3].upper()
+            prefix = alpha or None
+        if not prefix:
+            raise ValueError("Cannot generate unit codes: set a unit_prefix on the category.")
+        codes: list[str] = []
+        for _ in range(quantity):
+            for _attempt in range(10000):
+                code = NumberingService.next_number(
+                    self.session, f"UNIT:{prefix}", str(branch_id),
+                    label=prefix, sep="", width=5,
+                )
+                if code in seen:
+                    continue
+                exists = self.session.scalar(select(SerializedUnit.id).where(
+                    SerializedUnit.branch_id == branch_id,
+                    SerializedUnit.serial_number == code,
+                ))
+                if exists is not None:
+                    continue
+                break
+            else:
+                raise ValueError("Could not allocate a free unit code")
+            seen.add(code)
+            codes.append(code)
+        return codes
+
     def _validate_serials(self, branch_id, item: Item, quantity: Decimal, raw_serials, seen: set[str]) -> list[str]:
-        """Serialized items (phones) need one unique IMEI/serial per unit; others must not carry any."""
-        item_type = self.session.get(ItemType, item.item_type_id)
-        serialized = bool(item_type and item_type.is_serialized)
+        """Validate IMEI/serial input according to items.tracking_method (Chunk 6b)."""
+        tracking_method = (item.tracking_method or "QUANTITY_FIFO").strip().upper()
         cleaned = [str(x).strip().upper() for x in (raw_serials or []) if str(x).strip()]
-        if not serialized:
-            if raw_serials:
-                raise ValueError(f"{item.item_code} is not a serialized item; remove the IMEI/serial numbers")
+        if tracking_method == "QUANTITY_FIFO":
+            # Legacy/plain FIFO items ignore serial input; they are not unit tracked.
             return []
+        if tracking_method == "INDIVIDUAL_UNIT":
+            if cleaned or (raw_serials and any(str(x).strip() for x in raw_serials)):
+                raise ValueError("INDIVIDUAL_UNIT items auto-generate unit codes")
+            if quantity != quantity.to_integral_value():
+                raise ValueError(f"INDIVIDUAL_UNIT item {item.item_code} must be purchased in whole units")
+            return self._generate_unit_codes(branch_id, item, int(quantity), seen)
+        # IMEI tracking keeps the existing one-IMEI-per-unit workflow.
         if quantity != quantity.to_integral_value():
             raise ValueError(f"Serialized item {item.item_code} must be purchased in whole units")
         if len(cleaned) != int(quantity):

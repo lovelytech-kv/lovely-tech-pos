@@ -40,7 +40,8 @@ def _new_phone(ctx):
     assert item_type.status_code == 200, item_type.text
     item = c.post("/api/v1/items", headers=ctx["A"], json={
         "description": f"Chunk5 Phone {tag}", "category_id": ctx["cat"],
-        "item_type_id": item_type.json()["id"], "brand": "Samsung", "model": "A15",
+        "item_type_id": item_type.json()["id"], "tracking_method": "IMEI",
+        "brand": "Samsung", "model": "A15",
     })
     assert item.status_code == 200, item.text
     return item.json()

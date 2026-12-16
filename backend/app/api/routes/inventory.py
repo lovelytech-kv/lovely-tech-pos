@@ -5,9 +5,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 from app.api.deps import db_session, require_permission
 from uuid import UUID
-from app.models.master import User, Item, ItemBarcode, ItemType
-from app.models.inventory import StockMovement, WarrantyHolding
+from app.models.master import User, Item, ItemBarcode
+from app.models.inventory import StockMovement, WarrantyHolding, SerializedUnit, PurchaseLot
 from app.services.stock_movements import list_movements
+from app.services.unit_tracking import fifo_next_lot_id, is_unit_tracked
 
 router=APIRouter(prefix="/inventory",tags=["inventory"])
 
@@ -28,7 +29,6 @@ def search_items(q:str=Query(default="",max_length=120),limit:int=20,
         stmt=stmt.where(Item.category_id==category_id)
     if item_type_id:
         stmt=stmt.where(Item.item_type_id==item_type_id)
-    serialized_types={t.id for t in db.scalars(select(ItemType).where(ItemType.is_serialized.is_(True)))}
     if q:
         stmt=stmt.outerjoin(ItemBarcode,ItemBarcode.item_id==Item.id).where((Item.item_code.ilike(f"%{q}%")) | (Item.description.ilike(f"%{q}%")) | (Item.brand.ilike(f"%{q}%")) | (Item.model.ilike(f"%{q}%")) | (Item.compatible_models.ilike(f"%{q}%")) | (ItemBarcode.barcode==q))
     stock_expr = func.coalesce(select(func.sum(StockMovement.quantity_delta)).where(StockMovement.branch_id==user.branch_id, StockMovement.item_id==Item.id).scalar_subquery(), 0)
@@ -60,9 +60,52 @@ def search_items(q:str=Query(default="",max_length=120),limit:int=20,
             (w for w in sorted(item.warranty_defaults, key=lambda w: w.created_at, reverse=True) if w.is_active),
             None,
         )
-        result.append({"item_id":str(item.id),"item_code":item.item_code,"description":item.description,"brand":item.brand,"model":item.model,"compatible_models":item.compatible_models,"sale_price":item.master_sale_price,"stock":stock,"held_stock":held,"warranty_held":held,"available_stock":stock,"is_serialized":item.item_type_id in serialized_types,"item_kind":item.item_kind or "POS",
+        tracking_method = item.tracking_method or "QUANTITY_FIFO"
+        result.append({"item_id":str(item.id),"item_code":item.item_code,"description":item.description,"brand":item.brand,"model":item.model,"compatible_models":item.compatible_models,"sale_price":item.master_sale_price,"stock":stock,"held_stock":held,"warranty_held":held,"available_stock":stock,"is_serialized":tracking_method in ("IMEI","INDIVIDUAL_UNIT"),"tracking_method":tracking_method,"item_kind":item.item_kind or "POS",
                        "warranty_default": ({"warranty_type": warranty.warranty_type, "duration_value": warranty.duration_value, "custom_rule": warranty.custom_rule} if warranty else None)})
     return result
+
+@router.get("/items/{item_id}/available-units")
+def available_units(item_id: UUID, limit: int = 50,
+                    user: User = Depends(require_permission("STOCK_VIEW")),
+                    db: Session = Depends(db_session)):
+    """Chunk 6b — FIFO-ordered IN_STOCK units for a unit-tracked item."""
+    item = db.get(Item, item_id)
+    if item is None:
+        raise HTTPException(404, "Item not found")
+    if not is_unit_tracked(item):
+        raise HTTPException(400, "Item does not track units")
+    capped = max(1, min(int(limit), 200))
+    oldest_lot_id = fifo_next_lot_id(db, branch_id=user.branch_id, item_id=item.id)
+    rows = db.execute(
+        select(SerializedUnit, PurchaseLot)
+        .outerjoin(PurchaseLot, PurchaseLot.id == SerializedUnit.purchase_lot_id)
+        .where(
+            SerializedUnit.branch_id == user.branch_id,
+            SerializedUnit.item_id == item.id,
+            SerializedUnit.status == "IN_STOCK",
+        )
+        .order_by(
+            PurchaseLot.lot_date.asc().nulls_last(),
+            SerializedUnit.created_at.asc(),
+            SerializedUnit.id.asc(),
+        )
+        .limit(capped)
+    ).all()
+    is_admin = getattr(getattr(user, "role", None), "code", "").upper() == "ADMIN"
+    out = []
+    for unit, lot in rows:
+        out.append({
+            "unit_id": str(unit.id),
+            "serial_number": unit.serial_number,
+            "purchase_lot_id": str(unit.purchase_lot_id) if unit.purchase_lot_id else None,
+            "lot_date": lot.lot_date if lot is not None else None,
+            "is_fifo_next": bool(oldest_lot_id is not None and unit.purchase_lot_id == oldest_lot_id),
+            "unit_cost": lot.unit_cost if (is_admin and lot is not None) else None,
+            "purchase_line_id": str(unit.purchase_line_id) if unit.purchase_line_id else None,
+        })
+    return out
+
 
 @router.get("/summary")
 def stock_summary(user:User=Depends(require_permission("STOCK_VIEW")),db:Session=Depends(db_session)):

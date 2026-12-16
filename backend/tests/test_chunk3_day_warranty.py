@@ -471,6 +471,7 @@ def test_w02_serialized_replacement_creates_sellable_imei(ctx):
         "description": f"Chunk3 Phone {uuid.uuid4().hex[:6]}",
         "category_id": ctx["cat"],
         "item_type_id": ity.json()["id"],
+        "tracking_method": "IMEI",
     })
     assert item_resp.status_code == 200, item_resp.text
     item = item_resp.json()

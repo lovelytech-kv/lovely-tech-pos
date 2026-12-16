@@ -192,9 +192,13 @@ def settlement(payload:SettlementIn,user:User=Depends(require_permission('CREDIT
     r=commit_or_400(db,lambda:SettlementService(db).settle(branch_id=user.branch_id,user_id=user.id,**payload.model_dump())); return {'settlement_id':str(r.id),'proof_no':r.proof_no,'remaining_outstanding':r.remaining_outstanding}
 
 @router.post('/repairs/{repair_id}/part', dependencies=[Depends(require_permission('REPAIR_UPDATE'))])
-def repair_part(repair_id:str,payload:RepairPartIn,user:User=Depends(require_permission('REPAIR_UPDATE')),db:Session=Depends(db_session)):
+def repair_part(repair_id:str,payload:RepairPartIn,admin_password:str|None=None,user:User=Depends(require_permission('REPAIR_UPDATE')),db:Session=Depends(db_session)):
+    if payload.admin_override:
+        if not str(payload.override_reason or '').strip():
+            raise HTTPException(400,'Override reason is required to attach a non-FIFO unit')
+        require_admin_reauth(user=user,password=admin_password,db=db,action='repair part unit override')
     part=commit_or_400(db,lambda:RepairService(db).add_part(repair_id,user.branch_id,user.id,RepairPartInput(**payload.model_dump())))
-    return {'part_id':str(part.id),'quantity':part.quantity,'charge_amount':part.charge_amount,'fifo_cost':part.fifo_cost if user.role.code.upper() == 'ADMIN' else None}
+    return {'part_id':str(part.id),'quantity':part.quantity,'charge_amount':part.charge_amount,'fifo_cost':part.fifo_cost if user.role.code.upper() == 'ADMIN' else None,'serialized_unit_id':str(part.serialized_unit_id) if part.serialized_unit_id else None}
 
 
 

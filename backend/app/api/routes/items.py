@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import re
 import uuid
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
@@ -14,6 +15,7 @@ from app.models.sales import Repair, RepairPart
 from app.models.security import AuditLog
 from app.schemas.items import BarcodeIn, ItemCreateIn, ItemReviewIn, ItemUpdateIn, PendingReviewItemOut, WarrantyDefaultIn
 from app.services.numbering import NumberingService
+from app.services.unit_tracking import TRACKING_METHODS
 
 router = APIRouter(prefix="/items", tags=["items"])
 
@@ -68,7 +70,8 @@ def admin_list_items(q: str = "", active_only: bool = False, kind: str | None = 
 def item_masters(user: User = Depends(require_any_permission("ITEM_VIEW", "ITEM_EDIT", "STOCK_VIEW")), db: Session = Depends(db_session)):
     cats = db.scalars(select(Category).where(Category.is_active.is_(True)).order_by(Category.name)).all()
     types = db.scalars(select(ItemType).where(ItemType.is_active.is_(True)).order_by(ItemType.name)).all()
-    return {"categories":[{"id":str(x.id),"name":x.name,"parent_id":str(x.parent_id) if x.parent_id else None} for x in cats],
+    return {"categories":[{"id":str(x.id),"name":x.name,"parent_id":str(x.parent_id) if x.parent_id else None,
+                           "code_prefix":x.code_prefix,"unit_prefix":x.unit_prefix} for x in cats],
             "item_types":[{"id":str(x.id),"code":x.code,"name":x.name,"is_serialized":x.is_serialized,
                            "category_id":str(x.category_id) if x.category_id else None} for x in types]}
 
@@ -155,6 +158,39 @@ def _normalize_compatibility_mode(value: str | None) -> str | None:
         return None
     mode = str(value).strip().upper()
     return mode or None
+
+
+def _normalize_tracking_method(value, *, default: str = "QUANTITY_FIFO") -> str:
+    if value is None:
+        return default
+    method = str(value).strip().upper()
+    if method not in TRACKING_METHODS:
+        raise HTTPException(400, "Unsupported tracking_method")
+    return method
+
+
+def _normalize_prefix(value, field: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise HTTPException(400, f"{field} must be 1-10 alphanumeric characters")
+    prefix = value.strip().upper()
+    if not prefix:
+        return None
+    if len(prefix) > 10 or not re.fullmatch(r"[A-Z0-9]+", prefix):
+        raise HTTPException(400, f"{field} must be 1-10 uppercase letters/numbers")
+    return prefix
+
+
+def _assert_prefix_unique(db: Session, field: str, value: str | None, *, exclude_id=None) -> None:
+    if value is None:
+        return
+    column = Category.code_prefix if field == "code_prefix" else Category.unit_prefix
+    stmt = select(Category.id).where(func.upper(column) == value)
+    if exclude_id is not None:
+        stmt = stmt.where(Category.id != exclude_id)
+    if db.scalar(stmt.limit(1)) is not None:
+        raise HTTPException(409, f"{field} is already used by another category")
 
 
 def _pair_tuples(pairs) -> list:
@@ -264,6 +300,7 @@ def _out(item, barcodes):
             "brand": item.brand, "model": item.model, "compatible_models": item.compatible_models, "category_id": str(item.category_id),
             "item_type_id": str(item.item_type_id) if item.item_type_id else None,
             "item_kind": item.item_kind or "POS",
+            "tracking_method": item.tracking_method or "QUANTITY_FIFO",
             "compatibility_mode": item.compatibility_mode,
             "brand_id": str(item.brand_id) if item.brand_id else None,
             "brand_name": brand_ref.name if brand_ref else None,
@@ -282,7 +319,8 @@ def _out(item, barcodes):
 
 @router.post("")
 def create_item(payload: ItemCreateIn, user: User = Depends(require_any_permission("ITEM_ADD", "ITEM_EDIT")), db: Session = Depends(db_session)):
-    if not db.get(Category, payload.category_id):
+    category = db.get(Category, payload.category_id)
+    if not category:
         raise HTTPException(400, "Category not found")
     item_type = db.get(ItemType, payload.item_type_id) if payload.item_type_id else None
     if payload.item_type_id and not item_type:
@@ -292,14 +330,24 @@ def create_item(payload: ItemCreateIn, user: User = Depends(require_any_permissi
     description = payload.description.strip()
     if db.scalar(select(Item.id).where(func.lower(Item.description) == description.lower())):
         raise HTTPException(422, "Item with this name already exists")
+    tracking_method = _normalize_tracking_method(payload.tracking_method)
+    if payload.item_kind == "REPAIR" and tracking_method == "IMEI":
+        raise HTTPException(400, "REPAIR items cannot use IMEI tracking")
     if payload.item_code and user.role.code.upper() != 'ADMIN':
         raise HTTPException(403, 'Preserving an imported item code is Admin-only')
     if payload.item_code:
         code = payload.item_code.strip()
     else:
+        # Chunk 6b — categories with a code_prefix allocate e.g. IMD0001.
         # Imported items may already own codes such as LVT0042: skip any number that is taken.
         for _ in range(10000):
-            code = NumberingService.next_number(db, "ITEM", str(user.branch_id), label="LVT", sep="", width=4)
+            if category.code_prefix:
+                code = NumberingService.next_number(
+                    db, category.code_prefix, str(user.branch_id),
+                    label=category.code_prefix, sep="", width=4,
+                )
+            else:
+                code = NumberingService.next_number(db, "ITEM", str(user.branch_id), label="LVT", sep="", width=4)
             if not db.scalar(select(Item.id).where(Item.item_code == code)):
                 break
         else:
@@ -312,7 +360,8 @@ def create_item(payload: ItemCreateIn, user: User = Depends(require_any_permissi
     )
     item = Item(item_code=code, description=description, brand=payload.brand, model=payload.model, compatible_models=(payload.compatible_models or None),
                 category_id=payload.category_id, item_type_id=payload.item_type_id,
-                item_kind=payload.item_kind, master_sale_price=payload.master_sale_price,
+                item_kind=payload.item_kind, tracking_method=tracking_method,
+                master_sale_price=payload.master_sale_price,
                 low_stock_threshold=payload.low_stock_threshold,
                 compatibility_mode=compat_mode, brand_id=compat_brand_id, model_id=compat_model_id)
     db.add(item); db.flush()
@@ -324,6 +373,7 @@ def create_item(payload: ItemCreateIn, user: User = Depends(require_any_permissi
     db.add(AuditLog(branch_id=user.branch_id, actor_user_id=user.id, action_type="ITEM_CREATED",
                     entity_type="ITEM", entity_id=item.id, timestamp=datetime.now(timezone.utc),
                     after_json={"item_code": code, "description": item.description,
+                                "tracking_method": item.tracking_method,
                                 "compatibility_mode": item.compatibility_mode}))
     db.commit()
     db.refresh(item)
@@ -347,6 +397,31 @@ def update_item(item_id: str, payload: ItemUpdateIn, user: User = Depends(requir
         raise HTTPException(400, "This item type belongs to a different category")
     new_kind = payload.item_kind if payload.item_kind is not None else item.item_kind
     fields_set = payload.model_fields_set
+    old_tracking = item.tracking_method or "QUANTITY_FIFO"
+    if "tracking_method" in fields_set and payload.tracking_method is not None:
+        new_tracking = _normalize_tracking_method(payload.tracking_method)
+    else:
+        new_tracking = old_tracking
+    tracking_changed = new_tracking != old_tracking
+    override_reason = (payload.override_reason or payload.reason or "").strip()
+    if new_kind == "REPAIR" and new_tracking == "IMEI":
+        raise HTTPException(400, "REPAIR items cannot use IMEI tracking")
+    if payload.admin_override and user.role.code.upper() != "ADMIN":
+        raise HTTPException(403, "Admin only")
+    if tracking_changed:
+        has_movements = db.scalar(
+            select(StockMovement.id).where(StockMovement.item_id == item.id).limit(1)
+        ) is not None
+        if has_movements:
+            if not payload.admin_override:
+                raise HTTPException(
+                    400,
+                    "Cannot change tracking_method for an item with existing stock movements; admin_override and a reason are required",
+                )
+            if not override_reason:
+                raise HTTPException(400, "Override reason is required to change tracking_method")
+            if user.role.code.upper() != "ADMIN":
+                raise HTTPException(403, "Admin only")
     mode_provided = 'compatibility_mode' in fields_set
     mode_raw = payload.compatibility_mode if mode_provided else item.compatibility_mode
     mode_norm = _normalize_compatibility_mode(mode_raw)
@@ -380,6 +455,7 @@ def update_item(item_id: str, payload: ItemUpdateIn, user: User = Depends(requir
     before = {"description": item.description, "brand": item.brand, "model": item.model,
               "category_id": str(item.category_id), "item_type_id": str(item.item_type_id) if item.item_type_id else None,
               "item_kind": item.item_kind,
+              "tracking_method": old_tracking,
               "compatibility_mode": item.compatibility_mode,
               "brand_id": str(item.brand_id) if item.brand_id else None,
               "model_id": str(item.model_id) if item.model_id else None,
@@ -388,6 +464,7 @@ def update_item(item_id: str, payload: ItemUpdateIn, user: User = Depends(requir
     item.description = description; item.brand = payload.brand; item.model = payload.model; item.compatible_models = (payload.compatible_models or None)
     item.category_id = payload.category_id; item.item_type_id = payload.item_type_id
     item.item_kind = new_kind
+    item.tracking_method = new_tracking
     item.compatibility_mode = compat_mode
     item.brand_id = compat_brand_id
     item.model_id = compat_model_id
@@ -405,7 +482,16 @@ def update_item(item_id: str, payload: ItemUpdateIn, user: User = Depends(requir
     db.add(AuditLog(branch_id=user.branch_id, actor_user_id=user.id, action_type="ITEM_EDITED",
                     entity_type="ITEM", entity_id=item.id, timestamp=datetime.now(timezone.utc),
                     before_json=before, after_json={"version": item.version, "low_stock_threshold": item.low_stock_threshold,
+                                                    "tracking_method": item.tracking_method,
                                                     "compatibility_mode": item.compatibility_mode}))
+    if tracking_changed:
+        db.add(AuditLog(
+            branch_id=user.branch_id, actor_user_id=user.id, action_type="ITEM_TRACKING_METHOD_CHANGED",
+            entity_type="ITEM", entity_id=item.id, timestamp=datetime.now(timezone.utc),
+            reason=override_reason or None,
+            before_json={"tracking_method": old_tracking},
+            after_json={"tracking_method": new_tracking, "admin_override": bool(payload.admin_override)},
+        ))
     db.commit()
     db.refresh(item)
     bars=list(db.scalars(select(ItemBarcode).where(ItemBarcode.item_id == item.id)).all())
@@ -544,11 +630,16 @@ def create_category(payload:dict,user:User=Depends(require_permission('ITEM_EDIT
     if not name: raise HTTPException(400,'Category name is required')
     if len(name) > 120: raise HTTPException(400,'Category name is too long (max 120 characters)')
     if parent_id and not db.get(Category, parent_id): raise HTTPException(400,'Parent category not found')
-    row=Category(name=name,parent_id=parent_id or None); db.add(row); db.flush()
-    db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='CATEGORY_CREATED',entity_type='CATEGORY',entity_id=row.id,timestamp=datetime.now(timezone.utc),after_json={'name':row.name,'parent_id':str(row.parent_id) if row.parent_id else None}))
+    code_prefix = _normalize_prefix(payload.get('code_prefix'), 'code_prefix')
+    unit_prefix = _normalize_prefix(payload.get('unit_prefix'), 'unit_prefix')
+    _assert_prefix_unique(db, 'code_prefix', code_prefix)
+    _assert_prefix_unique(db, 'unit_prefix', unit_prefix)
+    row=Category(name=name,parent_id=parent_id or None,code_prefix=code_prefix,unit_prefix=unit_prefix); db.add(row); db.flush()
+    db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='CATEGORY_CREATED',entity_type='CATEGORY',entity_id=row.id,timestamp=datetime.now(timezone.utc),after_json={'name':row.name,'parent_id':str(row.parent_id) if row.parent_id else None,'code_prefix':row.code_prefix,'unit_prefix':row.unit_prefix}))
     try: db.commit()
     except IntegrityError: db.rollback(); raise HTTPException(409,'Category name already exists under this parent')
-    return {'id':str(row.id),'name':row.name,'parent_id':str(row.parent_id) if row.parent_id else None}
+    return {'id':str(row.id),'name':row.name,'parent_id':str(row.parent_id) if row.parent_id else None,
+            'code_prefix':row.code_prefix,'unit_prefix':row.unit_prefix,'warning':None}
 
 
 @router.put('/categories/{category_id}')
@@ -571,12 +662,35 @@ def update_category(category_id:str,payload:dict,user:User=Depends(require_permi
             seen.add(str(cursor.id))
             cursor=db.get(Category,cursor.parent_id) if cursor.parent_id else None
         parent_id=parent.id
-    before={'name':row.name,'parent_id':str(row.parent_id) if row.parent_id else None}
-    row.name=name; row.parent_id=parent_id; row.version += 1
-    db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='CATEGORY_UPDATED',entity_type='CATEGORY',entity_id=row.id,timestamp=datetime.now(timezone.utc),before_json=before,after_json={'name':row.name,'parent_id':str(row.parent_id) if row.parent_id else None}))
+    old_code_prefix, old_unit_prefix = row.code_prefix, row.unit_prefix
+    if 'code_prefix' in payload:
+        new_code_prefix = _normalize_prefix(payload.get('code_prefix'), 'code_prefix')
+    else:
+        new_code_prefix = old_code_prefix
+    if 'unit_prefix' in payload:
+        new_unit_prefix = _normalize_prefix(payload.get('unit_prefix'), 'unit_prefix')
+    else:
+        new_unit_prefix = old_unit_prefix
+    if new_code_prefix != old_code_prefix:
+        _assert_prefix_unique(db, 'code_prefix', new_code_prefix, exclude_id=row.id)
+    if new_unit_prefix != old_unit_prefix:
+        _assert_prefix_unique(db, 'unit_prefix', new_unit_prefix, exclude_id=row.id)
+    item_count = db.scalar(select(func.count(Item.id)).where(Item.category_id == row.id)) or 0
+    warning = None
+    if (new_code_prefix != old_code_prefix or new_unit_prefix != old_unit_prefix) and item_count:
+        warning = f"{item_count} item(s) already use this category; prefix changes apply only to new codes/units."
+    before={'name':row.name,'parent_id':str(row.parent_id) if row.parent_id else None,
+            'code_prefix':old_code_prefix,'unit_prefix':old_unit_prefix}
+    row.name=name; row.parent_id=parent_id
+    row.code_prefix=new_code_prefix; row.unit_prefix=new_unit_prefix
+    row.version += 1
+    db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='CATEGORY_UPDATED',entity_type='CATEGORY',entity_id=row.id,timestamp=datetime.now(timezone.utc),before_json=before,after_json={'name':row.name,'parent_id':str(row.parent_id) if row.parent_id else None,'code_prefix':row.code_prefix,'unit_prefix':row.unit_prefix}))
+    if new_code_prefix != old_code_prefix or new_unit_prefix != old_unit_prefix:
+        db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='CATEGORY_PREFIX_CHANGED',entity_type='CATEGORY',entity_id=row.id,timestamp=datetime.now(timezone.utc),before_json={'code_prefix':old_code_prefix,'unit_prefix':old_unit_prefix},after_json={'code_prefix':new_code_prefix,'unit_prefix':new_unit_prefix}))
     try: db.commit()
     except IntegrityError: db.rollback(); raise HTTPException(409,'Category name already exists under this parent')
-    return {'id':str(row.id),'name':row.name,'parent_id':str(row.parent_id) if row.parent_id else None}
+    return {'id':str(row.id),'name':row.name,'parent_id':str(row.parent_id) if row.parent_id else None,
+            'code_prefix':row.code_prefix,'unit_prefix':row.unit_prefix,'warning':warning}
 
 
 @router.delete('/categories/{category_id}')
