@@ -26,6 +26,9 @@ class SaleLineIn(BaseModel):
     unit_price: Decimal | None = Field(default=None, ge=0)
     discount: Decimal = Field(default=Decimal("0"), ge=0)
     serialized_unit_id: UUID | None = None
+    # Chunk 6c — admin confirmation when selling a non-FIFO unit.
+    admin_override: bool = False
+    override_reason: str | None = Field(default=None, max_length=500)
     warranty_type: Literal["NONE", "DAYS", "MONTHS", "CHECKING ONLY", "CUSTOM"] | None = None
     warranty_duration_value: int | None = Field(default=None, ge=1)
     warranty_custom_rule: str | None = None

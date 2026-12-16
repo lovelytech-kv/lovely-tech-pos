@@ -117,6 +117,8 @@ class SaleLineInput:
     warranty_type: str | None = None
     warranty_duration_value: int | None = None
     warranty_custom_rule: str | None = None
+    admin_override: bool = False
+    override_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -412,6 +414,8 @@ class SaleService:
             final_total = self._money(gross - discount)
 
             serialized = None
+            if input_line.admin_override and not (input_line.override_reason or "").strip():
+                raise SaleValidationError("Override reason is required for a non-FIFO unit sale")
             tracking_method = (item.tracking_method or "QUANTITY_FIFO").strip().upper()
             if tracking_method in {"IMEI", "INDIVIDUAL_UNIT"}:
                 if not input_line.serialized_unit_id:

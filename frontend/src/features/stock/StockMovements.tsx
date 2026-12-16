@@ -3,6 +3,8 @@ import { api, apiBlob } from '../../api/client';
 import { money } from '../../services/money';
 import { todayLocal } from '../../utils/date';
 import { filterForExtension, saveBlob } from '../../lib/saveFile';
+import { printHtml } from '../../lib/printHtml';
+import { unitLabelHTML } from './unitLabel';
 
 type Props = { onError: (message: string) => void };
 
@@ -39,7 +41,14 @@ type SerialRow = {
   item_code: string;
   description: string;
   status?: string | null;
+  tracking_method?: string | null;
 };
+
+function canPrintUnitLabel(row: SerialRow): boolean {
+  if (!row.tracking_method) return true;
+  const method = row.tracking_method.toUpperCase();
+  return method === 'INDIVIDUAL_UNIT' || method === 'IMEI';
+}
 
 const PAGE_SIZE = 200;
 
@@ -74,6 +83,7 @@ export function StockMovements({ onError }: Props) {
   const [exporting, setExporting] = useState('');
   const [serial, setSerial] = useState('');
   const [serialRows, setSerialRows] = useState<SerialRow[]>([]);
+  const [selectedSerials, setSelectedSerials] = useState<string[]>([]);
   const [serialLoading, setSerialLoading] = useState(false);
 
   const rangeError = !from || !to ? 'Choose both dates' : to < from ? 'End date cannot be before start date' : '';
@@ -167,12 +177,26 @@ export function StockMovements({ onError }: Props) {
     }
     try {
       setSerialLoading(true);
-      setSerialRows(await api<SerialRow[]>(`/inventory/serialized/search?q=${encodeURIComponent(serial.trim())}`));
+      const rows = await api<SerialRow[]>(`/inventory/serialized/search?q=${encodeURIComponent(serial.trim())}`);
+      setSerialRows(rows);
+      setSelectedSerials([]);
     } catch (error) {
       onError((error as Error).message);
     } finally {
       setSerialLoading(false);
     }
+  }
+
+  async function printUnitLabels(rows: SerialRow[]) {
+    const printable = rows.filter(canPrintUnitLabel);
+    if (printable.length === 0) return;
+    await printHtml(unitLabelHTML(printable), { onError });
+  }
+
+  function toggleSerial(row: SerialRow) {
+    setSelectedSerials((current) => current.includes(row.serialized_unit_id)
+      ? current.filter((id) => id !== row.serialized_unit_id)
+      : [...current, row.serialized_unit_id]);
   }
 
   const pageStart = total === 0 ? 0 : offset + 1;
@@ -308,13 +332,50 @@ export function StockMovements({ onError }: Props) {
           <button className="btn-primary" disabled={serialLoading} onClick={() => void findSerial()}>{serialLoading ? 'Searching…' : 'Find Serial / IMEI'}</button>
         </div>
         {serialRows.length > 0 && (
+          <div className="unit-print-toolbar">
+            <span className="muted">{selectedSerials.length} selected</span>
+            <button
+              type="button"
+              className="btn-secondary btn-sm"
+              disabled={selectedSerials.length === 0}
+              onClick={() => void printUnitLabels(serialRows.filter((row) => selectedSerials.includes(row.serialized_unit_id)))}
+            >
+              Print labels
+            </button>
+          </div>
+        )}
+        {serialRows.length > 0 && (
           <div className="list-stack">
-            {serialRows.map((row) => (
-              <div className="stock-row" key={row.serialized_unit_id}>
-                <span>{row.serial_number} · {row.item_code} · {row.description}</span>
-                <b>{row.status || '—'}</b>
+            {serialRows.map((row) => {
+              const printable = canPrintUnitLabel(row);
+              return (
+              <div className="stock-row unit-row" key={row.serialized_unit_id}>
+                <span className="unit-row-main">
+                  {printable && (
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${row.serial_number}`}
+                      checked={selectedSerials.includes(row.serialized_unit_id)}
+                      onChange={() => toggleSerial(row)}
+                    />
+                  )}
+                  <span>{row.serial_number} · {row.item_code} · {row.description}</span>
+                </span>
+                <span className="unit-row-actions">
+                  <b>{row.status || '—'}</b>
+                  {printable && (
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm"
+                      onClick={() => void printUnitLabels([row])}
+                    >
+                      Print label
+                    </button>
+                  )}
+                </span>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
         {!serialLoading && serialRows.length === 0 && <p className="muted">No serial search yet.</p>}

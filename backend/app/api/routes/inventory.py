@@ -247,5 +247,5 @@ def search_serialized(q: str = "", item_id: UUID | None = None, status: str | No
     if status:
         stmt = stmt.where(SerializedUnit.status == status.upper())
     rows = db.execute(stmt.order_by(SerializedUnit.serial_number).limit(50)).all()
-    return [{"serialized_unit_id": str(u.id), "serial_number": u.serial_number, "status": u.status, "item_id": str(u.item_id), "item_code": i.item_code, "description": i.description} for u, i in rows]
+    return [{"serialized_unit_id": str(u.id), "serial_number": u.serial_number, "status": u.status, "item_id": str(u.item_id), "item_code": i.item_code, "description": i.description, "tracking_method": (i.tracking_method or "QUANTITY_FIFO")} for u, i in rows]
 
