@@ -1271,6 +1271,72 @@
         }
       ]
     },
+    "brands": {
+      "columns": [
+        {
+          "default": "now()",
+          "name": "created_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": "true",
+          "name": "is_active",
+          "nullable": false,
+          "type": "boolean"
+        },
+        {
+          "default": null,
+          "name": "name",
+          "nullable": false,
+          "type": "character varying(100)"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": [
+        {
+          "columns": [
+            "id"
+          ],
+          "definition": "PRIMARY KEY (id)",
+          "name": "brands_pkey",
+          "type": "primary_key"
+        }
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "id"
+          ],
+          "method": "btree",
+          "name": "brands_pkey",
+          "primary": true,
+          "unique": true,
+          "where": null
+        },
+        {
+          "columns": [
+            "lower(name::text)"
+          ],
+          "method": "btree",
+          "name": "uq_brands_lower_name",
+          "primary": false,
+          "unique": true,
+          "where": null
+        }
+      ]
+    },
     "categories": {
       "columns": [
         {
@@ -4055,6 +4121,126 @@
         }
       ]
     },
+    "item_compatibility": {
+      "columns": [
+        {
+          "default": null,
+          "name": "brand_id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": "now()",
+          "name": "created_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "item_id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "model_id",
+          "nullable": false,
+          "type": "uuid"
+        }
+      ],
+      "constraints": [
+        {
+          "columns": [
+            "brand_id"
+          ],
+          "definition": "FOREIGN KEY (brand_id) REFERENCES brands(id) ON DELETE RESTRICT",
+          "name": "item_compatibility_brand_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "brands",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "item_id"
+          ],
+          "definition": "FOREIGN KEY (item_id) REFERENCES items(id) ON DELETE CASCADE",
+          "name": "item_compatibility_item_id_fkey",
+          "on_delete": "CASCADE",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "items",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "model_id"
+          ],
+          "definition": "FOREIGN KEY (model_id) REFERENCES phone_models(id) ON DELETE RESTRICT",
+          "name": "item_compatibility_model_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "phone_models",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "definition": "PRIMARY KEY (id)",
+          "name": "item_compatibility_pkey",
+          "type": "primary_key"
+        }
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "id"
+          ],
+          "method": "btree",
+          "name": "item_compatibility_pkey",
+          "primary": true,
+          "unique": true,
+          "where": null
+        },
+        {
+          "columns": [
+            "item_id"
+          ],
+          "method": "btree",
+          "name": "ix_item_compatibility_item",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "item_id",
+            "brand_id",
+            "model_id"
+          ],
+          "method": "btree",
+          "name": "uq_item_compatibility_item_brand_model",
+          "primary": false,
+          "unique": true,
+          "where": null
+        }
+      ]
+    },
     "item_types": {
       "columns": [
         {
@@ -4181,6 +4367,12 @@
         },
         {
           "default": null,
+          "name": "brand_id",
+          "nullable": true,
+          "type": "uuid"
+        },
+        {
+          "default": null,
           "name": "buy_cost",
           "nullable": true,
           "type": "numeric(12,2)"
@@ -4190,6 +4382,12 @@
           "name": "category_id",
           "nullable": false,
           "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "compatibility_mode",
+          "nullable": true,
+          "type": "character varying(30)"
         },
         {
           "default": null,
@@ -4258,6 +4456,12 @@
           "type": "character varying(100)"
         },
         {
+          "default": null,
+          "name": "model_id",
+          "nullable": true,
+          "type": "uuid"
+        },
+        {
           "default": "false",
           "name": "needs_admin_review",
           "nullable": false,
@@ -4279,6 +4483,14 @@
       "constraints": [
         {
           "columns": [
+            "compatibility_mode"
+          ],
+          "definition": "CHECK (((compatibility_mode IS NULL) OR ((compatibility_mode)::text = ANY ((ARRAY['MODEL_SPECIFIC'::character varying, 'MULTIPLE_MODELS'::character varying, 'PART_CONNECTOR_BASED'::character varying, 'UNIVERSAL'::character varying])::text[]))))",
+          "name": "ck_items_compatibility_mode",
+          "type": "check"
+        },
+        {
+          "columns": [
             "item_kind"
           ],
           "definition": "CHECK (((item_kind)::text = ANY ((ARRAY['POS'::character varying, 'REPAIR'::character varying])::text[])))",
@@ -4292,6 +4504,20 @@
           "definition": "CHECK (((master_sale_price IS NULL) OR (master_sale_price >= (0)::numeric)))",
           "name": "ck_items_sale_price_nonnegative",
           "type": "check"
+        },
+        {
+          "columns": [
+            "brand_id"
+          ],
+          "definition": "FOREIGN KEY (brand_id) REFERENCES brands(id) ON DELETE RESTRICT",
+          "name": "items_brand_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "brands",
+          "type": "foreign_key"
         },
         {
           "columns": [
@@ -4327,6 +4553,20 @@
             "id"
           ],
           "ref_table": "item_types",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "model_id"
+          ],
+          "definition": "FOREIGN KEY (model_id) REFERENCES phone_models(id) ON DELETE RESTRICT",
+          "name": "items_model_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "phone_models",
           "type": "foreign_key"
         },
         {
@@ -5571,6 +5811,103 @@
           "method": "btree",
           "name": "permissions_pkey",
           "primary": true,
+          "unique": true,
+          "where": null
+        }
+      ]
+    },
+    "phone_models": {
+      "columns": [
+        {
+          "default": null,
+          "name": "brand_id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": "now()",
+          "name": "created_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": "true",
+          "name": "is_active",
+          "nullable": false,
+          "type": "boolean"
+        },
+        {
+          "default": null,
+          "name": "name",
+          "nullable": false,
+          "type": "character varying(100)"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": [
+        {
+          "columns": [
+            "brand_id"
+          ],
+          "definition": "FOREIGN KEY (brand_id) REFERENCES brands(id) ON DELETE RESTRICT",
+          "name": "phone_models_brand_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "brands",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "definition": "PRIMARY KEY (id)",
+          "name": "phone_models_pkey",
+          "type": "primary_key"
+        }
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "brand_id"
+          ],
+          "method": "btree",
+          "name": "ix_phone_models_brand",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "method": "btree",
+          "name": "phone_models_pkey",
+          "primary": true,
+          "unique": true,
+          "where": null
+        },
+        {
+          "columns": [
+            "brand_id",
+            "lower(name::text)"
+          ],
+          "method": "btree",
+          "name": "uq_phone_models_brand_lower_name",
+          "primary": false,
           "unique": true,
           "where": null
         }

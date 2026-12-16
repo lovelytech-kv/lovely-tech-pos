@@ -9,6 +9,9 @@ import { SessionTimeoutSettings } from './SessionTimeoutSettings';
 import { RecoveryCodesPanel } from '../users/RecoveryCodesPanel';
 import { BackupSettings } from '../backup/BackupSettings';
 import { AboutCard } from './AboutCard';
+import { CategoryTypeManager } from '../items/CategoryTypeManager';
+import { BrandManager, PhoneModelManager } from '../items/BrandModelManager';
+import { toast } from '../../ui/toast';
 import { useTheme, type Theme } from '../../theme/ThemeProvider';
 import { Icon, type IconName } from '../../components/Icon';
 
@@ -68,6 +71,7 @@ export function SettingsPanel({ isAdmin, adminTools }: { isAdmin: boolean; admin
   const compact = density === 'compact';
   const [showManualConfig, setShowManualConfig] = useState(false);
   const [defaultDoc, setDefaultDoc] = useState<DocType>(() => getDefaultDocType());
+  const [masterManagerOpen, setMasterManagerOpen] = useState(false);
 
   if (showManualConfig) {
     return <AdminManualServerPanel
@@ -152,6 +156,31 @@ export function SettingsPanel({ isAdmin, adminTools }: { isAdmin: boolean; admin
           Create users and manage role permissions from the <b>Users</b> page in the sidebar.
         </p>
       </SettingsSection>
+
+      {isAdmin && (
+        <SettingsSection
+          title="Categories & Item Types"
+          description="Item categories, item types, dynamic brands and phone models used by the item master."
+          icon="boxes"
+          defaultOpen
+        >
+          <div className="button-row" style={{ marginBottom: 'var(--space-3)' }}>
+            <button type="button" className="ghost btn-sm" onClick={() => setMasterManagerOpen(true)}>
+              Manage Categories &amp; Item Types
+            </button>
+          </div>
+          <div className="category-manager-grid">
+            <BrandManager />
+            <PhoneModelManager />
+          </div>
+          {masterManagerOpen && (
+            <CategoryTypeManager
+              onClose={() => setMasterManagerOpen(false)}
+              onError={(message) => toast.error(message)}
+            />
+          )}
+        </SettingsSection>
+      )}
 
       {isAdmin && adminTools && (
         <SettingsSection

@@ -4,6 +4,12 @@ from typing import Literal
 from uuid import UUID
 from pydantic import BaseModel, Field, ConfigDict
 
+class CompatibilityPairIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    brand_id: UUID | None = None
+    model_id: UUID | None = None
+
+
 class ItemCreateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     item_code: str | None = Field(default=None, max_length=30)
@@ -15,6 +21,11 @@ class ItemCreateIn(BaseModel):
     brand: str | None = Field(default=None, max_length=100)
     model: str | None = Field(default=None, max_length=100)
     compatible_models: str | None = Field(default=None, max_length=1000)   # other models this part fits, comma separated
+    # Chunk 6a — structured compatibility (repair items only; NULL = legacy).
+    compatibility_mode: str | None = Field(default=None, max_length=30)
+    brand_id: UUID | None = None
+    model_id: UUID | None = None
+    item_compatibility: list[CompatibilityPairIn] | None = None
     master_sale_price: Decimal | None = Field(default=None, ge=0)
     barcode: str | None = Field(default=None, max_length=100)
     low_stock_threshold: int = Field(default=5, ge=0, le=1000000)
@@ -28,6 +39,10 @@ class ItemUpdateIn(BaseModel):
     brand: str | None = Field(default=None, max_length=100)
     model: str | None = Field(default=None, max_length=100)
     compatible_models: str | None = Field(default=None, max_length=1000)   # other models this part fits, comma separated
+    compatibility_mode: str | None = Field(default=None, max_length=30)
+    brand_id: UUID | None = None
+    model_id: UUID | None = None
+    item_compatibility: list[CompatibilityPairIn] | None = None
     master_sale_price: Decimal | None = Field(default=None, ge=0)
     low_stock_threshold: int = Field(default=5, ge=0, le=1000000)
     version: int = Field(ge=1)

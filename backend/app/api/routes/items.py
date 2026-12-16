@@ -5,7 +5,10 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 from app.api.deps import db_session, require_permission, require_any_permission
-from app.models.master import User, Item, ItemBarcode, Category, ItemType, WarrantyDefault
+from app.models.master import (
+    User, Item, ItemBarcode, Category, ItemType, WarrantyDefault,
+    Brand, PhoneModel, ItemCompatibility,
+)
 from app.models.inventory import Purchase, PurchaseLine, StockMovement
 from app.models.sales import Repair, RepairPart
 from app.models.security import AuditLog
@@ -142,14 +145,132 @@ def review_item_cost(item_id: str, payload: ItemReviewIn, user: User = Depends(r
     }
 
 
+VALID_COMPATIBILITY_MODES = {
+    'MODEL_SPECIFIC', 'MULTIPLE_MODELS', 'PART_CONNECTOR_BASED', 'UNIVERSAL',
+}
+
+
+def _normalize_compatibility_mode(value: str | None) -> str | None:
+    if value is None:
+        return None
+    mode = str(value).strip().upper()
+    return mode or None
+
+
+def _pair_tuples(pairs) -> list:
+    """Normalise raw compatibility input to a list (each entry keeps brand_id/model_id)."""
+    if not pairs:
+        return []
+    out = []
+    for entry in pairs:
+        if isinstance(entry, (tuple, list)):
+            out.append((entry[0], entry[1]))
+            continue
+        brand_id = getattr(entry, 'brand_id', None)
+        model_id = getattr(entry, 'model_id', None)
+        if isinstance(entry, dict):
+            brand_id = entry.get('brand_id')
+            model_id = entry.get('model_id')
+        out.append((brand_id, model_id))
+    return out
+
+
+def _validate_compatibility(db: Session, item_kind: str, mode_raw, brand_id, model_id, raw_pairs):
+    """Chunk 6a — validate structured repair-item compatibility.
+
+    Legacy rows keep ``compatibility_mode = NULL`` and are accepted unchanged.
+    POS items are not subject to compatibility rules.
+    """
+    if item_kind != 'REPAIR':
+        return None, None, None, []
+    mode = _normalize_compatibility_mode(mode_raw)
+    pairs = _pair_tuples(raw_pairs)
+    if mode is None:
+        if brand_id or model_id or pairs:
+            raise HTTPException(400, "compatibility_mode is required when brand/model compatibility fields are supplied")
+        return None, None, None, []
+    if mode not in VALID_COMPATIBILITY_MODES:
+        raise HTTPException(400, "Unsupported compatibility_mode")
+    if mode == 'MODEL_SPECIFIC':
+        if not brand_id:
+            raise HTTPException(400, "brand_id is required for MODEL_SPECIFIC compatibility")
+        if not model_id:
+            raise HTTPException(400, "model_id is required for MODEL_SPECIFIC compatibility")
+        if pairs:
+            raise HTTPException(400, "item_compatibility must be empty for MODEL_SPECIFIC compatibility")
+        brand = db.get(Brand, brand_id)
+        if not brand:
+            raise HTTPException(400, "Brand not found")
+        model = db.get(PhoneModel, model_id)
+        if not model:
+            raise HTTPException(400, "Phone model not found")
+        if model.brand_id != brand.id:
+            raise HTTPException(400, "Phone model does not belong to the selected brand")
+        return mode, brand.id, model.id, []
+    if mode == 'MULTIPLE_MODELS':
+        if brand_id or model_id:
+            raise HTTPException(400, "brand_id and model_id must be empty for MULTIPLE_MODELS compatibility")
+        if not pairs:
+            raise HTTPException(400, "At least one brand/model compatibility pair is required for MULTIPLE_MODELS")
+        seen = set()
+        normalized = []
+        for pair_brand_id, pair_model_id in pairs:
+            if not pair_brand_id or not pair_model_id:
+                raise HTTPException(400, "Each compatibility row requires both brand_id and model_id")
+            brand = db.get(Brand, pair_brand_id)
+            if not brand:
+                raise HTTPException(400, "Brand not found")
+            model = db.get(PhoneModel, pair_model_id)
+            if not model:
+                raise HTTPException(400, "Phone model not found")
+            if model.brand_id != brand.id:
+                raise HTTPException(400, "Phone model does not belong to the selected brand")
+            key = (brand.id, model.id)
+            if key in seen:
+                raise HTTPException(400, "Duplicate compatibility pair")
+            seen.add(key)
+            normalized.append(key)
+        return mode, None, None, normalized
+    # PART_CONNECTOR_BASED / UNIVERSAL
+    if brand_id or model_id:
+        raise HTTPException(400, f"brand_id and model_id must be empty for {mode} compatibility")
+    if pairs:
+        raise HTTPException(400, f"item_compatibility must be empty for {mode} compatibility")
+    return mode, None, None, []
+
+
+def _compat_pairs_out(item) -> list[dict]:
+    rows = getattr(item, 'compatibility_rows', None) or []
+    out = []
+    for row in rows:
+        brand = getattr(row, 'brand_ref', None)
+        model = getattr(row, 'model_ref', None)
+        out.append({
+            "brand_id": str(row.brand_id),
+            "brand_name": brand.name if brand else None,
+            "model_id": str(row.model_id),
+            "model_name": model.name if model else None,
+        })
+    return out
+
+
 def _out(item, barcodes):
     # Admin item-master responses may include the active default warranty. Never expose
     # purchase cost or profit through this endpoint.
     default = getattr(item, "_warranty_default", None)
+    brand_ref = getattr(item, 'brand_ref', None)
+    model_ref = getattr(item, 'model_ref', None)
     return {"item_id": str(item.id), "item_code": item.item_code, "description": item.description,
             "brand": item.brand, "model": item.model, "compatible_models": item.compatible_models, "category_id": str(item.category_id),
             "item_type_id": str(item.item_type_id) if item.item_type_id else None,
-            "item_kind": item.item_kind or "POS", "master_sale_price": item.master_sale_price,
+            "item_kind": item.item_kind or "POS",
+            "compatibility_mode": item.compatibility_mode,
+            "brand_id": str(item.brand_id) if item.brand_id else None,
+            "brand_name": brand_ref.name if brand_ref else None,
+            "model_id": str(item.model_id) if item.model_id else None,
+            "model_name": model_ref.name if model_ref else None,
+            "item_compatibility": _compat_pairs_out(item),
+            "master_sale_price": item.master_sale_price,
             "low_stock_threshold": item.low_stock_threshold,
             "version": item.version, "is_active": item.is_active,
             "barcodes": [b.barcode for b in barcodes],
@@ -185,18 +306,28 @@ def create_item(payload: ItemCreateIn, user: User = Depends(require_any_permissi
             raise HTTPException(500, "Could not allocate a free item code")
     if db.scalar(select(Item.id).where(Item.item_code==code)):
         raise HTTPException(409, 'Item code already exists')
+    compat_mode, compat_brand_id, compat_model_id, compat_pairs = _validate_compatibility(
+        db, payload.item_kind, payload.compatibility_mode, payload.brand_id, payload.model_id,
+        payload.item_compatibility,
+    )
     item = Item(item_code=code, description=description, brand=payload.brand, model=payload.model, compatible_models=(payload.compatible_models or None),
                 category_id=payload.category_id, item_type_id=payload.item_type_id,
                 item_kind=payload.item_kind, master_sale_price=payload.master_sale_price,
-                low_stock_threshold=payload.low_stock_threshold)
+                low_stock_threshold=payload.low_stock_threshold,
+                compatibility_mode=compat_mode, brand_id=compat_brand_id, model_id=compat_model_id)
     db.add(item); db.flush()
+    for pair_brand_id, pair_model_id in compat_pairs:
+        db.add(ItemCompatibility(item_id=item.id, brand_id=pair_brand_id, model_id=pair_model_id))
+    db.flush()
     if payload.barcode:
         db.add(ItemBarcode(item_id=item.id, barcode=payload.barcode.strip(), is_primary=True))
     db.add(AuditLog(branch_id=user.branch_id, actor_user_id=user.id, action_type="ITEM_CREATED",
                     entity_type="ITEM", entity_id=item.id, timestamp=datetime.now(timezone.utc),
-                    after_json={"item_code": code, "description": item.description}))
+                    after_json={"item_code": code, "description": item.description,
+                                "compatibility_mode": item.compatibility_mode}))
     db.commit()
-    return _out(item, list(item.barcodes) if hasattr(item, "barcodes") else list(db.scalars(select(ItemBarcode).where(ItemBarcode.item_id == item.id)).all()))
+    db.refresh(item)
+    return _out(item, list(db.scalars(select(ItemBarcode).where(ItemBarcode.item_id == item.id)).all()))
 
 @router.put("/{item_id}")
 def update_item(item_id: str, payload: ItemUpdateIn, user: User = Depends(require_permission("ITEM_EDIT")), db: Session = Depends(db_session)):
@@ -214,22 +345,69 @@ def update_item(item_id: str, payload: ItemUpdateIn, user: User = Depends(requir
         raise HTTPException(400, "Item type not found")
     if item_type and item_type.category_id and item_type.category_id != payload.category_id:
         raise HTTPException(400, "This item type belongs to a different category")
+    new_kind = payload.item_kind if payload.item_kind is not None else item.item_kind
+    fields_set = payload.model_fields_set
+    mode_provided = 'compatibility_mode' in fields_set
+    mode_raw = payload.compatibility_mode if mode_provided else item.compatibility_mode
+    mode_norm = _normalize_compatibility_mode(mode_raw)
+    mode_changed = mode_norm != item.compatibility_mode
+    if 'brand_id' in fields_set:
+        candidate_brand_id = payload.brand_id
+    elif mode_changed:
+        candidate_brand_id = None
+    else:
+        candidate_brand_id = item.brand_id
+    if 'model_id' in fields_set:
+        candidate_model_id = payload.model_id
+    elif mode_changed:
+        candidate_model_id = None
+    else:
+        candidate_model_id = item.model_id
+    if mode_changed and mode_norm in {'MULTIPLE_MODELS', 'PART_CONNECTOR_BASED', 'UNIVERSAL'}:
+        # Switching away from MODEL_SPECIFIC clears the item-level brand/model.
+        candidate_brand_id = None
+        candidate_model_id = None
+    old_pairs = [(row.brand_id, row.model_id) for row in item.compatibility_rows]
+    if 'item_compatibility' in fields_set:
+        candidate_pairs = payload.item_compatibility or []
+    elif mode_changed:
+        candidate_pairs = []
+    else:
+        candidate_pairs = old_pairs
+    compat_mode, compat_brand_id, compat_model_id, compat_pairs = _validate_compatibility(
+        db, new_kind, mode_raw, candidate_brand_id, candidate_model_id, candidate_pairs,
+    )
     before = {"description": item.description, "brand": item.brand, "model": item.model,
               "category_id": str(item.category_id), "item_type_id": str(item.item_type_id) if item.item_type_id else None,
               "item_kind": item.item_kind,
+              "compatibility_mode": item.compatibility_mode,
+              "brand_id": str(item.brand_id) if item.brand_id else None,
+              "model_id": str(item.model_id) if item.model_id else None,
               "master_sale_price": str(item.master_sale_price) if item.master_sale_price is not None else None,
               "low_stock_threshold": item.low_stock_threshold}
     item.description = description; item.brand = payload.brand; item.model = payload.model; item.compatible_models = (payload.compatible_models or None)
     item.category_id = payload.category_id; item.item_type_id = payload.item_type_id
-    if payload.item_kind is not None:
-        item.item_kind = payload.item_kind
+    item.item_kind = new_kind
+    item.compatibility_mode = compat_mode
+    item.brand_id = compat_brand_id
+    item.model_id = compat_model_id
+    if compat_pairs != old_pairs:
+        item.compatibility_rows.clear()
+        db.flush()
+        for pair_brand_id, pair_model_id in compat_pairs:
+            item.compatibility_rows.append(ItemCompatibility(brand_id=pair_brand_id, model_id=pair_model_id))
+    elif compat_mode != 'MULTIPLE_MODELS' and item.compatibility_rows:
+        item.compatibility_rows.clear()
+        db.flush()
     item.master_sale_price = payload.master_sale_price
     item.low_stock_threshold = payload.low_stock_threshold
     item.version += 1
     db.add(AuditLog(branch_id=user.branch_id, actor_user_id=user.id, action_type="ITEM_EDITED",
                     entity_type="ITEM", entity_id=item.id, timestamp=datetime.now(timezone.utc),
-                    before_json=before, after_json={"version": item.version, "low_stock_threshold": item.low_stock_threshold}))
+                    before_json=before, after_json={"version": item.version, "low_stock_threshold": item.low_stock_threshold,
+                                                    "compatibility_mode": item.compatibility_mode}))
     db.commit()
+    db.refresh(item)
     bars=list(db.scalars(select(ItemBarcode).where(ItemBarcode.item_id == item.id)).all())
     return _out(item,bars)
 
@@ -471,3 +649,22 @@ def delete_item_type(type_id:str,user:User=Depends(require_permission('ITEM_EDIT
     db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='ITEM_TYPE_DELETED',entity_type='ITEM_TYPE',entity_id=row.id,timestamp=datetime.now(timezone.utc),before_json={'code':row.code,'name':row.name,'is_serialized':row.is_serialized}))
     db.delete(row); db.commit()
     return {'id':str(row.id),'deleted':True}
+
+
+@router.get('/{item_id}')
+def get_item(item_id: str, user: User = Depends(require_any_permission("ITEM_VIEW", "ITEM_EDIT", "STOCK_VIEW")),
+             db: Session = Depends(db_session)):
+    try:
+        item_uuid = uuid.UUID(item_id)
+    except (ValueError, TypeError):
+        raise HTTPException(404, "Item not found")
+    item = db.scalar(select(Item).where(Item.id == item_uuid))
+    if not item:
+        raise HTTPException(404, "Item not found")
+    item._warranty_default = db.scalar(
+        select(WarrantyDefault)
+        .where(WarrantyDefault.item_id == item.id, WarrantyDefault.is_active.is_(True))
+        .order_by(WarrantyDefault.created_at.desc())
+    )
+    bars = list(db.scalars(select(ItemBarcode).where(ItemBarcode.item_id == item.id)).all())
+    return _out(item, bars)
