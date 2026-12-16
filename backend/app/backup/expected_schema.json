@@ -6812,6 +6812,210 @@
         }
       ]
     },
+    "reload_customer_sales": {
+      "columns": [
+        {
+          "default": null,
+          "name": "amount",
+          "nullable": false,
+          "type": "numeric(18,2)"
+        },
+        {
+          "default": null,
+          "name": "branch_id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "brand_id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "business_date",
+          "nullable": false,
+          "type": "date"
+        },
+        {
+          "default": "now()",
+          "name": "created_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "created_by",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "notes",
+          "nullable": true,
+          "type": "text"
+        },
+        {
+          "default": null,
+          "name": "payment_method",
+          "nullable": false,
+          "type": "character varying(20)"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "updated_by",
+          "nullable": true,
+          "type": "uuid"
+        },
+        {
+          "default": "1",
+          "name": "version",
+          "nullable": false,
+          "type": "integer"
+        }
+      ],
+      "constraints": [
+        {
+          "columns": [
+            "amount"
+          ],
+          "definition": "CHECK ((amount > (0)::numeric))",
+          "name": "ck_reload_customer_sales_amount_positive",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "payment_method"
+          ],
+          "definition": "CHECK (((payment_method)::text = ANY ((ARRAY['CASH'::character varying, 'ONLINE'::character varying])::text[])))",
+          "name": "ck_reload_customer_sales_payment_method",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "branch_id"
+          ],
+          "definition": "FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE RESTRICT",
+          "name": "reload_customer_sales_branch_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "branches",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "brand_id"
+          ],
+          "definition": "FOREIGN KEY (brand_id) REFERENCES reload_sim_brands(id) ON DELETE RESTRICT",
+          "name": "reload_customer_sales_brand_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "reload_sim_brands",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "created_by"
+          ],
+          "definition": "FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT",
+          "name": "reload_customer_sales_created_by_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "users",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "definition": "PRIMARY KEY (id)",
+          "name": "reload_customer_sales_pkey",
+          "type": "primary_key"
+        },
+        {
+          "columns": [
+            "updated_by"
+          ],
+          "definition": "FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE RESTRICT",
+          "name": "reload_customer_sales_updated_by_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "users",
+          "type": "foreign_key"
+        }
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "branch_id",
+            "business_date"
+          ],
+          "method": "btree",
+          "name": "ix_reload_customer_sales_branch_date",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "brand_id"
+          ],
+          "method": "btree",
+          "name": "ix_reload_customer_sales_brand",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "method": "btree",
+          "name": "reload_customer_sales_pkey",
+          "primary": true,
+          "unique": true,
+          "where": null
+        },
+        {
+          "columns": [
+            "branch_id",
+            "brand_id",
+            "payment_method",
+            "business_date"
+          ],
+          "method": "btree",
+          "name": "uq_reload_customer_sales_branch_brand_payment_date",
+          "primary": false,
+          "unique": true,
+          "where": null
+        }
+      ]
+    },
     "reload_entries": {
       "columns": [
         {
@@ -6928,6 +7132,277 @@
           ],
           "method": "btree",
           "name": "reload_entries_pkey",
+          "primary": true,
+          "unique": true,
+          "where": null
+        }
+      ]
+    },
+    "reload_sim_brands": {
+      "columns": [
+        {
+          "default": "now()",
+          "name": "created_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": "true",
+          "name": "is_active",
+          "nullable": false,
+          "type": "boolean"
+        },
+        {
+          "default": null,
+          "name": "name",
+          "nullable": false,
+          "type": "character varying(100)"
+        },
+        {
+          "default": null,
+          "name": "reload_profit_percent",
+          "nullable": true,
+          "type": "numeric(5,2)"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": [
+        {
+          "columns": [
+            "reload_profit_percent"
+          ],
+          "definition": "CHECK (((reload_profit_percent IS NULL) OR ((reload_profit_percent >= (0)::numeric) AND (reload_profit_percent <= (100)::numeric))))",
+          "name": "ck_reload_sim_brands_profit_percent",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "definition": "PRIMARY KEY (id)",
+          "name": "reload_sim_brands_pkey",
+          "type": "primary_key"
+        }
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "id"
+          ],
+          "method": "btree",
+          "name": "reload_sim_brands_pkey",
+          "primary": true,
+          "unique": true,
+          "where": null
+        },
+        {
+          "columns": [
+            "lower(name::text)"
+          ],
+          "method": "btree",
+          "name": "uq_reload_sim_brands_lower_name",
+          "primary": false,
+          "unique": true,
+          "where": null
+        }
+      ]
+    },
+    "reload_topups": {
+      "columns": [
+        {
+          "default": null,
+          "name": "amount",
+          "nullable": false,
+          "type": "numeric(18,2)"
+        },
+        {
+          "default": null,
+          "name": "branch_id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "brand_id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "business_date",
+          "nullable": false,
+          "type": "date"
+        },
+        {
+          "default": "now()",
+          "name": "created_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "created_by",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "notes",
+          "nullable": true,
+          "type": "text"
+        },
+        {
+          "default": null,
+          "name": "source",
+          "nullable": false,
+          "type": "character varying(10)"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "updated_by",
+          "nullable": true,
+          "type": "uuid"
+        },
+        {
+          "default": "1",
+          "name": "version",
+          "nullable": false,
+          "type": "integer"
+        }
+      ],
+      "constraints": [
+        {
+          "columns": [
+            "amount"
+          ],
+          "definition": "CHECK ((amount > (0)::numeric))",
+          "name": "ck_reload_topups_amount_positive",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "source"
+          ],
+          "definition": "CHECK (((source)::text = ANY ((ARRAY['DRAWER'::character varying, 'OWNER'::character varying])::text[])))",
+          "name": "ck_reload_topups_source",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "branch_id"
+          ],
+          "definition": "FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE RESTRICT",
+          "name": "reload_topups_branch_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "branches",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "brand_id"
+          ],
+          "definition": "FOREIGN KEY (brand_id) REFERENCES reload_sim_brands(id) ON DELETE RESTRICT",
+          "name": "reload_topups_brand_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "reload_sim_brands",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "created_by"
+          ],
+          "definition": "FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT",
+          "name": "reload_topups_created_by_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "users",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "definition": "PRIMARY KEY (id)",
+          "name": "reload_topups_pkey",
+          "type": "primary_key"
+        },
+        {
+          "columns": [
+            "updated_by"
+          ],
+          "definition": "FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE RESTRICT",
+          "name": "reload_topups_updated_by_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "users",
+          "type": "foreign_key"
+        }
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "branch_id",
+            "business_date"
+          ],
+          "method": "btree",
+          "name": "ix_reload_topups_branch_date",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "brand_id"
+          ],
+          "method": "btree",
+          "name": "ix_reload_topups_brand",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "method": "btree",
+          "name": "reload_topups_pkey",
           "primary": true,
           "unique": true,
           "where": null
@@ -9260,6 +9735,438 @@
           "method": "btree",
           "name": "shop_identity_shop_uuid_key",
           "primary": false,
+          "unique": true,
+          "where": null
+        }
+      ]
+    },
+    "sim_buys": {
+      "columns": [
+        {
+          "default": null,
+          "name": "branch_id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "brand_id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "business_date",
+          "nullable": false,
+          "type": "date"
+        },
+        {
+          "default": "now()",
+          "name": "created_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "created_by",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": "true",
+          "name": "drawer_effect",
+          "nullable": false,
+          "type": "boolean"
+        },
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "notes",
+          "nullable": true,
+          "type": "text"
+        },
+        {
+          "default": null,
+          "name": "quantity",
+          "nullable": false,
+          "type": "integer"
+        },
+        {
+          "default": null,
+          "name": "total_cost",
+          "nullable": false,
+          "type": "numeric(18,2)"
+        },
+        {
+          "default": null,
+          "name": "unit_buy_price",
+          "nullable": false,
+          "type": "numeric(18,2)"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "updated_by",
+          "nullable": true,
+          "type": "uuid"
+        },
+        {
+          "default": "1",
+          "name": "version",
+          "nullable": false,
+          "type": "integer"
+        }
+      ],
+      "constraints": [
+        {
+          "columns": [
+            "quantity"
+          ],
+          "definition": "CHECK ((quantity > 0))",
+          "name": "ck_sim_buys_quantity_positive",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "total_cost"
+          ],
+          "definition": "CHECK ((total_cost > (0)::numeric))",
+          "name": "ck_sim_buys_total_cost_positive",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "unit_buy_price"
+          ],
+          "definition": "CHECK ((unit_buy_price > (0)::numeric))",
+          "name": "ck_sim_buys_unit_price_positive",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "branch_id"
+          ],
+          "definition": "FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE RESTRICT",
+          "name": "sim_buys_branch_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "branches",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "brand_id"
+          ],
+          "definition": "FOREIGN KEY (brand_id) REFERENCES reload_sim_brands(id) ON DELETE RESTRICT",
+          "name": "sim_buys_brand_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "reload_sim_brands",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "created_by"
+          ],
+          "definition": "FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT",
+          "name": "sim_buys_created_by_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "users",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "definition": "PRIMARY KEY (id)",
+          "name": "sim_buys_pkey",
+          "type": "primary_key"
+        },
+        {
+          "columns": [
+            "updated_by"
+          ],
+          "definition": "FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE RESTRICT",
+          "name": "sim_buys_updated_by_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "users",
+          "type": "foreign_key"
+        }
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "branch_id",
+            "brand_id",
+            "business_date"
+          ],
+          "method": "btree",
+          "name": "ix_sim_buys_branch_brand_date",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "brand_id"
+          ],
+          "method": "btree",
+          "name": "ix_sim_buys_brand",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "method": "btree",
+          "name": "sim_buys_pkey",
+          "primary": true,
+          "unique": true,
+          "where": null
+        }
+      ]
+    },
+    "sim_sales": {
+      "columns": [
+        {
+          "default": null,
+          "name": "branch_id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "brand_id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "business_date",
+          "nullable": false,
+          "type": "date"
+        },
+        {
+          "default": "now()",
+          "name": "created_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "created_by",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "notes",
+          "nullable": true,
+          "type": "text"
+        },
+        {
+          "default": null,
+          "name": "payment_method",
+          "nullable": false,
+          "type": "character varying(20)"
+        },
+        {
+          "default": null,
+          "name": "quantity",
+          "nullable": false,
+          "type": "integer"
+        },
+        {
+          "default": null,
+          "name": "total_amount",
+          "nullable": false,
+          "type": "numeric(18,2)"
+        },
+        {
+          "default": null,
+          "name": "unit_sale_price",
+          "nullable": false,
+          "type": "numeric(18,2)"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "updated_by",
+          "nullable": true,
+          "type": "uuid"
+        },
+        {
+          "default": "1",
+          "name": "version",
+          "nullable": false,
+          "type": "integer"
+        }
+      ],
+      "constraints": [
+        {
+          "columns": [
+            "payment_method"
+          ],
+          "definition": "CHECK (((payment_method)::text = ANY ((ARRAY['CASH'::character varying, 'ONLINE'::character varying])::text[])))",
+          "name": "ck_sim_sales_payment_method",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "quantity"
+          ],
+          "definition": "CHECK ((quantity > 0))",
+          "name": "ck_sim_sales_quantity_positive",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "total_amount"
+          ],
+          "definition": "CHECK ((total_amount > (0)::numeric))",
+          "name": "ck_sim_sales_total_amount_positive",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "unit_sale_price"
+          ],
+          "definition": "CHECK ((unit_sale_price > (0)::numeric))",
+          "name": "ck_sim_sales_unit_price_positive",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "branch_id"
+          ],
+          "definition": "FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE RESTRICT",
+          "name": "sim_sales_branch_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "branches",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "brand_id"
+          ],
+          "definition": "FOREIGN KEY (brand_id) REFERENCES reload_sim_brands(id) ON DELETE RESTRICT",
+          "name": "sim_sales_brand_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "reload_sim_brands",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "created_by"
+          ],
+          "definition": "FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT",
+          "name": "sim_sales_created_by_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "users",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "definition": "PRIMARY KEY (id)",
+          "name": "sim_sales_pkey",
+          "type": "primary_key"
+        },
+        {
+          "columns": [
+            "updated_by"
+          ],
+          "definition": "FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE RESTRICT",
+          "name": "sim_sales_updated_by_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "users",
+          "type": "foreign_key"
+        }
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "branch_id",
+            "brand_id",
+            "business_date"
+          ],
+          "method": "btree",
+          "name": "ix_sim_sales_branch_brand_date",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "brand_id"
+          ],
+          "method": "btree",
+          "name": "ix_sim_sales_brand",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "method": "btree",
+          "name": "sim_sales_pkey",
+          "primary": true,
           "unique": true,
           "where": null
         }

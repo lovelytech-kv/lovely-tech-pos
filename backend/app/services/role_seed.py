@@ -47,6 +47,9 @@ PERMISSIONS: list[tuple[str, str, str]] = [
     ('BACKUP_MANAGE', 'Backup/Restore', 'Create and manage backups'),
     ('DOCUMENT_REPRINT', 'Document Reprint', 'Search and reprint documents'),
     ('CASH_HANDS_VIEW', 'Cash In Hands', 'View cash-in-hands projection'),
+    ('RELOAD_SIM_VIEW', 'Reload & SIM View', 'View the Reload & SIM tab and add entries'),
+    ('RELOAD_SIM_EDIT', 'Reload & SIM Edit', 'Edit Reload & SIM entries and view profit'),
+    ('RELOAD_SIM_BRAND_MANAGE', 'Manage Reload & SIM Brands', 'Create, edit and delete Reload & SIM brands'),
 ]
 
 # The standard POS permissions a cashier receives.  Buy cost, item master
@@ -66,6 +69,7 @@ CASHIER_PERMISSION_CODES: frozenset[str] = frozenset({
     'EXPENSE_ENTRY',
     'OTHER_INCOME_ENTRY',
     'DOCUMENT_REPRINT',
+    'RELOAD_SIM_VIEW',
 })
 
 

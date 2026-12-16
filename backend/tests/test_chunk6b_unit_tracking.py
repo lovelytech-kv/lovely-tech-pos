@@ -792,7 +792,9 @@ def test_migration_0069_schema_constraints_and_backfill_logic(ctx):  # noqa: F81
     assert "ON DELETE RESTRICT" in fk
 
     versions = [row[0] for row in _db_rows("SELECT version_num FROM alembic_version")]
-    assert "0069_chunk6b_unit_tracking" in versions
+    # Later additive migrations (Chunk 7a = 0070) advance the head; 0069's
+    # schema changes above must still be present.
+    assert versions and any(v >= "0069_chunk6b_unit_tracking" for v in versions)
 
     tag = _tag()
     item_type = ctx["c"].post(f"{API}/items/item-types", headers=ctx["A"], json={

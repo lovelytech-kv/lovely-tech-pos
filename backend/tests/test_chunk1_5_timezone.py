@@ -12,7 +12,7 @@ from decimal import Decimal as D
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.core.time import SHOP_TIMEZONE, local_date, today_local
 from app.db.session import get_session_factory
@@ -93,6 +93,51 @@ def _expected_cash(ctx, day: date) -> D:
         )
         assert row is not None
         return D(str(DayFinanceService(db).expected_cash(row)))
+
+
+def _reload_sim_drawer_net(ctx, day: date):
+    """Chunk 7a - reload/SIM drawer cash is included in Day End expected cash
+    directly (no ledger entries), so expected = opening + ledger drawer +
+    reload/SIM net.  The Cash Drawer ledger report itself stays POS-only.
+    """
+    from app.models.reload_sim import ReloadCustomerSale, ReloadTopup, SimBuy, SimSale
+
+    branch_id, _ = _admin_ids(ctx)
+    with _session_factory()() as db:
+        customer_cash = db.scalar(
+            select(func.coalesce(func.sum(ReloadCustomerSale.amount), 0)).where(
+                ReloadCustomerSale.branch_id == branch_id,
+                ReloadCustomerSale.business_date == day,
+                ReloadCustomerSale.payment_method == "CASH",
+            )
+        ) or 0
+        topup_drawer = db.scalar(
+            select(func.coalesce(func.sum(ReloadTopup.amount), 0)).where(
+                ReloadTopup.branch_id == branch_id,
+                ReloadTopup.business_date == day,
+                ReloadTopup.source == "DRAWER",
+            )
+        ) or 0
+        sim_sale_cash = db.scalar(
+            select(func.coalesce(func.sum(SimSale.total_amount), 0)).where(
+                SimSale.branch_id == branch_id,
+                SimSale.business_date == day,
+                SimSale.payment_method == "CASH",
+            )
+        ) or 0
+        sim_buy_drawer = db.scalar(
+            select(func.coalesce(func.sum(SimBuy.total_cost), 0)).where(
+                SimBuy.branch_id == branch_id,
+                SimBuy.business_date == day,
+                SimBuy.drawer_effect.is_(True),
+            )
+        ) or 0
+        return (
+            D(str(customer_cash))
+            - D(str(topup_drawer))
+            + D(str(sim_sale_cash))
+            - D(str(sim_buy_drawer))
+        )
 
 
 def _opening_cash_and_drawer(ctx, day: date):
@@ -244,7 +289,9 @@ def test_d01_early_morning_transactions_use_local_business_date_and_reconcile(ct
 
     opening, drawer = _opening_cash_and_drawer(ctx, day)
     expected = _expected_cash(ctx, day)
-    assert expected == opening + drawer
+    # Chunk 7a: expected_cash is a superset of the POS ledger drawer report;
+    # reload/SIM drawer flows are direct queries, not ledger rows.
+    assert expected == opening + drawer + _reload_sim_drawer_net(ctx, day)
 
 
 # ---------------------------------------------------------------------------
@@ -348,7 +395,7 @@ def test_d02_other_income_and_drawer_toggles_match_ledger(ctx):
     assert cih_before - cih_after == D("30")
 
     opening, drawer = _opening_cash_and_drawer(ctx, day)
-    assert _expected_cash(ctx, day) == opening + drawer
+    assert _expected_cash(ctx, day) == opening + drawer + _reload_sim_drawer_net(ctx, day)
 
 
 # ---------------------------------------------------------------------------
@@ -561,7 +608,7 @@ def test_credit_settlement_date_attribution_at_early_morning(ctx):
     after = c.post(f"{API}/reports/sales-summary", headers=ctx["A"], json={"start": day.isoformat(), "end": day.isoformat()}).json()
     assert D(str(after["sales_total"])) == D(str(before["sales_total"]))
     opening, drawer = _opening_cash_and_drawer(ctx, day)
-    assert _expected_cash(ctx, day) == opening + drawer
+    assert _expected_cash(ctx, day) == opening + drawer + _reload_sim_drawer_net(ctx, day)
 
 
 def test_warranty_damage_at_0445_local_deducts_stock_and_posts_loss(ctx, monkeypatch):
