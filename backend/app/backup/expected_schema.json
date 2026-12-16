@@ -2161,6 +2161,15 @@
           ],
           "ref_table": "users",
           "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "branch_id",
+            "business_date"
+          ],
+          "definition": "UNIQUE (branch_id, business_date)",
+          "name": "uq_day_sessions_branch_date",
+          "type": "unique"
         }
       ],
       "indexes": [
@@ -2194,7 +2203,7 @@
           "name": "ix_day_sessions_open_unique",
           "primary": false,
           "unique": true,
-          "where": "((status)::text = ANY (ARRAY[('OPEN'::character varying)::text, ('SHIFT_ENDED'::character varying)::text]))"
+          "where": "((status)::text = ANY ((ARRAY['OPEN'::character varying, 'SHIFT_ENDED'::character varying])::text[]))"
         },
         {
           "columns": [
@@ -2214,6 +2223,17 @@
           "name": "ix_day_sessions_started_by",
           "primary": false,
           "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "branch_id",
+            "business_date"
+          ],
+          "method": "btree",
+          "name": "uq_day_sessions_branch_date",
+          "primary": false,
+          "unique": true,
           "where": null
         }
       ]
@@ -4746,7 +4766,7 @@
           "columns": [
             "machine_role"
           ],
-          "definition": "CHECK (((machine_role)::text = ANY (ARRAY[('SERVER'::character varying)::text, ('CLIENT'::character varying)::text])))",
+          "definition": "CHECK (((machine_role)::text = ANY ((ARRAY['SERVER'::character varying, 'CLIENT'::character varying])::text[])))",
           "name": "ck_machine_role_valid",
           "type": "check"
         },
@@ -5047,12 +5067,6 @@
           "type": "numeric(18,2)"
         },
         {
-          "default": "false",
-          "name": "deduct_from_drawer",
-          "nullable": false,
-          "type": "boolean"
-        },
-        {
           "default": null,
           "name": "approved_by",
           "nullable": true,
@@ -5069,6 +5083,12 @@
           "name": "created_at",
           "nullable": false,
           "type": "timestamp with time zone"
+        },
+        {
+          "default": "false",
+          "name": "deduct_from_drawer",
+          "nullable": false,
+          "type": "boolean"
         },
         {
           "default": null,
@@ -7053,6 +7073,12 @@
         },
         {
           "default": null,
+          "name": "device_imei",
+          "nullable": true,
+          "type": "character varying(100)"
+        },
+        {
+          "default": null,
           "name": "estimated_amount",
           "nullable": true,
           "type": "numeric(18,2)"
@@ -8612,6 +8638,12 @@
         },
         {
           "default": null,
+          "name": "purchase_line_id",
+          "nullable": true,
+          "type": "uuid"
+        },
+        {
+          "default": null,
           "name": "purchase_lot_id",
           "nullable": true,
           "type": "uuid"
@@ -8680,6 +8712,20 @@
         },
         {
           "columns": [
+            "purchase_line_id"
+          ],
+          "definition": "FOREIGN KEY (purchase_line_id) REFERENCES purchase_lines(id) ON DELETE RESTRICT",
+          "name": "serialized_units_purchase_line_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "purchase_lines",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
             "purchase_lot_id"
           ],
           "definition": "FOREIGN KEY (purchase_lot_id) REFERENCES purchase_lots(id) ON DELETE RESTRICT",
@@ -8709,6 +8755,16 @@
           ],
           "method": "btree",
           "name": "ix_serialized_units_item",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "purchase_line_id"
+          ],
+          "method": "btree",
+          "name": "ix_serialized_units_purchase_line",
           "primary": false,
           "unique": false,
           "where": null

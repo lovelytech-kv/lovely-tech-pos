@@ -14,6 +14,7 @@ export type RepairRow = {
   status: string;
   device_brand?: string | null;
   model?: string | null;
+  device_imei?: string | null;
   customer_name?: string | null;
   contact_no?: string | null;
   date_in?: string | null;
@@ -101,7 +102,7 @@ function formatDate(value?: string | null): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString();
 }
 
-function jobSheetHTML(row: RepairRow | RepairDetail): string {
+export function jobSheetHTML(row: RepairRow | RepairDetail): string {
   const jobNo = escapeHtml(row.repair_no || '—');
   const customer = escapeHtml(row.customer_name || 'Walk-in customer');
   const contact = escapeHtml(row.contact_no || '—');
@@ -112,6 +113,11 @@ function jobSheetHTML(row: RepairRow | RepairDetail): string {
   const fault = escapeHtml(detail.reported_fault || '—');
   const accessories = escapeHtml(detail.given_accessories || '—');
   const note = escapeHtml(detail.special_note || '—');
+  // Chunk 5 — print the dedicated repair IMEI only when one was saved. Old
+  // repairs keep their legacy "IMEI/Serial:" text inside Special Note.
+  const imeiField = detail.device_imei
+    ? `<div class="field"><span>IMEI / Serial</span><b>${escapeHtml(detail.device_imei)}</b></div>`
+    : '';
   return `<!DOCTYPE html><html><head><meta charset="utf-8"/><title>Job Sheet ${jobNo}</title>
   <link rel="icon" href="data:," />
   <style>
@@ -137,6 +143,7 @@ function jobSheetHTML(row: RepairRow | RepairDetail): string {
     <div class="field"><span>Customer</span><b>${customer}</b></div>
     <div class="field"><span>Contact</span><b>${contact}</b></div>
     <div class="field"><span>Device</span><b>${device}</b></div>
+    ${imeiField}
     <div class="field"><span>Reported Fault</span><b>${fault}</b></div>
     <div class="field"><span>Accessories</span><b>${accessories}</b></div>
     <div class="field"><span>Special Note</span><b>${note}</b></div>
@@ -171,6 +178,7 @@ export function RepairWorkspace({ isAdmin, onError }: Props) {
         row.repair_no,
         row.device_brand,
         row.model,
+        row.device_imei,
         row.customer_name,
         row.contact_no,
         row.status,
@@ -365,6 +373,9 @@ export function RepairWorkspace({ isAdmin, onError }: Props) {
                     <span className="repair-device">
                       {[row.device_brand, row.model].filter(Boolean).join(' ') || 'Device not specified'}
                     </span>
+                    {row.device_imei && (
+                      <span className="repair-device">IMEI / Serial: {row.device_imei}</span>
+                    )}
                     <span className="repair-card-meta">
                       <span>
                         <small>Date In</small>
@@ -650,6 +661,7 @@ function RepairDetailPanel({
 
       <div className="info-grid">
         <div><span>Device</span><b>{[detail.device_brand, detail.model].filter(Boolean).join(' ') || '—'}</b></div>
+        {detail.device_imei && <div><span>IMEI / Serial</span><b>{detail.device_imei}</b></div>}
         <div><span>Date In</span><b>{formatDateTime(detail.date_in)}</b></div>
         <div><span>Reported Fault</span><b>{detail.reported_fault || '—'}</b></div>
         <div><span>Accessories</span><b>{detail.given_accessories || '—'}</b></div>

@@ -106,6 +106,7 @@ def list_documents(
                     Repair.repair_no.ilike(like),
                     Repair.customer_name.ilike(like),
                     Repair.contact_no.ilike(like),
+                    Repair.device_imei.ilike(like),
                 )
             )
         if want_status:
@@ -185,7 +186,7 @@ def search(q:str='',user:User=Depends(require_any_permission('DOCUMENT_REPRINT',
     admin=user.role.code.upper()=='ADMIN'   # Requirements 02: a cashier reprints only their OWN completed sales
     own=() if admin else (Sale.cashier_id==user.id,)
     sales=db.scalars(select(Sale).where(Sale.branch_id==user.branch_id,*own,or_(Sale.invoice_no.ilike(f'%{q}%'),Sale.manual_invoice_ref.ilike(f'%{q}%'))).order_by(Sale.sale_datetime.desc()).limit(20)).all()
-    repairs=db.scalars(select(Repair).where(Repair.branch_id==user.branch_id,Repair.repair_no.ilike(f'%{q}%')).order_by(Repair.date_in.desc()).limit(20)).all()
+    repairs=db.scalars(select(Repair).where(Repair.branch_id==user.branch_id,or_(Repair.repair_no.ilike(f'%{q}%'),Repair.customer_name.ilike(f'%{q}%'),Repair.contact_no.ilike(f'%{q}%'),Repair.device_imei.ilike(f'%{q}%'))).order_by(Repair.date_in.desc()).limit(20)).all()
     repair_payments=db.scalars(select(RepairPayment).join(Repair,Repair.id==RepairPayment.repair_id).where(Repair.branch_id==user.branch_id,or_(RepairPayment.proof_no.ilike(f'%{q}%'),RepairPayment.reference.ilike(f'%{q}%'))).order_by(RepairPayment.payment_datetime.desc()).limit(20)).all()
     settlements=[] if not admin else db.scalars(select(CreditSettlement).where(CreditSettlement.branch_id==user.branch_id,or_(CreditSettlement.proof_no.ilike(f'%{q}%'),CreditSettlement.reference.ilike(f'%{q}%'))).order_by(CreditSettlement.settlement_datetime.desc()).limit(20)).all()
     serial_sales=db.scalars(select(Sale).join(SaleLine,SaleLine.sale_id==Sale.id).join(ProductWarranty,ProductWarranty.sale_line_id==SaleLine.id).join(SerializedUnit,SerializedUnit.id==ProductWarranty.serialized_unit_id).where(Sale.branch_id==user.branch_id,*own,SerializedUnit.serial_number.ilike(f'%{q}%')).order_by(Sale.sale_datetime.desc()).limit(20)).all()

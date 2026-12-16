@@ -106,6 +106,7 @@ class Repair(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     status: Mapped[str] = mapped_column(String(40), nullable=False, default="RECEIVED")
     device_brand: Mapped[str | None] = mapped_column(String(100))
     model: Mapped[str | None] = mapped_column(String(150))
+    device_imei: Mapped[str | None] = mapped_column(String(100))
     given_accessories: Mapped[str | None] = mapped_column(Text)
     special_note: Mapped[str | None] = mapped_column(Text)
     customer_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("customers.id", ondelete="RESTRICT"))

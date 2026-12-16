@@ -445,6 +445,8 @@ class SaleService:
                 source_id=line.id,
                 occurred_at=now,
                 reason=f"Invoice {invoice_no}",
+                # Chunk 5 — sell this exact IMEI: cost it from its own purchase lot.
+                preferred_lot_id=serialized.purchase_lot_id if serialized else None,
             )
             total_cost += allocation.total_cost
             negative_stock = negative_stock or allocation.negative_quantity > ZERO

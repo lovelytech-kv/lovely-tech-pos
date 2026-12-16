@@ -227,7 +227,7 @@ def repair_list(user:User=Depends(require_permission('REPAIR_CREATE')),db:Sessio
     for r in rows:
         paid=db.scalar(select(__import__('sqlalchemy', fromlist=['func']).func.coalesce(__import__('sqlalchemy', fromlist=['func']).func.sum(RepairPayment.amount),0)).where(RepairPayment.repair_id==r.id)) or 0
         outstanding = max(Decimal('0'), Decimal(r.final_amount or 0) - Decimal(paid))
-        out.append({'repair_id':str(r.id),'repair_no':r.repair_no,'status':r.status,'device_brand':r.device_brand,'model':r.model,'customer_name':r.customer_name,'contact_no':r.contact_no,'date_in':r.date_in,'total_amount':r.total_amount,'final_amount':r.final_amount,'outstanding':outstanding})
+        out.append({'repair_id':str(r.id),'repair_no':r.repair_no,'status':r.status,'device_brand':r.device_brand,'model':r.model,'device_imei':r.device_imei,'customer_name':r.customer_name,'contact_no':r.contact_no,'date_in':r.date_in,'total_amount':r.total_amount,'final_amount':r.final_amount,'outstanding':outstanding})
     return out
 
 @router.get('/day/status', response_model=DayStatusOut, dependencies=[Depends(require_permission('DAY_MANAGE'))])

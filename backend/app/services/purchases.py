@@ -104,8 +104,6 @@ class PurchaseService:
             )
             self.session.add(line)
             self.session.flush()
-            for serial in serials:
-                self.session.add(SerializedUnit(branch_id=branch_id, item_id=item.id, serial_number=serial, status="IN_STOCK"))
             # Requirements: stock increases immediately even when cost is unknown.
             # The positive movement has no FIFO lot until Admin completes the cost.
             self.session.add(StockMovement(
@@ -114,6 +112,7 @@ class PurchaseService:
                 occurred_at=datetime.combine(line_date, datetime.min.time(), tzinfo=timezone.utc),
                 reason="Purchase entered before cost completion",
             ))
+            lot = None
             if unit_cost is not None:
                 # Admin entered the buy cost during purchase entry: create the FIFO lot in
                 # the same transaction (stock movement already recorded above).
@@ -135,6 +134,15 @@ class PurchaseService:
                 # No known buy cost: Admin must review the item before profit reporting trusts it.
                 if item.buy_cost is None:
                     item.needs_admin_review = True
+            # Chunk 5 — every IMEI remembers its purchase line, and its lot when the
+            # cost is already known. Pending-cost units are attached to the lot in
+            # complete_line_cost() once that line's cost is completed.
+            for serial in serials:
+                self.session.add(SerializedUnit(
+                    branch_id=branch_id, item_id=item.id, serial_number=serial,
+                    status="IN_STOCK", purchase_line_id=line.id,
+                    purchase_lot_id=lot.id if lot is not None else None,
+                ))
         purchase.status = "PENDING_COST" if pending_cost else "COMPLETED"
         self.session.add(AuditLog(
             branch_id=branch_id, actor_user_id=actor_user_id, action_type="PURCHASE_CREATED",
@@ -213,6 +221,18 @@ class PurchaseService:
             quantity=line.quantity, unit_cost=unit_cost, lot_date=line.line_date,
             movement_source_id=purchase.id, create_stock_movement=False,
         )
+        # Chunk 5 — attach this line's pending-cost IMEI units to the lot that was
+        # just created so later sales can use each unit's actual purchase cost.
+        units = self.session.scalars(
+            select(SerializedUnit)
+            .where(
+                SerializedUnit.purchase_line_id == line.id,
+                SerializedUnit.purchase_lot_id.is_(None),
+            )
+            .with_for_update()
+        ).all()
+        for unit in units:
+            unit.purchase_lot_id = lot.id
         remaining = self.session.scalar(select(func.count(PurchaseLine.id)).where(
             PurchaseLine.purchase_id == purchase.id, PurchaseLine.unit_cost.is_(None)))
         purchase.status = "COMPLETED" if not remaining else "PENDING_COST"
