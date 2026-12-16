@@ -42,6 +42,7 @@ from app.models.sales import (
     OtherIncome,
     Payment,
     Repair,
+    RepairConsumable,
     RepairPart,
     RepairPayment,
     Return,
@@ -698,6 +699,62 @@ def build_repair_cancel_movements(
         occurred_at=when, branch_id=repair.branch_id, source_type="REPAIR",
         source_id=repair.id, source_ref=repair.repair_no, movement_kind="COGS_REVERSAL",
         amount=parts_cost, is_reversal=True, notes=note, created_by=created_by,
+    ))
+    return rows
+
+
+def build_repair_consumable_loss_movements(
+    consumable: RepairConsumable,
+    repair: Repair,
+    *,
+    occurred_at: datetime | None = None,
+) -> list[dict]:
+    """Chunk 8a — consumables used in a repair are expensed as an internal-use LOSS.
+
+    ``repair_consumables.fifo_cost`` stores the total FIFO cost of the consumed
+    quantity (same convention as ``repair_parts.fifo_cost``), so the ledger LOSS
+    is posted for that total and never added to the customer's repair bill.
+    """
+    rows: list[dict] = []
+    _append(rows, _movement(
+        occurred_at=occurred_at or consumable.created_at,
+        branch_id=repair.branch_id,
+        source_type="REPAIR_CONSUMABLE",
+        source_id=consumable.id,
+        source_ref=repair.repair_no,
+        movement_kind="LOSS",
+        amount=consumable.fifo_cost,
+        notes=f"Repair {repair.repair_no} consumable",
+        created_by=consumable.created_by,
+    ))
+    return rows
+
+
+def build_repair_consumable_reversal_movements(
+    consumable: RepairConsumable,
+    repair: Repair,
+    *,
+    reason: str,
+    created_by=None,
+    occurred_at: datetime | None = None,
+) -> list[dict]:
+    """Append-only reversal when a consumable is removed from a repair.
+
+    The original LOSS row is never modified or deleted; the reversal is a new
+    row using the opposite movement kind (EXPENSE_REVERSAL) with is_reversal=True.
+    """
+    rows: list[dict] = []
+    _append(rows, _movement(
+        occurred_at=occurred_at or datetime.now(timezone.utc),
+        branch_id=repair.branch_id,
+        source_type="REPAIR_CONSUMABLE",
+        source_id=consumable.id,
+        source_ref=repair.repair_no,
+        movement_kind="EXPENSE_REVERSAL",
+        amount=consumable.fifo_cost,
+        is_reversal=True,
+        notes=f"Repair {repair.repair_no} consumable removed: {reason}".strip(),
+        created_by=created_by or consumable.created_by,
     ))
     return rows
 

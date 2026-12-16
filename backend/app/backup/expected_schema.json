@@ -4511,7 +4511,7 @@
           "columns": [
             "item_kind"
           ],
-          "definition": "CHECK (((item_kind)::text = ANY ((ARRAY['POS'::character varying, 'REPAIR'::character varying])::text[])))",
+          "definition": "CHECK (((item_kind)::text = ANY ((ARRAY['POS'::character varying, 'REPAIR'::character varying, 'CONSUMABLE'::character varying])::text[])))",
           "name": "ck_items_item_kind",
           "type": "check"
         },
@@ -7403,6 +7403,184 @@
           ],
           "method": "btree",
           "name": "reload_topups_pkey",
+          "primary": true,
+          "unique": true,
+          "where": null
+        }
+      ]
+    },
+    "repair_consumables": {
+      "columns": [
+        {
+          "default": "now()",
+          "name": "created_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "created_by",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "fifo_cost",
+          "nullable": false,
+          "type": "numeric(18,2)"
+        },
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "item_id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "notes",
+          "nullable": true,
+          "type": "text"
+        },
+        {
+          "default": null,
+          "name": "quantity",
+          "nullable": false,
+          "type": "numeric(18,3)"
+        },
+        {
+          "default": null,
+          "name": "repair_id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "stock_movement_id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": "1",
+          "name": "version",
+          "nullable": false,
+          "type": "integer"
+        }
+      ],
+      "constraints": [
+        {
+          "columns": [
+            "fifo_cost"
+          ],
+          "definition": "CHECK ((fifo_cost >= (0)::numeric))",
+          "name": "ck_repair_consumables_fifo_cost_nonnegative",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "quantity"
+          ],
+          "definition": "CHECK ((quantity > (0)::numeric))",
+          "name": "ck_repair_consumables_quantity_positive",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "created_by"
+          ],
+          "definition": "FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT",
+          "name": "repair_consumables_created_by_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "users",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "item_id"
+          ],
+          "definition": "FOREIGN KEY (item_id) REFERENCES items(id) ON DELETE RESTRICT",
+          "name": "repair_consumables_item_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "items",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "definition": "PRIMARY KEY (id)",
+          "name": "repair_consumables_pkey",
+          "type": "primary_key"
+        },
+        {
+          "columns": [
+            "repair_id"
+          ],
+          "definition": "FOREIGN KEY (repair_id) REFERENCES repairs(id) ON DELETE RESTRICT",
+          "name": "repair_consumables_repair_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "repairs",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "stock_movement_id"
+          ],
+          "definition": "FOREIGN KEY (stock_movement_id) REFERENCES stock_movements(id) ON DELETE RESTRICT",
+          "name": "repair_consumables_stock_movement_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "stock_movements",
+          "type": "foreign_key"
+        }
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "item_id"
+          ],
+          "method": "btree",
+          "name": "ix_repair_consumables_item_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "repair_id"
+          ],
+          "method": "btree",
+          "name": "ix_repair_consumables_repair_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "method": "btree",
+          "name": "repair_consumables_pkey",
           "primary": true,
           "unique": true,
           "where": null

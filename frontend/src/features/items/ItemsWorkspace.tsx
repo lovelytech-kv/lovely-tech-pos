@@ -7,7 +7,7 @@ import { useModal } from '../../ui/modals';
 import { Icon } from '../../components/Icon';
 import { CategoryTypeManager } from './CategoryTypeManager';
 
-type ItemKind = 'POS' | 'REPAIR';
+type ItemKind = 'POS' | 'REPAIR' | 'CONSUMABLE';
 type TrackingMethod = 'QUANTITY_FIFO' | 'INDIVIDUAL_UNIT' | 'IMEI';
 type CompatibilityMode = 'MODEL_SPECIFIC' | 'MULTIPLE_MODELS' | 'PART_CONNECTOR_BASED' | 'UNIVERSAL';
 type CompatibilityPair = { brand_id: string; model_id: string };
@@ -103,7 +103,8 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
   const modal = useModal();
   const [posRows, setPosRows] = useState<ItemRow[]>([]);
   const [repairRows, setRepairRows] = useState<ItemRow[]>([]);
-  const [hasMore, setHasMore] = useState<Record<ItemKind, boolean>>({ POS: false, REPAIR: false });
+  const [consumableRows, setConsumableRows] = useState<ItemRow[]>([]);
+  const [hasMore, setHasMore] = useState<Record<ItemKind, boolean>>({ POS: false, REPAIR: false, CONSUMABLE: false });
   const [loadingMore, setLoadingMore] = useState(false);
   const [searchRows, setSearchRows] = useState<ItemRow[] | null>(null);
   const [masters, setMasters] = useState<Masters>(EMPTY_MASTERS);
@@ -128,22 +129,23 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
   const rows = useMemo(() => {
     const seen = new Set<string>();
     const out: ItemRow[] = [];
-    for (const item of [...posRows, ...repairRows]) {
+    for (const item of [...posRows, ...repairRows, ...consumableRows]) {
       if (seen.has(item.item_id)) continue;
       seen.add(item.item_id);
       out.push(item);
     }
     return out;
-  }, [posRows, repairRows]);
+  }, [posRows, repairRows, consumableRows]);
 
   async function load() {
     setLoading(true);
     try {
       // Fetch the first page of each kind so a large POS catalogue never hides
       // repair parts; "Load more" pages further items from the server.
-      const [posItems, repairItems, masterData, stockRows, brandData, modelData] = await Promise.all([
+      const [posItems, repairItems, consumableItems, masterData, stockRows, brandData, modelData] = await Promise.all([
         api<ItemRow[]>(`/items/admin-list?kind=POS&limit=${PAGE_SIZE}&offset=0`),
         api<ItemRow[]>(`/items/admin-list?kind=REPAIR&limit=${PAGE_SIZE}&offset=0`),
+        api<ItemRow[]>(`/items/admin-list?kind=CONSUMABLE&limit=${PAGE_SIZE}&offset=0`),
         api<Masters>('/items/masters'),
         api<StockRow[]>('/inventory/summary').catch(() => null),
         api<Brand[]>('/brands?include_inactive=true').catch(() => []),
@@ -151,7 +153,12 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
       ]);
       setPosRows(posItems);
       setRepairRows(repairItems);
-      setHasMore({ POS: posItems.length === PAGE_SIZE, REPAIR: repairItems.length === PAGE_SIZE });
+      setConsumableRows(consumableItems);
+      setHasMore({
+        POS: posItems.length === PAGE_SIZE,
+        REPAIR: repairItems.length === PAGE_SIZE,
+        CONSUMABLE: consumableItems.length === PAGE_SIZE,
+      });
       setMasters(masterData);
       setBrands(Array.isArray(brandData) ? brandData : []);
       setPhoneModels(Array.isArray(modelData) ? modelData : []);
@@ -173,7 +180,7 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
     if (loadingMore || !hasMore[kind]) return;
     setLoadingMore(true);
     try {
-      const current = kind === 'POS' ? posRows : repairRows;
+      const current = kind === 'POS' ? posRows : kind === 'REPAIR' ? repairRows : consumableRows;
       const page = await api<ItemRow[]>(
         `/items/admin-list?kind=${kind}&limit=${PAGE_SIZE}&offset=${current.length}`,
       );
@@ -182,7 +189,8 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
         return [...existing, ...page.filter((item) => !seen.has(item.item_id))];
       };
       if (kind === 'POS') setPosRows((prev) => merge(prev));
-      else setRepairRows((prev) => merge(prev));
+      else if (kind === 'REPAIR') setRepairRows((prev) => merge(prev));
+      else setConsumableRows((prev) => merge(prev));
       setHasMore((prev) => ({ ...prev, [kind]: page.length === PAGE_SIZE }));
     } catch (err) {
       onError((err as Error).message);
@@ -360,10 +368,21 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
         >
           <Icon name="wrench" size={16} /> Repair Items
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={itemKind === 'CONSUMABLE'}
+          className={itemKind === 'CONSUMABLE' ? 'selected' : 'ghost'}
+          onClick={() => setItemKind('CONSUMABLE')}
+        >
+          <Icon name="package" size={16} /> Consumables
+        </button>
         <span className="muted" style={{ fontSize: '0.78rem', marginLeft: 'auto' }}>
           {itemKind === 'POS'
             ? 'Products sold from the POS search.'
-            : 'Parts and consumables used in repair jobs.'}
+            : itemKind === 'REPAIR'
+              ? 'Parts used in repair jobs.'
+              : 'Shop supplies used during repairs (internal use, not sold).'}
         </span>
       </div>
 
@@ -593,7 +612,7 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
             onClick={() => void loadMore(itemKind)}
             disabled={loadingMore}
           >
-            {loadingMore ? 'Loading more…' : `Load more ${itemKind === 'POS' ? 'POS' : 'repair'} items`}
+            {loadingMore ? 'Loading more…' : `Load more ${itemKind === 'POS' ? 'POS' : itemKind === 'REPAIR' ? 'repair' : 'consumable'} items`}
           </button>
         </div>
       )}
@@ -637,6 +656,7 @@ function normalizeTrackingMethod(value?: string | null): TrackingMethod {
 }
 
 function trackingOptionsForKind(kind: ItemKind): TrackingMethod[] {
+  if (kind === 'CONSUMABLE') return ['QUANTITY_FIFO'];
   return kind === 'REPAIR'
     ? ['QUANTITY_FIFO', 'INDIVIDUAL_UNIT']
     : ['QUANTITY_FIFO', 'IMEI', 'INDIVIDUAL_UNIT'];
@@ -669,7 +689,9 @@ function buildInitialState(item: ItemRow | null, defaultKind: ItemKind = 'POS'):
     category_id: item?.category_id ?? '',
     item_type_id: item?.item_type_id ?? '',
     item_kind: item?.item_kind ?? defaultKind,
-    tracking_method: normalizeTrackingMethod(item?.tracking_method),
+    tracking_method: (item?.item_kind ?? defaultKind) === 'CONSUMABLE'
+      ? 'QUANTITY_FIFO'
+      : normalizeTrackingMethod(item?.tracking_method),
     compatibility_mode: item?.compatibility_mode ?? '',
     compat_brand_id: item?.brand_id ?? '',
     compat_model_id: item?.model_id ?? '',
@@ -1045,9 +1067,11 @@ function ItemFormModal({
     setForm((prev) => ({
       ...prev,
       item_kind: kind,
-      tracking_method: kind === 'REPAIR' && prev.tracking_method === 'IMEI'
+      tracking_method: kind === 'CONSUMABLE'
         ? 'QUANTITY_FIFO'
-        : prev.tracking_method,
+        : kind === 'REPAIR' && prev.tracking_method === 'IMEI'
+          ? 'QUANTITY_FIFO'
+          : prev.tracking_method,
     }));
   }
 
@@ -1223,9 +1247,9 @@ function ItemFormModal({
       item_kind: form.item_kind,
       tracking_method: form.tracking_method,
       ...adminOverride,
-      brand: form.brand.trim() || null,
-      model: form.model.trim() || null,
-      compatible_models: form.compatible_models.trim() || null,
+      brand: form.item_kind === 'CONSUMABLE' ? null : form.brand.trim() || null,
+      model: form.item_kind === 'CONSUMABLE' ? null : form.model.trim() || null,
+      compatible_models: form.item_kind === 'CONSUMABLE' ? null : form.compatible_models.trim() || null,
       ...compatibilityPayload,
       master_sale_price: priceValue.endsWith('.') ? priceValue.slice(0, -1) : priceValue,
       low_stock_threshold: Number(form.low_stock_threshold),
@@ -1571,8 +1595,15 @@ function ItemFormModal({
                     disabled={readOnly}
                     onClick={() => changeItemKind('REPAIR')}
                   >Repair Item</button>
+                  <button
+                    type="button"
+                    className={form.item_kind === 'CONSUMABLE' ? '' : 'ghost'}
+                    aria-pressed={form.item_kind === 'CONSUMABLE'}
+                    disabled={readOnly}
+                    onClick={() => changeItemKind('CONSUMABLE')}
+                  >Consumable</button>
                 </div>
-                <small className="item-hint">POS items appear in the sales search; Repair items appear when adding repair parts.</small>
+                <small className="item-hint">POS items appear in the sales search; Repair items appear when adding repair parts; Consumables are shop supplies used during repairs and are not sold.</small>
               </div>
 
               <div className="item-field">
@@ -1581,7 +1612,7 @@ function ItemFormModal({
                   id="item-tracking-method"
                   value={form.tracking_method}
                   onChange={(event) => patch('tracking_method', event.target.value as TrackingMethod)}
-                  disabled={readOnly || (itemHasMovements && readOnly)}
+                  disabled={readOnly || form.item_kind === 'CONSUMABLE' || (itemHasMovements && readOnly)}
                   aria-describedby="item-tracking-method-hint"
                 >
                   {trackingOptions.map((method) => (
@@ -1595,7 +1626,9 @@ function ItemFormModal({
                   ))}
                 </select>
                 <small className="item-hint" id="item-tracking-method-hint">
-                  {TRACKING_METHOD_HELP[form.tracking_method]}
+                  {form.item_kind === 'CONSUMABLE'
+                    ? 'Consumables are always tracked by Quantity / FIFO only (no per-unit codes or IMEI).'
+                    : TRACKING_METHOD_HELP[form.tracking_method]}
                 </small>
                 {itemHasMovements && readOnly && (
                   <small className="item-hint">Cannot change tracking method after stock exists</small>
@@ -1792,44 +1825,48 @@ function ItemFormModal({
                 </div>
               </div>
 
-              <div className="item-form-row">
-                <div className="item-field">
-                  <label htmlFor="item-brand">Brand</label>
-                  <input
-                    id="item-brand"
-                    value={form.brand}
-                    onChange={(event) => patch('brand', event.target.value)}
-                    maxLength={100}
-                    disabled={readOnly}
-                    placeholder="e.g. Apple"
-                  />
-                </div>
-                <div className="item-field">
-                  <label htmlFor="item-model">Model</label>
-                  <input
-                    id="item-model"
-                    value={form.model}
-                    onChange={(event) => patch('model', event.target.value)}
-                    maxLength={100}
-                    disabled={readOnly}
-                    placeholder="e.g. iPhone 13"
-                  />
-                </div>
-              </div>
+              {form.item_kind !== 'CONSUMABLE' && (
+                <>
+                  <div className="item-form-row">
+                    <div className="item-field">
+                      <label htmlFor="item-brand">Brand</label>
+                      <input
+                        id="item-brand"
+                        value={form.brand}
+                        onChange={(event) => patch('brand', event.target.value)}
+                        maxLength={100}
+                        disabled={readOnly}
+                        placeholder="e.g. Apple"
+                      />
+                    </div>
+                    <div className="item-field">
+                      <label htmlFor="item-model">Model</label>
+                      <input
+                        id="item-model"
+                        value={form.model}
+                        onChange={(event) => patch('model', event.target.value)}
+                        maxLength={100}
+                        disabled={readOnly}
+                        placeholder="e.g. iPhone 13"
+                      />
+                    </div>
+                  </div>
 
-              <div className="item-field">
-                <label htmlFor="item-notes">Compatible models / notes</label>
-                <textarea
-                  id="item-notes"
-                  value={form.compatible_models}
-                  onChange={(event) => patch('compatible_models', event.target.value)}
-                  maxLength={1000}
-                  rows={2}
-                  disabled={readOnly}
-                  placeholder="Other models this part fits, or a short note"
-                />
-                <small className="item-counter">{form.compatible_models.length}/1000</small>
-              </div>
+                  <div className="item-field">
+                    <label htmlFor="item-notes">Compatible models / notes</label>
+                    <textarea
+                      id="item-notes"
+                      value={form.compatible_models}
+                      onChange={(event) => patch('compatible_models', event.target.value)}
+                      maxLength={1000}
+                      rows={2}
+                      disabled={readOnly}
+                      placeholder="Other models this part fits, or a short note"
+                    />
+                    <small className="item-counter">{form.compatible_models.length}/1000</small>
+                  </div>
+                </>
+              )}
 
               <div className="item-field">
                 <label>Warranty default</label>

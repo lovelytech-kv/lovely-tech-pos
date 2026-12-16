@@ -10,7 +10,7 @@ from app.api.deps import db_session, require_permission
 from app.core.time import today_local
 from app.models.master import User
 from app.schemas.api import *
-from app.services.repairs import RepairService, RepairCreateRequest, RepairPaymentInput, RepairPartInput, RepairValidationError
+from app.services.repairs import RepairService, RepairCreateRequest, RepairPaymentInput, RepairPartInput, RepairConsumableInput, RepairValidationError
 from app.services.day_finance import DayFinanceService, DayFinanceError, DaySessionConflictError
 from app.services.approvals import ApprovalService, ApprovalError
 from app.services.settlements import SettlementService, SettlementError
@@ -200,6 +200,19 @@ def repair_part(repair_id:str,payload:RepairPartIn,admin_password:str|None=None,
     part=commit_or_400(db,lambda:RepairService(db).add_part(repair_id,user.branch_id,user.id,RepairPartInput(**payload.model_dump())))
     return {'part_id':str(part.id),'quantity':part.quantity,'charge_amount':part.charge_amount,'fifo_cost':part.fifo_cost if user.role.code.upper() == 'ADMIN' else None,'serialized_unit_id':str(part.serialized_unit_id) if part.serialized_unit_id else None}
 
+
+
+@router.post('/repairs/{repair_id}/consumable', dependencies=[Depends(require_permission('REPAIR_UPDATE'))])
+def repair_consumable(repair_id:str,payload:RepairConsumableIn,user:User=Depends(require_permission('REPAIR_UPDATE')),db:Session=Depends(db_session)):
+    commit_or_400(db,lambda:RepairService(db).add_consumable(repair_id,user.branch_id,user.id,RepairConsumableInput(item_id=payload.item_id,quantity=payload.quantity,notes=payload.notes)))
+    return RepairService(db).detail(repair_id,user.branch_id,include_costs=user.role.code.upper() == 'ADMIN')
+
+
+@router.post('/repairs/{repair_id}/consumable/{consumable_id}/remove', dependencies=[Depends(require_permission('REPAIR_UPDATE'))])
+def repair_consumable_remove(repair_id:str, consumable_id:str, payload:RepairConsumableRemoveIn | None = None, user:User=Depends(require_permission('REPAIR_UPDATE')), db:Session=Depends(db_session)):
+    reason = (payload.reason if payload is not None else '') or ''
+    commit_or_400(db,lambda:RepairService(db).remove_consumable(repair_id,consumable_id,user.branch_id,user.id,reason=reason))
+    return RepairService(db).detail(repair_id,user.branch_id,include_costs=user.role.code.upper() == 'ADMIN')
 
 
 @router.post('/repairs/{repair_id}/part/{part_id}/remove', dependencies=[Depends(require_permission('REPAIR_UPDATE'))])

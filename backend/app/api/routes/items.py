@@ -33,8 +33,8 @@ def admin_list_items(q: str = "", active_only: bool = False, kind: str | None = 
         stmt = stmt.where(Item.is_active.is_(True))
     if kind:
         kind_code = kind.strip().upper()
-        if kind_code not in ('POS', 'REPAIR'):
-            raise HTTPException(400, "kind must be POS or REPAIR")
+        if kind_code not in ('POS', 'REPAIR', 'CONSUMABLE'):
+            raise HTTPException(400, "kind must be POS, REPAIR or CONSUMABLE")
         stmt = stmt.where(Item.item_kind == kind_code)
     if category_id:
         stmt = stmt.where(Item.category_id == category_id)
@@ -349,6 +349,8 @@ def create_item(payload: ItemCreateIn, user: User = Depends(require_any_permissi
     tracking_method = _normalize_tracking_method(payload.tracking_method)
     if payload.item_kind == "REPAIR" and tracking_method == "IMEI":
         raise HTTPException(400, "REPAIR items cannot use IMEI tracking")
+    if payload.item_kind == "CONSUMABLE" and tracking_method != "QUANTITY_FIFO":
+        raise HTTPException(400, "CONSUMABLE items must use QUANTITY_FIFO tracking")
     if payload.item_code and user.role.code.upper() != 'ADMIN':
         raise HTTPException(403, 'Preserving an imported item code is Admin-only')
     if payload.item_code:
@@ -422,6 +424,8 @@ def update_item(item_id: str, payload: ItemUpdateIn, user: User = Depends(requir
     override_reason = (payload.override_reason or payload.reason or "").strip()
     if new_kind == "REPAIR" and new_tracking == "IMEI":
         raise HTTPException(400, "REPAIR items cannot use IMEI tracking")
+    if new_kind == "CONSUMABLE" and new_tracking != "QUANTITY_FIFO":
+        raise HTTPException(400, "CONSUMABLE items must use QUANTITY_FIFO tracking")
     if payload.admin_override and user.role.code.upper() != "ADMIN":
         raise HTTPException(403, "Admin only")
     if tracking_changed:

@@ -22,8 +22,8 @@ def search_items(q:str=Query(default="",max_length=120),limit:int=20,
     # kind=REPAIR. Purchases deliberately omit kind so any item can add stock.
     if kind:
         kind_code=kind.strip().upper()
-        if kind_code not in ('POS','REPAIR'):
-            raise HTTPException(400,'kind must be POS or REPAIR')
+        if kind_code not in ('POS','REPAIR','CONSUMABLE'):
+            raise HTTPException(400,'kind must be POS, REPAIR or CONSUMABLE')
         stmt=stmt.where(Item.item_kind==kind_code)
     if category_id:
         stmt=stmt.where(Item.category_id==category_id)

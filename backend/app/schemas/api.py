@@ -288,6 +288,14 @@ class RepairPartIn(BaseModel):
     admin_override: bool = False
     override_reason: str | None = None
 
+class RepairConsumableIn(BaseModel):
+    item_id: UUID
+    quantity: Decimal
+    notes: str | None = None
+
+class RepairConsumableRemoveIn(BaseModel):
+    reason: str | None = None
+
 class RepairFinalizeOut(BaseModel):
     repair_id: UUID
     repair_no: str
