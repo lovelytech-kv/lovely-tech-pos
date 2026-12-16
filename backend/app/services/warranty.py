@@ -300,8 +300,7 @@ class WarrantyService:
             raise WarrantyValidationError("Supplier replacement has already been recorded")
         unit_cost = resolve_claim_unit_cost(self.session, claim)
         item = self.session.get(Item, claim.item_id)
-        item_type = self.session.get(ItemType, item.item_type_id) if item is not None else None
-        serialized = bool(item_type and item_type.is_serialized)
+        serialized = bool(item is not None and (item.tracking_method or "QUANTITY_FIFO").strip().upper() in ("IMEI", "INDIVIDUAL_UNIT"))
         if serialized:
             if qty != qty.to_integral_value():
                 raise WarrantyValidationError("Serialized warranty replacement quantity must be a whole number")

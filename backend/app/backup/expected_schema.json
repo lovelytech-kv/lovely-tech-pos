@@ -1341,6 +1341,12 @@
       "columns": [
         {
           "default": null,
+          "name": "code_prefix",
+          "nullable": true,
+          "type": "character varying(10)"
+        },
+        {
+          "default": null,
           "name": "created_at",
           "nullable": false,
           "type": "timestamp with time zone"
@@ -1368,6 +1374,12 @@
           "name": "parent_id",
           "nullable": true,
           "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "unit_prefix",
+          "nullable": true,
+          "type": "character varying(10)"
         },
         {
           "default": null,
@@ -4468,6 +4480,12 @@
           "type": "boolean"
         },
         {
+          "default": "'QUANTITY_FIFO'::character varying",
+          "name": "tracking_method",
+          "nullable": false,
+          "type": "character varying(30)"
+        },
+        {
           "default": null,
           "name": "updated_at",
           "nullable": false,
@@ -4503,6 +4521,14 @@
           ],
           "definition": "CHECK (((master_sale_price IS NULL) OR (master_sale_price >= (0)::numeric)))",
           "name": "ck_items_sale_price_nonnegative",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "tracking_method"
+          ],
+          "definition": "CHECK (((tracking_method)::text = ANY ((ARRAY['QUANTITY_FIFO'::character varying, 'INDIVIDUAL_UNIT'::character varying, 'IMEI'::character varying])::text[])))",
+          "name": "ck_items_tracking_method",
           "type": "check"
         },
         {
@@ -6960,6 +6986,12 @@
         },
         {
           "default": null,
+          "name": "serialized_unit_id",
+          "nullable": true,
+          "type": "uuid"
+        },
+        {
+          "default": null,
           "name": "status",
           "nullable": false,
           "type": "character varying(30)"
@@ -7018,6 +7050,20 @@
             "id"
           ],
           "ref_table": "repairs",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "serialized_unit_id"
+          ],
+          "definition": "FOREIGN KEY (serialized_unit_id) REFERENCES serialized_units(id) ON DELETE RESTRICT",
+          "name": "repair_parts_serialized_unit_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "serialized_units",
           "type": "foreign_key"
         },
         {

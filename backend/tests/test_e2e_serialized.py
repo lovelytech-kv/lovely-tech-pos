@@ -24,7 +24,8 @@ def phone(ctx):
     ity = c.post("/api/v1/items/item-types", headers=ctx["A"],
                  json={"code": f"PH{ctx['suffix']}", "name": f"Phone-{ctx['suffix']}", "is_serialized": True, "category_id": ctx["cat"]}).json()
     r = c.post("/api/v1/items", headers=ctx["A"], json={
-        "description": f"E2E Phone {ctx['suffix']}", "category_id": ctx["cat"], "item_type_id": ity["id"], "brand": "Samsung", "model": "A15"})
+        "description": f"E2E Phone {ctx['suffix']}", "category_id": ctx["cat"], "item_type_id": ity["id"],
+        "tracking_method": "IMEI", "brand": "Samsung", "model": "A15"})
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -77,13 +78,18 @@ def test_failed_purchase_leaves_no_partial_units(ctx, phone):
     assert not [u for u in _units(ctx, phone, q=ok)]
 
 
-def test_non_serialized_item_cannot_carry_imeis(ctx):
+def test_quantity_fifo_item_ignores_serial_numbers(ctx):
+    # Chunk 6b intentional behavior change: QUANTITY_FIFO is the authoritative
+    # runtime tracking flag; serial_numbers are ignored and no units are created.
     from tests.test_e2e_requirements import _new_item
     plain = _new_item(ctx)
     r = ctx["c"].post("/api/v1/purchases", headers=ctx["C"], json={
         "purchase_date": date.today().isoformat(),
         "lines": [{"item_id": plain["item_id"], "quantity": "1", "serial_numbers": [_imei()]}]})
-    assert r.status_code == 400
+    assert r.status_code == 200, r.text
+    units = ctx["c"].get("/api/v1/inventory/serialized/search", headers=ctx["C"],
+                         params={"item_id": plain["item_id"]}).json()
+    assert units == []
 
 
 def test_sale_requires_an_available_imei_and_blocks_duplicate_identity(ctx, phone):

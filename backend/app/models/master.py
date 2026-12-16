@@ -66,6 +66,9 @@ class Category(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     parent_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("categories.id", ondelete="RESTRICT"))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # Chunk 6b — item-code and unit-code prefixes (uppercase alphanumeric, unique case-insensitively).
+    code_prefix: Mapped[str | None] = mapped_column(String(10))
+    unit_prefix: Mapped[str | None] = mapped_column(String(10))
     __table_args__ = (UniqueConstraint("parent_id", "name", name="uq_categories_parent_name"),)
 
 class ItemType(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -109,6 +112,10 @@ class Item(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     category_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("categories.id", ondelete="RESTRICT"), nullable=False)
     item_type_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("item_types.id", ondelete="RESTRICT"))
     item_kind: Mapped[str] = mapped_column(String(20), nullable=False, default="POS", server_default="POS")
+    # Chunk 6b — single runtime source of truth for unit tracking.
+    tracking_method: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="QUANTITY_FIFO", server_default="QUANTITY_FIFO"
+    )
     # Chunk 6a — structured compatibility for repair items. NULL = legacy item.
     compatibility_mode: Mapped[str | None] = mapped_column(String(30))
     brand_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("brands.id", ondelete="RESTRICT"))
@@ -134,6 +141,10 @@ class Item(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     __table_args__ = (
         CheckConstraint("master_sale_price IS NULL OR master_sale_price >= 0", name="ck_items_sale_price_nonnegative"),
         CheckConstraint("item_kind IN ('POS', 'REPAIR')", name="ck_items_item_kind"),
+        CheckConstraint(
+            "tracking_method IN ('QUANTITY_FIFO', 'INDIVIDUAL_UNIT', 'IMEI')",
+            name="ck_items_tracking_method",
+        ),
         CheckConstraint(
             "compatibility_mode IS NULL OR compatibility_mode IN "
             "('MODEL_SPECIFIC', 'MULTIPLE_MODELS', 'PART_CONNECTOR_BASED', 'UNIVERSAL')",

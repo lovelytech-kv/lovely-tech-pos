@@ -198,6 +198,10 @@ def main() -> int:
         body = {"description": it["desc"], "category_id": cats[it["cat"].lower()], "item_type_id": types[(it["cat"].lower(), it["type"].lower())]["id"],
                 "brand": it["brand"], "model": it["model"], "master_sale_price": str(it["price"]) if it["price"] is not None else None,
                 "barcode": it["barcode"]}
+        # Chunk 6b — tracking_method is the authoritative runtime flag. Items
+        # imported with IMEI/serial numbers keep the existing IMEI workflow.
+        if it["serialized"]:
+            body["tracking_method"] = "IMEI"
         if it["code"]:
             body["item_code"] = it["code"]
         s, r = api.call("POST", "/items", body)

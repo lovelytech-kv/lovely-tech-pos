@@ -136,6 +136,8 @@ class RepairPart(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     fifo_cost: Mapped[Decimal] = mapped_column(Numeric(18,2), nullable=False, default=0)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="USED")
     stock_movement_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("stock_movements.id", ondelete="RESTRICT"))
+    # Chunk 6b — exact unit consumed when an INDIVIDUAL_UNIT item is attached to a repair.
+    serialized_unit_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("serialized_units.id", ondelete="RESTRICT"))
     notes: Mapped[str | None] = mapped_column(Text)
 
 class RepairPayment(UUIDPrimaryKeyMixin, TimestampMixin, Base):

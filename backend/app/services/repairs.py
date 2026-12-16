@@ -13,10 +13,12 @@ from sqlalchemy.orm import Session
 
 from app.core.time import today_local
 from app.fifo.engine import FifoEngine
-from app.models.inventory import DamageLossRecord, FifoAllocation, PurchaseLot, StockMovement
+from app.models.inventory import DamageLossRecord, FifoAllocation, PurchaseLot, SerializedUnit, StockMovement
+from app.models.master import Item, User
 from app.models.sales import Repair, RepairPart, RepairPayment, RepairWarranty
 from app.models.security import AuditLog, DocumentEvent, IdempotencyKey
 from app.services.numbering import NumberingService
+from app.services.unit_tracking import fifo_next_lot_id
 from app.services.ledger import (
     build_damage_loss_movements,
     build_repair_cancel_movements,
@@ -63,6 +65,9 @@ class RepairPartInput:
     quantity: Decimal
     charge_amount: Decimal = ZERO
     notes: str | None = None
+    serialized_unit_id: uuid.UUID | None = None
+    admin_override: bool = False
+    override_reason: str | None = None
 
 @dataclass(frozen=True)
 class RepairPaymentInput:
@@ -232,7 +237,7 @@ class RepairService:
             "labour_amount": repair.labour_amount, "warranty_period": repair.warranty_period,
             "repair_invoice_ref": repair.repair_invoice_ref, "description_amount": repair.description_amount,
             "outstanding": self.outstanding(repair.id, branch_id),
-            "parts": [{"id": str(x.id), "item_id": str(x.item_id), "quantity": x.quantity, "charge_amount": x.charge_amount, "fifo_cost": x.fifo_cost if include_costs else None, "status": x.status, "notes": x.notes} for x in parts],
+            "parts": [{"id": str(x.id), "item_id": str(x.item_id), "quantity": x.quantity, "charge_amount": x.charge_amount, "fifo_cost": x.fifo_cost if include_costs else None, "status": x.status, "notes": x.notes, "serialized_unit_id": str(x.serialized_unit_id) if x.serialized_unit_id else None} for x in parts],
             "payments": [{"id": str(x.id), "method": x.payment_method, "amount": x.amount, "payment_datetime": x.payment_datetime, "reference": x.reference, "proof_no": x.proof_no, "payment_type": x.payment_type, "reversal_of_id": str(x.reversal_of_id) if x.reversal_of_id else None} for x in payments],
         }
 
@@ -242,13 +247,67 @@ class RepairService:
         repair = self.session.scalar(select(Repair).where(Repair.id == repair_id, Repair.branch_id == branch_id).with_for_update())
         if repair is None or repair.status not in self.ACTIVE_STATUSES:
             raise RepairValidationError(f"Repair parts cannot be added while repair is {repair.status if repair else 'missing'}")
+        item = self.session.scalar(select(Item).where(Item.id == inp.item_id).with_for_update())
+        if item is None:
+            raise RepairValidationError("Item not found")
+        tracking_method = (item.tracking_method or "QUANTITY_FIFO").strip().upper()
+        selected_unit = None
+        unit_override = False
+        override_reason = (inp.override_reason or "").strip()
+        if tracking_method == "IMEI":
+            raise RepairValidationError("IMEI-tracked items cannot be used as repair parts")
+        if tracking_method == "INDIVIDUAL_UNIT":
+            if inp.serialized_unit_id is None:
+                raise RepairValidationError("A serialized unit is required for INDIVIDUAL_UNIT repair parts")
+            if inp.quantity != Decimal("1"):
+                raise RepairValidationError("INDIVIDUAL_UNIT repair parts must have quantity 1")
+            selected_unit = self.session.scalar(
+                select(SerializedUnit).where(SerializedUnit.id == inp.serialized_unit_id).with_for_update()
+            )
+            if selected_unit is None or selected_unit.branch_id != branch_id or selected_unit.item_id != item.id:
+                raise RepairValidationError("Serialized unit not found for this item in this branch")
+            if selected_unit.status != "IN_STOCK":
+                raise RepairValidationError(
+                    f"Serialized unit {selected_unit.serial_number} is {selected_unit.status}; only IN_STOCK units can be attached"
+                )
+            oldest_lot_id = fifo_next_lot_id(self.session, branch_id=branch_id, item_id=item.id)
+            if selected_unit.purchase_lot_id != oldest_lot_id:
+                if not inp.admin_override:
+                    raise RepairValidationError("Selected unit is not the FIFO-next unit; admin_override and a reason are required")
+                if not override_reason:
+                    raise RepairValidationError("Override reason is required to attach a non-FIFO unit")
+                actor = self.session.get(User, actor_user_id)
+                role_code = getattr(getattr(actor, "role", None), "code", "") if actor is not None else ""
+                if str(role_code).upper() != "ADMIN":
+                    raise RepairValidationError("Admin override is required to attach a non-FIFO unit")
+                unit_override = True
+        elif tracking_method == "QUANTITY_FIFO":
+            if inp.serialized_unit_id is not None:
+                raise RepairValidationError("QUANTITY_FIFO items cannot be attached with a serialized_unit_id")
+        else:
+            raise RepairValidationError("Unsupported tracking_method")
         part_id = uuid.uuid4()
-        allocation = self.fifo.consume(branch_id=branch_id, item_id=inp.item_id, quantity=inp.quantity, source_type="REPAIR_PART", source_id=part_id, occurred_at=datetime.now(timezone.utc), reason=f"Repair {repair.repair_no}")
+        allocation = self.fifo.consume(
+            branch_id=branch_id, item_id=inp.item_id, quantity=inp.quantity,
+            source_type="REPAIR_PART", source_id=part_id, occurred_at=datetime.now(timezone.utc),
+            reason=f"Repair {repair.repair_no}",
+            preferred_lot_id=selected_unit.purchase_lot_id if selected_unit is not None else None,
+        )
+        if selected_unit is not None:
+            selected_unit.status = "ATTACHED_TO_REPAIR"
         # stock_movement_id must reference the StockMovement row the FIFO engine actually created
         # (allocation.movement_id); a random uuid violated repair_parts_stock_movement_id_fkey (HTTP 500).
-        part = RepairPart(id=part_id, repair_id=repair.id, item_id=inp.item_id, quantity=inp.quantity, charge_amount=self.money(inp.charge_amount), fifo_cost=self.money(allocation.total_cost), status="USED", stock_movement_id=allocation.movement_id, notes=inp.notes)
+        part = RepairPart(id=part_id, repair_id=repair.id, item_id=inp.item_id, quantity=inp.quantity, charge_amount=self.money(inp.charge_amount), fifo_cost=self.money(allocation.total_cost), status="USED", stock_movement_id=allocation.movement_id, serialized_unit_id=selected_unit.id if selected_unit is not None else None, notes=inp.notes)
         self.session.add(part); self.session.flush()
-        self._audit(branch_id, actor_user_id, "REPAIR_PART_USED", repair, datetime.now(timezone.utc), {"item_id": str(inp.item_id), "quantity": str(inp.quantity), "fifo_cost": str(part.fifo_cost)})
+        self._audit(branch_id, actor_user_id, "REPAIR_PART_USED", repair, datetime.now(timezone.utc), {"item_id": str(inp.item_id), "quantity": str(inp.quantity), "fifo_cost": str(part.fifo_cost), "serialized_unit_id": str(selected_unit.id) if selected_unit is not None else None})
+        if unit_override and selected_unit is not None:
+            self.session.add(AuditLog(
+                branch_id=branch_id, actor_user_id=actor_user_id,
+                action_type="REPAIR_PART_UNIT_OVERRIDE", entity_type="REPAIR", entity_id=repair.id,
+                timestamp=datetime.now(timezone.utc), reason=override_reason,
+                after_json={"part_id": str(part.id), "item_id": str(inp.item_id), "serialized_unit_id": str(selected_unit.id), "serial_number": selected_unit.serial_number, "purchase_lot_id": str(selected_unit.purchase_lot_id) if selected_unit.purchase_lot_id else None, "reason": override_reason},
+                source_transaction_id=repair.id,
+            ))
         return part
 
 
@@ -266,6 +325,9 @@ class RepairService:
         if part.status != "USED":
             raise RepairValidationError("Only currently used parts can be removed")
         now=datetime.now(timezone.utc)
+        part_unit = self.session.scalar(select(SerializedUnit).where(SerializedUnit.id==part.serialized_unit_id).with_for_update()) if part.serialized_unit_id else None
+        if part_unit is not None and part_unit.status != "ATTACHED_TO_REPAIR":
+            raise RepairValidationError(f"Serialized unit {part_unit.serial_number} is {part_unit.status}; only ATTACHED_TO_REPAIR units can be removed")
         if condition == "GOOD":
             self._restore_part_if_good(part, branch_id, repair.id, now, actor_user_id)
         else:
@@ -275,7 +337,9 @@ class RepairService:
             loss=DamageLossRecord(branch_id=branch_id,item_id=part.item_id,quantity=part.quantity,reason=reason,source_type="REPAIR_PART_REMOVAL",source_id=part.id,approved_by=None,review_status="PENDING_ADMIN")
             self.session.add(loss)
             part.status="DAMAGED_REVIEW"
-        self._audit(branch_id, actor_user_id, "REPAIR_PART_REMOVED", repair, now, {"part_id":str(part.id),"condition":condition,"reason":reason,"status":part.status})
+            if part_unit is not None:
+                part_unit.status = "DAMAGED"
+        self._audit(branch_id, actor_user_id, "REPAIR_PART_REMOVED", repair, now, {"part_id":str(part.id),"condition":condition,"reason":reason,"status":part.status,"serialized_unit_id":str(part.serialized_unit_id) if part.serialized_unit_id else None})
         self.session.flush(); return part
 
     def review_damaged_part(self, part_id: uuid.UUID, branch_id: uuid.UUID, admin_user_id: uuid.UUID, *, approve_loss: bool, reason: str, version: int | None = None) -> dict:
@@ -285,10 +349,13 @@ class RepairService:
         if not loss: raise RepairValidationError("Damage review record not found")
         if version is None: raise RepairValidationError("Damage loss record version is required; reload before editing")
         if loss.version != version: raise RepairValidationError("Damage loss record changed; reload before editing")
+        part_unit = self.session.scalar(select(SerializedUnit).where(SerializedUnit.id==part.serialized_unit_id).with_for_update()) if part.serialized_unit_id else None
         if approve_loss:
             loss.review_status="APPROVED"; loss.approved_by=admin_user_id; part.status="DAMAGED"
+            if part_unit is not None: part_unit.status = "DAMAGED"
         else:
             loss.review_status="REJECTED"; part.status="USED"
+            if part_unit is not None: part_unit.status = "ATTACHED_TO_REPAIR"
         loss.version += 1
         self._audit(branch_id,admin_user_id,"REPAIR_PART_DAMAGE_REVIEWED",self.session.get(Repair,part.repair_id),datetime.now(timezone.utc),{"part_id":str(part.id),"approved":approve_loss,"reason":reason,"version":loss.version})
         self.session.flush()
@@ -464,6 +531,10 @@ class RepairService:
         self.session.flush(); return repair
 
     def _restore_part_if_good(self, part: RepairPart, branch_id: uuid.UUID, repair_id: uuid.UUID, now: datetime, actor_user_id: uuid.UUID) -> None:
+        if part.serialized_unit_id:
+            unit = self.session.scalar(select(SerializedUnit).where(SerializedUnit.id == part.serialized_unit_id).with_for_update())
+            if unit is not None and unit.status == "ATTACHED_TO_REPAIR":
+                unit.status = "IN_STOCK"
         movement = self.session.scalar(select(StockMovement).where(StockMovement.id == part.stock_movement_id).with_for_update()) if part.stock_movement_id else None
         if movement is None: return
         allocations = list(self.session.scalars(select(FifoAllocation).where(FifoAllocation.stock_movement_id == movement.id, FifoAllocation.purchase_lot_id.is_not(None)).order_by(FifoAllocation.created_at.desc(), FifoAllocation.id.desc()).with_for_update()))

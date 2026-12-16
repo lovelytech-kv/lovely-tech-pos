@@ -29,6 +29,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from collections import Counter, defaultdict
 from decimal import Decimal, ROUND_HALF_UP
 
@@ -428,14 +429,27 @@ def main() -> int:
             hit = next((x for x in (found or []) if x.get("item_code") == spec["code"]), None)
             if hit and N(hit.get("description")) != N(spec["description"]):
                 note(f"item {spec['code']}", f"NOTE code already used by '{hit.get('description')}' (sheet says '{spec['description']}')")
+                # Do not attach this sheet row's history to an unrelated product that
+                # happens to own the same code: reuse an item with this description if
+                # one already exists, otherwise import under a distinct code.
+                s3, found_desc = api.call("GET", "/items/admin-list?q=" + urllib.parse.quote(spec["description"][:100]))
+                same_desc = next((x for x in (found_desc or []) if N(x.get("description")) == N(spec["description"])), None)
+                if same_desc:
+                    hit = same_desc
+                else:
+                    hit = None
+                    body["item_code"] = f"{spec['code']}-{uuid.uuid4().hex[:4]}"
         if hit:
             ids[key] = hit["item_id"]
         else:
             for _ in range(200):
                 s, r = api.call("POST", "/items", body)
-                if s == 409 and generated and "code" in str(r.get("detail", "")).lower():
+                if s == 409 and "code" in str(r.get("detail", "")).lower():
                     m = re.match(r"^(LVT)(\d+)$", body["item_code"])
-                    body["item_code"] = f"LVT{int(m.group(2)) + 1}" if m else body["item_code"] + "X"
+                    if generated or m:
+                        body["item_code"] = f"LVT{int(m.group(2)) + 1}" if m else body["item_code"] + "X"
+                    else:
+                        body["item_code"] = body["item_code"] + "X"
                     continue
                 break
             if s == 200:
@@ -444,12 +458,10 @@ def main() -> int:
                     wt, dur = spec["warranty"]
                     api.call("PUT", f"/items/{r['item_id']}/warranty-default", {"warranty_type": wt, "duration_value": dur})
             elif s == 409:
-                s2, found = api.call("GET", "/items/admin-list?q=" + urllib.parse.quote(spec["code"]))
-                hit = next((x for x in (found or []) if x["item_code"] == spec["code"]), None)
+                s2, found = api.call("GET", "/items/admin-list?q=" + urllib.parse.quote(spec["description"][:100]))
+                hit = next((x for x in (found or []) if N(x.get("description")) == N(spec["description"])), None)
                 if hit:
                     ids[key] = hit["item_id"]
-                    if N(hit.get("description")) != N(spec["description"]):
-                        note(f"item {spec['code']}", f"NOTE code already used by '{hit.get('description')}' (sheet says '{spec['description']}')")
                 else:
                     note(f"item {spec['code']}", "FAILED item exists but cannot be read")
             else:

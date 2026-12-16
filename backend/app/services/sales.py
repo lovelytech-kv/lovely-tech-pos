@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.time import local_date
 from app.fifo.engine import FifoEngine
-from app.models.master import Branch, Item, ItemType, WarrantyDefault
+from app.models.master import Branch, Item, WarrantyDefault
 from app.models.sales import Payment, Sale, SaleLine
 from app.models.security import AuditLog, DocumentEvent, IdempotencyKey
 from app.models.warranty import ProductWarranty
@@ -412,9 +412,17 @@ class SaleService:
             final_total = self._money(gross - discount)
 
             serialized = None
-            item_type = self.session.get(ItemType, item.item_type_id)
-            if item_type is not None and item_type.is_serialized and not input_line.serialized_unit_id:
-                raise SaleValidationError(f"IMEI / serial number is required to sell {item.item_code}")
+            tracking_method = (item.tracking_method or "QUANTITY_FIFO").strip().upper()
+            if tracking_method in {"IMEI", "INDIVIDUAL_UNIT"}:
+                if not input_line.serialized_unit_id:
+                    if tracking_method == "IMEI":
+                        raise SaleValidationError(f"IMEI / serial number is required to sell {item.item_code}")
+                    raise SaleValidationError(f"A serialized unit is required to sell {item.item_code}")
+            elif tracking_method == "QUANTITY_FIFO":
+                if input_line.serialized_unit_id is not None:
+                    raise SaleValidationError(
+                        f"{item.item_code} is QUANTITY_FIFO tracked and cannot be sold with a serialized_unit_id"
+                    )
             if input_line.serialized_unit_id:
                 serialized = self.session.scalar(
                     select(SerializedUnit)

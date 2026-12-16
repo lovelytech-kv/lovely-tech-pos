@@ -281,6 +281,9 @@ class RepairPartIn(BaseModel):
     quantity: Decimal = Field(gt=0)
     charge_amount: Decimal = Field(default=Decimal("0"), ge=0)
     notes: str | None = None
+    serialized_unit_id: UUID | None = None
+    admin_override: bool = False
+    override_reason: str | None = None
 
 class RepairFinalizeOut(BaseModel):
     repair_id: UUID

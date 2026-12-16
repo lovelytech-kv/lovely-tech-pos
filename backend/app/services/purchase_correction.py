@@ -233,8 +233,8 @@ class PurchaseCorrectionService:
         lot = self.session.scalar(select(PurchaseLot).where(PurchaseLot.purchase_line_id == purchase_line.id).with_for_update())
         if line is None or lot is None:
             raise PurchaseCorrectionError("Purchase line/lot not found")
-        item_type = self.session.scalar(select(ItemType).join(Item, Item.item_type_id == ItemType.id).where(Item.id == line.item_id))
-        if item_type is not None and item_type.is_serialized:
+        item = self.session.get(Item, line.item_id)
+        if item is not None and (item.tracking_method or "QUANTITY_FIFO").strip().upper() in ("IMEI", "INDIVIDUAL_UNIT"):
             raise PurchaseCorrectionError("Quantity of a serialized (IMEI) purchase line cannot be changed; each unit is tracked by its IMEI/serial")
         old = Decimal(line.quantity); new = Decimal(new_quantity)
         if old == new:

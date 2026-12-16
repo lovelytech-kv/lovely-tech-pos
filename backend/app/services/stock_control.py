@@ -35,9 +35,8 @@ class StockControlService:
         if bad: raise StockControlError('Only IN_STOCK phones can be written off; not available: '+', '.join(bad))
         for u in units: u.status=status
     def _is_serialized(self, item):
-        from app.models.master import ItemType
-        t=self.session.get(ItemType,item.item_type_id)
-        return bool(t and t.is_serialized)
+        # Chunk 6b — runtime tracking is driven by items.tracking_method only.
+        return (getattr(item, "tracking_method", None) or "QUANTITY_FIFO").strip().upper() in ("IMEI", "INDIVIDUAL_UNIT")
     def adjust(self, *, branch_id, item_id, quantity_delta, reason, user_id, approved_by=None, serialized_unit_ids=None):
         quantity_delta=Decimal(quantity_delta)
         if quantity_delta==0: raise StockControlError('Quantity adjustment cannot be zero')
