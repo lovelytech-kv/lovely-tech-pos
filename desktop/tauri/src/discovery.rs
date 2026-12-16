@@ -477,32 +477,33 @@ pub fn local_interfaces() -> Vec<NetInterface> {
     }
 }
 
+/// Destinations for the UDP probe: limited broadcast plus every per-interface
+/// directed broadcast (deduplicated), using `directed_broadcasts` as the single
+/// source of truth.
+fn probe_destinations(interfaces: &[NetInterface]) -> Vec<Ipv4Addr> {
+    let mut destinations = vec![Ipv4Addr::BROADCAST];
+    destinations.extend(directed_broadcasts(interfaces));
+    destinations
+}
+
 fn build_probe_sockets(interfaces: &[NetInterface], port: u16) -> Vec<UdpSocket> {
     let mut sockets = Vec::new();
     let probe = UDP_PROBE.as_bytes();
 
-    // Limited broadcast: one wildcard socket. On Windows this may leave via a
-    // single interface, which is why the directed broadcasts below are sent
-    // from per-interface sockets as well.
-    if let Ok(socket) = UdpSocket::bind(SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0))) {
-        let _ = socket.set_broadcast(true);
-        if socket
-            .send_to(probe, SocketAddr::from((Ipv4Addr::BROADCAST, port)))
-            .is_ok()
-        {
-            let _ = socket.set_nonblocking(true);
-            sockets.push(socket);
-        }
-    }
-
-    for iface in interfaces {
-        let Some(broadcast) = directed_broadcast(iface) else {
-            continue;
+    for destination in probe_destinations(interfaces) {
+        // Limited broadcast uses a wildcard socket. On Windows that may leave
+        // via a single interface, which is why each directed broadcast is sent
+        // from a socket bound to its interface's address.
+        let bind_ip = if destination.is_broadcast() {
+            Ipv4Addr::UNSPECIFIED
+        } else {
+            interfaces
+                .iter()
+                .find(|iface| directed_broadcast(iface) == Some(destination))
+                .map(|iface| iface.ip)
+                .unwrap_or(Ipv4Addr::UNSPECIFIED)
         };
-        if iface.ip.is_loopback() || iface.ip.is_unspecified() {
-            continue;
-        }
-        let socket = UdpSocket::bind(SocketAddr::from((iface.ip, 0))).or_else(|_| {
+        let socket = UdpSocket::bind(SocketAddr::from((bind_ip, 0))).or_else(|_| {
             let socket = UdpSocket::bind(SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0)))?;
             Ok::<UdpSocket, std::io::Error>(socket)
         });
@@ -511,7 +512,7 @@ fn build_probe_sockets(interfaces: &[NetInterface], port: u16) -> Vec<UdpSocket>
         };
         let _ = socket.set_broadcast(true);
         if socket
-            .send_to(probe, SocketAddr::from((broadcast, port)))
+            .send_to(probe, SocketAddr::from((destination, port)))
             .is_ok()
         {
             let _ = socket.set_nonblocking(true);
@@ -681,14 +682,24 @@ mod tests {
 
     #[test]
     fn parses_http_discovery_info_response() {
-        let body = r#"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 120\r\n\r\n{"product":"Lovely Tech POS System","api_version":"1","app_version":"1.0.0","instance_id":"inst-2","shop_uuid":"shop-2"}"#;
-        let parsed =
-            parse_http_discovery_response(body.as_bytes(), Ipv4Addr::new(192, 168, 1, 30), 8000)
-                .unwrap();
+        let payload = r#"{"product":"Lovely Tech POS System","protocol_version":1,"api_version":"1","app_version":"1.0.0","instance_id":"inst-2","branch_code":"MAIN","port":8000,"shop_uuid":"shop-2","shop_name":"Shop 2"}"#;
+        let body = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+            payload.len(),
+            payload
+        );
+        let parsed = parse_http_discovery_response(
+            body.as_bytes(),
+            Ipv4Addr::new(192, 168, 1, 30),
+            8000,
+        )
+        .unwrap();
         assert_eq!(parsed.host, "192.168.1.30");
         assert_eq!(parsed.source, "subnet");
         assert_eq!(parsed.shop_uuid.as_deref(), Some("shop-2"));
         assert_eq!(parsed.instance_id, "inst-2");
+        assert_eq!(parsed.app_version, "1.0.0");
+        assert_eq!(parsed.api_version, "1");
     }
 
     #[test]
@@ -765,6 +776,32 @@ mod tests {
             vec![
                 Ipv4Addr::new(192, 168, 1, 255),
                 Ipv4Addr::new(10, 0, 255, 255)
+            ]
+        );
+    }
+
+    #[test]
+    fn probe_destinations_include_limited_and_per_interface_broadcasts() {
+        let interfaces = vec![
+            NetInterface {
+                ip: Ipv4Addr::new(192, 168, 1, 10),
+                netmask: Ipv4Addr::new(255, 255, 255, 0),
+            },
+            NetInterface {
+                ip: Ipv4Addr::new(10, 0, 5, 20),
+                netmask: Ipv4Addr::new(255, 255, 0, 0),
+            },
+            NetInterface {
+                ip: Ipv4Addr::new(127, 0, 0, 1),
+                netmask: Ipv4Addr::new(255, 0, 0, 0),
+            },
+        ];
+        assert_eq!(
+            probe_destinations(&interfaces),
+            vec![
+                Ipv4Addr::BROADCAST,
+                Ipv4Addr::new(192, 168, 1, 255),
+                Ipv4Addr::new(10, 0, 255, 255),
             ]
         );
     }
