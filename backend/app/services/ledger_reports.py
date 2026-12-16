@@ -70,6 +70,7 @@ def build_summary(db: Session, *, branch_id, date_from: date, date_to: date) -> 
     rows = db.execute(
         select(
             LedgerEntry.entry_date,
+            LedgerEntry.source_type,
             LedgerEntry.movement_kind,
             LedgerEntry.direction,
             LedgerEntry.payment_method,
@@ -81,6 +82,7 @@ def build_summary(db: Session, *, branch_id, date_from: date, date_to: date) -> 
         )
         .group_by(
             LedgerEntry.entry_date,
+            LedgerEntry.source_type,
             LedgerEntry.movement_kind,
             LedgerEntry.direction,
             LedgerEntry.payment_method,
@@ -98,8 +100,11 @@ def build_summary(db: Session, *, branch_id, date_from: date, date_to: date) -> 
         "card": {"in": ZERO, "out": ZERO},
         "online": {"in": ZERO, "out": ZERO},
     }
+    # Purchases have no payment method (Requirements 08/11). They belong in
+    # Cash In Hands and the overall total, but not in Cash/Card/Online.
+    unknown_flow = {"in": ZERO, "out": ZERO}
 
-    for entry_date, kind, direction, method, amount in rows:
+    for entry_date, source_type, kind, direction, method, amount in rows:
         value = money(amount)
         signed = value if direction == "IN" else -value
         totals[kind] += signed
@@ -118,15 +123,19 @@ def build_summary(db: Session, *, branch_id, date_from: date, date_to: date) -> 
 
         # Cash flow is by payment method. Drawer rows are deliberately excluded:
         # they are the physical-drawer view, not customer money in/out.
-        if kind == "CASH_IN":
-            cash_flow["cash"]["in"] += value
-        elif kind == "CASH_OUT":
-            cash_flow["cash"]["out"] += value
-        elif kind in {"NON_CASH_IN", "NON_CASH_OUT"}:
-            method_key = (method or "").upper()
-            bucket_key = "card" if method_key == "CARD" else "online"
-            side = "in" if kind == "NON_CASH_IN" else "out"
-            cash_flow[bucket_key][side] += value
+        if kind in {"CASH_IN", "CASH_OUT", "NON_CASH_IN", "NON_CASH_OUT"}:
+            method_key = (method or "").strip().upper()
+            side = "in" if kind in {"CASH_IN", "NON_CASH_IN"} else "out"
+            if source_type == "PURCHASE":
+                unknown_flow[side] += value
+            elif method_key == "CASH":
+                cash_flow["cash"][side] += value
+            elif method_key == "CARD":
+                cash_flow["card"][side] += value
+            elif method_key == "ONLINE":
+                cash_flow["online"][side] += value
+            else:
+                unknown_flow[side] += value
 
     revenue = money(totals["REVENUE"])
     other_income = money(totals["OTHER_INCOME"])
@@ -184,8 +193,8 @@ def build_summary(db: Session, *, branch_id, date_from: date, date_to: date) -> 
     card_bucket = _bucket(cash_flow["card"]["in"], cash_flow["card"]["out"])
     online_bucket = _bucket(cash_flow["online"]["in"], cash_flow["online"]["out"])
     total_bucket = _bucket(
-        cash_flow["cash"]["in"] + cash_flow["card"]["in"] + cash_flow["online"]["in"],
-        cash_flow["cash"]["out"] + cash_flow["card"]["out"] + cash_flow["online"]["out"],
+        cash_flow["cash"]["in"] + cash_flow["card"]["in"] + cash_flow["online"]["in"] + unknown_flow["in"],
+        cash_flow["cash"]["out"] + cash_flow["card"]["out"] + cash_flow["online"]["out"] + unknown_flow["out"],
     )
 
     return LedgerSummaryOut(

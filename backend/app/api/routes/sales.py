@@ -15,6 +15,7 @@ from app.models.warranty import ProductWarranty
 from app.schemas.api import SaleIn, SaleLineOut, SaleOut
 from app.services.sales import (
     PaymentInput,
+    SaleIdempotencyConflictError,
     SaleLineInput,
     SaleRequest,
     SaleService,
@@ -344,6 +345,8 @@ def create_sale(payload: SaleIn, user: User = Depends(require_permission("SALE_C
         ):
             raise HTTPException(422, "Approval is not valid for this sale")
         db.commit()
+    except SaleIdempotencyConflictError as exc:
+        db.rollback(); raise HTTPException(409, str(exc))
     except SaleValidationError as exc:
         db.rollback(); raise HTTPException(400, str(exc))
     except Exception:

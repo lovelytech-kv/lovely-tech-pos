@@ -103,6 +103,10 @@ class SaleValidationError(ValueError):
     pass
 
 
+class SaleIdempotencyConflictError(SaleValidationError):
+    """The same idempotency key was reused for a different sale request."""
+
+
 @dataclass(frozen=True)
 class SaleLineInput:
     item_id: uuid.UUID
@@ -246,6 +250,7 @@ class SaleService:
                 for x in request.lines
             ],
             "credit_sale": request.credit_sale,
+            "cash_received": str(request.cash_received) if request.cash_received is not None else None,
             "payments": [
                 {"method": x.method.upper(), "amount": str(x.amount), "reference": x.reference}
                 for x in request.payments
@@ -263,9 +268,9 @@ class SaleService:
         if key is None:
             return None
         if key.request_hash != request_hash:
-            raise SaleValidationError("Idempotency key was already used for a different request")
+            raise SaleIdempotencyConflictError("Idempotency key was already used for a different request")
         if not key.completed_at or not key.response_json:
-            raise SaleValidationError("The same request is currently being completed; retry after transaction finishes")
+            raise SaleIdempotencyConflictError("The same request is currently being completed; retry after transaction finishes")
         response = key.response_json
         return SaleResult(
             sale_id=uuid.UUID(response["sale_id"]),
@@ -296,9 +301,9 @@ class SaleService:
                 select(IdempotencyKey).where(IdempotencyKey.key == request.idempotency_key).with_for_update()
             )
             if existing is None or existing.request_hash != request_hash:
-                raise SaleValidationError("Idempotency key conflict")
+                raise SaleIdempotencyConflictError("Idempotency key conflict")
             if existing.completed_at and existing.response_json:
-                raise SaleValidationError("Idempotency request has already completed")
+                raise SaleIdempotencyConflictError("Idempotency request has already completed")
 
     def _lock_item(self, item_id: uuid.UUID) -> Item:
         item = self.session.scalar(select(Item).where(Item.id == item_id).with_for_update())

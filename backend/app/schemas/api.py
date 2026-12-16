@@ -223,6 +223,7 @@ class ExchangeProcessIn(BaseModel):
     new_lines: list[SaleLineIn] = Field(min_length=1)
     customer_id: UUID | None = None
     payment_method: Literal["CASH", "CARD", "ONLINE"] = "CASH"
+    payments: list[PaymentIn] | None = None
     document_type: Literal["SYSTEM_PRINTED", "MANUAL", "NO_PRINT"] = "SYSTEM_PRINTED"
     manual_invoice_ref: str | None = None
     reason: str | None = None

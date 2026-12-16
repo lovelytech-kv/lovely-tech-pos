@@ -711,10 +711,14 @@ def build_purchase_movements(purchase: Purchase) -> list[dict]:
         return []
     total = money(sum((Decimal(line.quantity) * Decimal(line.unit_cost) for line in lines), ZERO))
     rows: list[dict] = []
+    # Requirements 08/11: purchases never record or ask for a payment method,
+    # so the ledger row must stay in Cash In Hands but must not be attributed
+    # to CASH specifically. A NULL method is the schema's neutral/unknown
+    # classification (the unique index normalises NULL to 'NONE').
     _append(rows, _movement(
         occurred_at=purchase.purchase_date, branch_id=purchase.branch_id, source_type="PURCHASE",
         source_id=purchase.id, source_ref=purchase.reference_no, movement_kind="CASH_OUT",
-        amount=total, payment_method="CASH",
+        amount=total, payment_method=None,
         notes=purchase.notes or f"Purchase {purchase.reference_no or purchase.id}", created_by=None,
     ))
     return rows
@@ -858,6 +862,16 @@ def effective_source_amount(
     opposite = OPPOSITE_KINDS.get(movement_kind)
     kinds = [movement_kind] + ([opposite] if opposite else [])
     ref = adjustment_ref(source_type, source_id)
+    # Compatibility: historical purchase rows were labelled CASH before the
+    # neutral NULL classification. Lookups for a CASH purchase therefore also
+    # match the neutral rows so corrections stay aligned without rewriting
+    # immutable history.
+    if source_type == "PURCHASE" and (payment_method or "").strip().upper() == "CASH":
+        method_filter = or_(
+            func.coalesce(LedgerEntry.payment_method, "NONE").in_(("CASH", "NONE")),
+        )
+    else:
+        method_filter = func.coalesce(LedgerEntry.payment_method, "NONE") == (payment_method or "NONE")
     rows = db.execute(
         select(LedgerEntry.movement_kind, LedgerEntry.amount)
         .where(
@@ -872,7 +886,7 @@ def effective_source_amount(
                 ),
             ),
             LedgerEntry.movement_kind.in_(kinds),
-            func.coalesce(LedgerEntry.payment_method, "NONE") == (payment_method or "NONE"),
+            method_filter,
             LedgerEntry.is_reversal.is_(bool(is_reversal)),
         )
     ).all()

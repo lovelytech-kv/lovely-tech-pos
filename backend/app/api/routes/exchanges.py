@@ -182,6 +182,14 @@ def process_exchange(
         if new_total <= Decimal("0"):
             raise ReturnValidationError("Replacement sale must have a positive total")
 
+        if payload.payments:
+            sale_payments = tuple(
+                PaymentInput(method=p.method, amount=p.amount, reference=p.reference)
+                for p in payload.payments
+            )
+        else:
+            sale_payments = (PaymentInput(method=payload.payment_method, amount=new_total),)
+
         replacement = SaleService(db).complete(
             SaleRequest(
                 branch_id=user.branch_id,
@@ -199,7 +207,7 @@ def process_exchange(
                     )
                     for line in payload.new_lines
                 ),
-                payments=(PaymentInput(method=payload.payment_method, amount=new_total),),
+                payments=sale_payments,
                 document_type=payload.document_type,
                 manual_invoice_ref=payload.manual_invoice_ref,
                 customer_id=customer_id,

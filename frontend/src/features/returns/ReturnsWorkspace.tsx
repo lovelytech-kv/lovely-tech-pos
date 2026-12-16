@@ -443,6 +443,9 @@ function ExchangeWorkspacePanel({ onError }: { onError: (message: string) => voi
   const [returnCharge, setReturnCharge] = useState('0.00');
   const [reason, setReason] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'CARD' | 'ONLINE'>('CASH');
+  const [cash, setCash] = useState('');
+  const [card, setCard] = useState('');
+  const [online, setOnline] = useState('');
   const [catalogQuery, setCatalogQuery] = useState('');
   const [catalogResults, setCatalogResults] = useState<ExchangeCatalogItem[]>([]);
   const [catalogBusy, setCatalogBusy] = useState(false);
@@ -479,6 +482,9 @@ function ExchangeWorkspacePanel({ onError }: { onError: (message: string) => voi
     setReturnCharge('0.00');
     setReason('');
     setPaymentMethod('CASH');
+    setCash('');
+    setCard('');
+    setOnline('');
     setCatalogQuery('');
     setCatalogResults([]);
     setSerialPick(null);
@@ -616,6 +622,18 @@ function ExchangeWorkspacePanel({ onError }: { onError: (message: string) => voi
   const returnValue = grossReturnValue - Number(returnCharge || 0);
   const newSaleValue = newLines.reduce((sum, line) => sum + Number(line.quantity || 0) * Number(line.unit_price || 0), 0);
   const netDifference = newSaleValue - returnValue;
+  // Mirror the POS sale split-payment inputs: cash is capped at the remaining
+  // sale balance (the rest is change), Card/Online are applied as entered.
+  const exchangeCashPortion = Math.min(Number(cash || 0), Math.max(0, newSaleValue - Number(card || 0) - Number(online || 0)));
+  const exchangeTotalPaid = exchangeCashPortion + Number(card || 0) + Number(online || 0);
+  const exchangeChangeDue = Math.max(0, Number(cash || 0) - exchangeCashPortion);
+  const exchangeRemaining = Math.max(0, newSaleValue - exchangeTotalPaid);
+  const exchangeIsFullyPaid = exchangeRemaining < 0.01 || exchangeTotalPaid >= newSaleValue;
+  const exchangePayments = [
+    ['CASH', exchangeCashPortion > 0 ? exchangeCashPortion.toFixed(2) : ''],
+    ['CARD', card],
+    ['ONLINE', online],
+  ].filter(([, value]) => moneyPositive(String(value))).map(([method, amount]) => ({ method, amount: String(amount) }));
 
   function validateReturnStep(): boolean {
     if (!sale) return false;
@@ -684,6 +702,17 @@ function ExchangeWorkspacePanel({ onError }: { onError: (message: string) => voi
       onError('Add at least one replacement item.');
       return;
     }
+    if (exchangePayments.length) {
+      const cardAndOnline = Number(card || 0) + Number(online || 0);
+      if (cardAndOnline > newSaleValue + 0.01) {
+        onError('Card + Online exceeds the replacement sale total. Reduce the amounts.');
+        return;
+      }
+      if (!exchangeIsFullyPaid) {
+        onError(`Payment short. Remaining: Rs. ${exchangeRemaining.toFixed(2)}`);
+        return;
+      }
+    }
     try {
       setBusy(true);
       const response = await api<any>('/exchanges/process', {
@@ -703,6 +732,7 @@ function ExchangeWorkspacePanel({ onError }: { onError: (message: string) => voi
             serialized_unit_id: line.serialized_unit_id || null,
           })),
           payment_method: paymentMethod,
+          payments: exchangePayments,
           reason: reason.trim(),
           return_charge: String(returnCharge || '0'),
           idempotency_key: exchangeKey,
@@ -967,6 +997,32 @@ function ExchangeWorkspacePanel({ onError }: { onError: (message: string) => voi
                           <span>{netDifference >= 0 ? 'Net difference — customer pays' : 'Net difference — refund customer'}</span>
                           <b>Rs. {roundMoney(Math.abs(netDifference))}</b>
                         </div>
+                      </div>
+                      <div className="exchange-payment-grid">
+                        <div className={`payment-method ${Number(cash) > 0 ? 'active' : ''}`}>
+                          <label><Icon name="cash" size={15} /> Cash (customer gives) <span>Rs.</span></label>
+                          <input {...moneyInputProps(cash, setCash)} placeholder="0.00" aria-label="Exchange cash amount" />
+                        </div>
+                        <div className={`payment-method ${Number(card) > 0 ? 'active' : ''}`}>
+                          <label><Icon name="card" size={15} /> Card <span>Rs.</span></label>
+                          <input {...moneyInputProps(card, setCard)} placeholder="0.00" aria-label="Exchange card amount" />
+                        </div>
+                        <div className={`payment-method ${Number(online) > 0 ? 'active' : ''}`}>
+                          <label><Icon name="bank" size={15} /> Online <span>Rs.</span></label>
+                          <input {...moneyInputProps(online, setOnline)} placeholder="0.00" aria-label="Exchange online amount" />
+                        </div>
+                        {exchangeChangeDue > 0 && (
+                          <div className="sales-change-due">
+                            <span>CHANGE TO GIVE</span>
+                            <span className="amount">Rs. {money(exchangeChangeDue.toFixed(2))}</span>
+                          </div>
+                        )}
+                        {exchangePayments.length > 0 && (
+                          <div className={`sales-paid-status ${exchangeIsFullyPaid ? 'complete' : ''}`}>
+                            <span>{exchangeIsFullyPaid ? <><Icon name="success-check" size={14} /> Paid in full</> : 'Remaining'}</span>
+                            <span>Rs. {money((exchangeIsFullyPaid ? exchangeTotalPaid : exchangeRemaining).toFixed(2))} / Rs. {money(newSaleValue)}</span>
+                          </div>
+                        )}
                       </div>
                       <div className="form-grid compact">
                         <select value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value as 'CASH' | 'CARD' | 'ONLINE')} aria-label="Settlement method">

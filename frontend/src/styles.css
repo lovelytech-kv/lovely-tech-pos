@@ -2945,6 +2945,11 @@ html[data-theme="dark"] .sh-status-ok { color: #4ade80 !important; }
 .exchange-summary .positive { border-color: rgba(var(--accent-rgb), 0.4); }
 .exchange-summary .negative { border-color: var(--color-danger); }
 .exchange-summary .negative b { color: var(--color-danger); }
+.exchange-payment-grid { display: grid; gap: var(--space-2); }
+.exchange-modal .payment-method { padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-2); }
+.exchange-modal .payment-method.active { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.04); }
+.exchange-modal .payment-method label { display: flex; justify-content: space-between; align-items: center; font-size: var(--text-sm); font-weight: var(--fw-semibold); margin-bottom: var(--space-1); }
+.exchange-modal .payment-method input { width: 100%; padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-size: var(--text-base); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; text-align: right; }
 .exchange-review-meta { display: flex; flex-direction: column; gap: 2px; font-size: var(--text-sm); }
 .exchange-review-meta small { color: var(--muted); }
 .exchange-success { display: grid; gap: 0.85rem; }
@@ -4393,3 +4398,9 @@ button[aria-label*="close" i]:hover svg,
 [data-theme="dark"] .settings-admin-tools .glass.panel{background:var(--surface-2);border-color:var(--line)}
 /* Chunk 45 â€” modal cards never scale/fade; static layer avoids WebView2 flicker. */
 .modal-card,.invoice-editor-shell,.invoice-modal{animation:none !important;transform:none;}
+
+/* Chunk 4.5 — simple candidate list for layered discovery (UDP/Subnet/mDNS) */
+.discovery-candidates { width: 100%; margin-top: 0.75rem; text-align: left; }
+.discovery-candidates ul { list-style: none; margin: 0.35rem 0 0; padding: 0; }
+.discovery-candidate-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.35rem 0; border-top: 1px solid var(--line); font-size: 0.8rem; }
+.discovery-source-badge { display: inline-block; padding: 0.05rem 0.35rem; border: 1px solid var(--line); border-radius: 999px; font-size: 0.65rem; font-weight: 700; letter-spacing: 0.04em; color: var(--muted); }
