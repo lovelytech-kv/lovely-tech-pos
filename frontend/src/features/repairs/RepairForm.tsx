@@ -5,7 +5,7 @@ import { moneyInputProps } from '../../utils/numberInput';
 export type RepairFormValues = {
   device_brand: string;
   model: string;
-  imei: string;
+  device_imei: string;
   customer_name: string;
   contact_no: string;
   given_accessories: string;
@@ -20,7 +20,7 @@ export type RepairFormValues = {
 type Props = { onCreated?: (result: any) => void; onError?: (message: string) => void };
 
 const initial: RepairFormValues = {
-  device_brand: '', model: '', imei: '', customer_name: '', contact_no: '',
+  device_brand: '', model: '', device_imei: '', customer_name: '', contact_no: '',
   given_accessories: '', reported_fault: '', special_note: '', estimated_amount: '',
   warranty_period: '', advance_payment: '', advance_method: 'CASH',
 };
@@ -45,21 +45,18 @@ export function RepairForm({ onCreated, onError }: Props) {
     try {
       let created: { repair_id: string; repair_no: string } | null = pendingAdvance;
       if (!created) {
-        const noteParts = [
-          form.imei.trim() ? `IMEI/Serial: ${form.imei.trim()}` : '',
-          form.special_note.trim(),
-        ].filter(Boolean);
         const createdRepair = await api('/repairs', {
           method: 'POST',
           body: JSON.stringify({
             idempotency_key: repairKey,
             device_brand: form.device_brand.trim() || null,
             model: form.model.trim() || null,
+            device_imei: form.device_imei.trim() || null,
             customer_name: form.customer_name.trim() || null,
             contact_no: form.contact_no.trim() || null,
             given_accessories: form.given_accessories.trim() || null,
             reported_fault: form.reported_fault.trim(),
-            special_note: noteParts.join('\n') || null,
+            special_note: form.special_note.trim() || null,
             estimated_amount: form.estimated_amount || null,
             warranty_period: form.warranty_period.trim() || null,
           }),
@@ -82,7 +79,7 @@ export function RepairForm({ onCreated, onError }: Props) {
           }),
         });
       }
-      setResult({ ...created, imei: form.imei.trim(), advance_payment: pendingAdvance?.amount ?? form.advance_payment, advance_proof_no: advanceResult?.proof_no });
+      setResult({ ...created, device_imei: form.device_imei.trim(), advance_payment: pendingAdvance?.amount ?? form.advance_payment, advance_proof_no: advanceResult?.proof_no });
       setPendingAdvance(null);
       setForm(initial);
       setAdvanceKey(crypto.randomUUID());
@@ -103,7 +100,7 @@ export function RepairForm({ onCreated, onError }: Props) {
       <div className="form-grid repair-form-grid" aria-disabled={Boolean(pendingAdvance)}>
         <label>Device Brand<input disabled={Boolean(pendingAdvance)} value={form.device_brand} onChange={e => set('device_brand', e.target.value)} placeholder="Samsung" /></label>
         <label>Model<input disabled={Boolean(pendingAdvance)} value={form.model} onChange={e => set('model', e.target.value)} placeholder="A12" /></label>
-        <label>IMEI / Serial<input disabled={Boolean(pendingAdvance)} value={form.imei} onChange={e => set('imei', e.target.value)} placeholder="IMEI / serial" /></label>
+        <label>IMEI / Serial (optional)<input disabled={Boolean(pendingAdvance)} value={form.device_imei} onChange={e => set('device_imei', e.target.value)} placeholder="IMEI / serial" /></label>
         <label>Customer Name<input disabled={Boolean(pendingAdvance)} value={form.customer_name} onChange={e => set('customer_name', e.target.value)} placeholder="Optional" /></label>
         <label>Contact No.<input disabled={Boolean(pendingAdvance)} value={form.contact_no} onChange={e => set('contact_no', e.target.value)} placeholder="Optional" /></label>
         <label className="span-2">Given Accessories<input disabled={Boolean(pendingAdvance)} value={form.given_accessories} onChange={e => set('given_accessories', e.target.value)} placeholder="Charger, SIM tray..." /></label>

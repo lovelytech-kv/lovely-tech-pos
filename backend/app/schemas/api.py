@@ -3,7 +3,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
-from pydantic import BaseModel, Field, ConfigDict, model_validator
+from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator
 
 class LoginIn(BaseModel):
     username: str = Field(min_length=1, max_length=80)
@@ -122,9 +122,19 @@ class PermissionOut(BaseModel):
 class RepairCreateIn(BaseModel):
     idempotency_key: str | None = Field(default=None, min_length=8, max_length=200)
     device_brand: str | None = None; model: str | None = None; given_accessories: str | None = None
+    # Chunk 5 — optional repair IMEI/serial (boss decision: type only if needed).
+    device_imei: str | None = Field(default=None, max_length=100)
     special_note: str | None = None; customer_id: UUID | None = None; customer_name: str | None = None
     contact_no: str | None = None; reported_fault: str | None = None; estimated_amount: Decimal | None = Field(default=None, ge=0)
     warranty_period: str | None = None
+
+    @field_validator("device_imei")
+    @classmethod
+    def _normalise_device_imei(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
 
 class RepairStatusIn(BaseModel):
     status: str

@@ -93,6 +93,7 @@ class FifoEngine:
         source_id: uuid.UUID,
         occurred_at: datetime | None = None,
         reason: str | None = None,
+        preferred_lot_id: uuid.UUID | None = None,
     ) -> AllocationResult:
         if quantity <= ZERO:
             raise ValueError("Consumption quantity must be greater than zero")
@@ -139,6 +140,15 @@ class FifoEngine:
             .order_by(PurchaseLot.lot_date, PurchaseLot.created_at, PurchaseLot.id)
             .with_for_update()
         ).all()
+
+        # Chunk 5 — a serialized (IMEI) sale must consume the exact unit's lot so
+        # profit uses that unit's actual purchase cost. The lots above are still
+        # locked in the canonical order, so reordering in memory keeps the same
+        # lock order as a normal FIFO sale.
+        if preferred_lot_id is not None:
+            preferred = next((lot for lot in lots if lot.id == preferred_lot_id), None)
+            if preferred is not None:
+                lots = [preferred] + [lot for lot in lots if lot.id != preferred_lot_id]
 
         for lot in lots:
             if remaining <= ZERO:

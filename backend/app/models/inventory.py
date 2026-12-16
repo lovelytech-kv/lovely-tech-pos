@@ -98,4 +98,8 @@ class SerializedUnit(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     serial_number: Mapped[str] = mapped_column(String(100), nullable=False)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="IN_STOCK")
     purchase_lot_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("purchase_lots.id", ondelete="RESTRICT"))
+    # Chunk 5 — exact purchase line/batch that brought this unit in. Lets a
+    # pending-cost line attach its IMEIs to the lot created on cost completion
+    # and lets sales use this unit's actual cost instead of generic FIFO order.
+    purchase_line_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("purchase_lines.id", ondelete="RESTRICT"))
     __table_args__ = (UniqueConstraint("branch_id", "serial_number", name="uq_serialized_units_branch_serial"), Index("ix_serialized_units_item", "item_id"))

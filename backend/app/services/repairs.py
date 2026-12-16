@@ -38,6 +38,7 @@ class RepairCreateRequest:
     actor_user_id: uuid.UUID
     device_brand: str | None = None
     model: str | None = None
+    device_imei: str | None = None
     given_accessories: str | None = None
     special_note: str | None = None
     customer_id: uuid.UUID | None = None
@@ -113,6 +114,7 @@ class RepairService:
             "actor_user_id": str(request.actor_user_id),
             "device_brand": request.device_brand,
             "model": request.model,
+            "device_imei": request.device_imei,
             "given_accessories": request.given_accessories,
             "special_note": request.special_note,
             "customer_id": str(request.customer_id) if request.customer_id else None,
@@ -185,6 +187,7 @@ class RepairService:
             repair_no=NumberingService.next_number(self.session, "REP", str(req.branch_id)),
             status="RECEIVED",
             device_brand=req.device_brand, model=req.model,
+            device_imei=req.device_imei,
             given_accessories=req.given_accessories, special_note=req.special_note,
             customer_id=req.customer_id, customer_name=req.customer_name, contact_no=req.contact_no,
             date_in=now, reported_fault=req.reported_fault,
@@ -222,7 +225,7 @@ class RepairService:
         payments = self.session.scalars(select(RepairPayment).where(RepairPayment.repair_id == repair.id).order_by(RepairPayment.payment_datetime.asc())).all()
         return {
             "repair_id": str(repair.id), "repair_no": repair.repair_no, "status": repair.status, "version": repair.version,
-            "device_brand": repair.device_brand, "model": repair.model, "given_accessories": repair.given_accessories,
+            "device_brand": repair.device_brand, "model": repair.model, "device_imei": repair.device_imei, "given_accessories": repair.given_accessories,
             "special_note": repair.special_note, "customer_name": repair.customer_name, "contact_no": repair.contact_no,
             "date_in": repair.date_in, "hand_over_date": repair.hand_over_date, "reported_fault": repair.reported_fault,
             "estimated_amount": repair.estimated_amount, "final_amount": repair.final_amount, "total_amount": repair.total_amount,
