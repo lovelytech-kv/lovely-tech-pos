@@ -1,8 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use tauri::Manager;
+
 mod backend;
 mod discovery;
 mod mdns_discovery;
+mod window_controls;
 
 fn main() {
     let app = tauri::Builder::default()
@@ -47,18 +50,37 @@ fn main() {
                 ));
             }
         })
+        // Chunk 10b — custom title bar state + one-shot close. Any close path
+        // (in-app close button, Alt+F4, taskbar close) stops the bundled
+        // backend child; the close is never prevented so the app exits cleanly.
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { .. } => {
+                backend::stop_backend(window.app_handle());
+            }
+            tauri::WindowEvent::Resized(_) => {
+                if let Ok(maximized) = window.is_maximized() {
+                    window_controls::emit_maximized_changed(window, maximized);
+                }
+            }
+            _ => {}
+        })
         .invoke_handler(tauri::generate_handler![
             mdns_discovery::discover_lovely_pos_servers,
             discovery::discover_lan_servers,
             backend::start_backend,
-            backend::get_machine_role
+            backend::get_machine_role,
+            window_controls::window_minimize,
+            window_controls::window_toggle_maximize,
+            window_controls::window_close,
+            window_controls::window_is_maximized
         ])
         .build(tauri::generate_context!())
         .expect("error while building Lovely Tech POS");
 
-    app.run(|app_handle, event| {
-        if let tauri::RunEvent::Exit = event {
+    app.run(|app_handle, event| match event {
+        tauri::RunEvent::Exit | tauri::RunEvent::ExitRequested { .. } => {
             backend::stop_backend(app_handle);
         }
+        _ => {}
     });
 }
