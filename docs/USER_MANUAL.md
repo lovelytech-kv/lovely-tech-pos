@@ -1,6 +1,6 @@
 # Lovely Tech POS — User Manual (Cashier)
 
-**Version:** 1.0.0  
+**Version:** 1.1.0  
 **For:** Cashiers and shop floor staff  
 **Languages:** සිංහල / English
 

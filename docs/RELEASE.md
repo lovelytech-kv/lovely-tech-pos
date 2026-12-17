@@ -1,6 +1,6 @@
 # Lovely Tech POS — Release Build (GitHub Actions)
 
-**Version:** 1.0.0
+**Version:** 1.1.0
 **Workflow:** `.github/workflows/build-release.yml`
 **Output:** Windows x64 NSIS installer (`.exe`), with the FastAPI backend bundled inside.
 
@@ -33,12 +33,12 @@ does not need Python, Node.js, Rust or a separate PostgreSQL install.
 ```powershell
 git checkout main
 git pull origin main
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.1.0
+git push origin v1.1.0
 ```
 
 The tag must match the version in `desktop/tauri/tauri.conf.json` (for example
-`v1.0.0` ↔ `"version": "1.0.0"`). The workflow fails early if they differ.
+`v1.1.0` ↔ `"version": "1.1.0"`). The workflow fails early if they differ.
 
 **Option B — manual run**
 
@@ -48,8 +48,8 @@ create a GitHub Release.
 
 ### Where to download the EXE
 
-- **Tag build:** GitHub → **Releases** → the `v1.0.0` release → **Assets** →
-  `Lovely Tech POS_1.0.0_x64-setup.exe`.
+- **Tag build:** GitHub → **Releases** → the `v1.1.0` release → **Assets** →
+  `Lovely Tech POS_1.1.0_x64-setup.exe`.
 - **Manual run:** GitHub → **Actions** → the workflow run → **Artifacts** →
   `lovely-tech-pos-windows-x64`.
 
@@ -133,12 +133,12 @@ Node.js, Rust හෝ වෙනම PostgreSQL install කරන්න අවශ�
 ```powershell
 git checkout main
 git pull origin main
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.1.0
+git push origin v1.1.0
 ```
 
 Tag එක `desktop/tauri/tauri.conf.json` හි version එකට match විය යුතුය
-(උදා: `v1.0.0` ↔ `"version": "1.0.0"`). නොගැලපේ නම් workflow එක මුලින්ම fail වේ.
+(උදා: `v1.1.0` ↔ `"version": "1.1.0"`). නොගැලපේ නම් workflow එක මුලින්ම fail වේ.
 
 **ක්‍රමය B — manual run**
 
@@ -148,8 +148,8 @@ GitHub → **Actions** → **Build Windows Release** → **Run workflow** → `m
 
 ### EXE එක download කරන තැන
 
-- **Tag build:** GitHub → **Releases** → `v1.0.0` → **Assets** →
-  `Lovely Tech POS_1.0.0_x64-setup.exe`.
+- **Tag build:** GitHub → **Releases** → `v1.1.0` → **Assets** →
+  `Lovely Tech POS_1.1.0_x64-setup.exe`.
 - **Manual run:** GitHub → **Actions** → workflow run එක → **Artifacts** →
   `lovely-tech-pos-windows-x64`.
 

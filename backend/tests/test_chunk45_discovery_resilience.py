@@ -23,7 +23,7 @@ def test_probe_handler_returns_identity_payload_for_private_source(monkeypatch):
         "product": "Lovely Tech POS System",
         "protocol_version": 1,
         "api_version": "1",
-        "app_version": "1.0.0",
+        "app_version": "1.1.0",
         "instance_id": "instance-123",
         "shop_uuid": "shop-123",
         "shop_name": "Test Shop",
@@ -89,7 +89,7 @@ def test_udp_responder_integration_on_ephemeral_port():
         assert body["product"] == "Lovely Tech POS System"
         assert body["protocol_version"] == 1
         assert body["api_version"] == "1"
-        assert body["app_version"] == "1.0.0"
+        assert body["app_version"] == "1.1.0"
         assert body["instance_id"]
         assert body["branch_code"]
         assert body["port"] > 0

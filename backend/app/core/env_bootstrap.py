@@ -208,7 +208,7 @@ def build_env_text(password: str) -> str:
         "LTPOS_NTP_SERVERS=pool.ntp.org,time.google.com",
         "LTPOS_NTP_INTERVAL_MINUTES=60",
         "LTPOS_CLOCK_DRIFT_WARN_SECONDS=300",
-        "APP_VERSION=1.0.0",
+        "APP_VERSION=1.1.0",
         "PROTOCOL_VERSION=1.0.0",
         "API_VERSION=1",
         "BRANCH_CODE=MAIN",

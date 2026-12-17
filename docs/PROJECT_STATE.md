@@ -1,10 +1,10 @@
 # LOVELY TECH POS — MASTER PROJECT STATE
 
-**Last Updated:** 2026-12-17 (Chunk 11 — Remaining Audit Items: D-06 docs, Playwright E2E, CSP, documentation)
-**Version:** 1.0.0 (do NOT bump here — Chunk 12 Final bumps version and builds the installer)
+**Last Updated:** 2026-12-17 (Chunk 12 — Final Release: version 1.1.0, RELEASE_NOTES.md, docs polish, CI comment cleanup)
+**Version:** 1.1.0
 **Migration head:** `0072_held_bills`
-**Current branch:** `feat/chunk11-remaining-audit` (based on `main` = `28ef293`, Merge Chunk 10a)
-**Release status:** Feature work Chunks 1–10a are merged to `main`; Chunk 10b (custom title bar + one-shot close) lives on the separate branch `feat/chunk10b-titlebar-close` (`0e3e56b`) and is **not** part of `main` or this branch. Chunk 12 performs the final version bump and EXE build.
+**Current branch:** `feat/chunk12-final-release` (based on `main` = `d4eaddc`, Merge Chunk 11)
+**Release status:** Chunks 1–11 complete and merged to `main` (Chunk 10b merged at `44be502`; Chunk 11 merged at `d4eaddc`). **v1.1.0 ready for production update (pending final CI + boss manual test).**
 
 ---
 
@@ -29,10 +29,12 @@
 
 ## 2. GIT STATE
 
-- `main` = `28ef293` Merge Chunk 10a: Frontend UI polish (typography, spacing, states, key screens)
-- Current branch: `feat/chunk11-remaining-audit` (Chunk 11 commit on top of `28ef293`; run `git log -1 --oneline` for the exact branch HEAD)
-- Separate branch (not merged): `feat/chunk10b-titlebar-close` = `0e3e56b` Chunk 10b custom title bar + one-shot close (CI-verifying separately)
+- `main` = `d4eaddc` Merge Chunk 11: Remaining audit (D-06 docs, Playwright E2E, CSP, docs update)
+- Current branch: `feat/chunk12-final-release` (Chunk 12 commit on top of `d4eaddc`; run `git log -1 --oneline` for the exact branch HEAD)
+- Chunk 10b (custom title bar + one-shot close) is merged to `main` at `44be502`.
 - Recent merged milestones on `main`:
+  - `d4eaddc` Chunk 11 remaining audit items (D-06 docs, Playwright E2E, CSP, docs)
+  - `44be502` Chunk 10b custom title bar + one-shot close (Rust + frontend, CI-verified)
   - `28ef293` Chunk 10a UI polish
   - `7ccf23a` Chunk 9 Hold Bill (POS sale + purchase entry; migration `0072_held_bills`)
   - `811b1d4` Chunk 8b Profit separation report
@@ -51,7 +53,7 @@
 
 ---
 
-## 3. CHUNKS 1–10a SUMMARY (merged to main)
+## 3. CHUNKS 1–11 SUMMARY (all merged to main)
 
 | Chunk | Scope | Key outcomes |
 |---|---|---|
@@ -71,8 +73,10 @@
 | 8b | Profit separation | Profit separation report split by Accessories / Phones / Repair / Consumables / Damage-Loss |
 | 9 | Hold Bill | Server-persisted held bills for POS sale and purchase entry; resume/delete, owner scoping (`0072_held_bills`) |
 | 10a | Frontend UI polish | Typography, spacing, states, key-screen refinements (main `28ef293`) |
+| 10b | Custom title bar + one-shot close | Tauri + frontend custom title bar and one-shot close hardening (merged `44be502`) |
+| 11 | Remaining audit items | D-06 no-auto-close documentation, Playwright E2E acceptance suite + CI, restrictive Tauri CSP, documentation update (merged `d4eaddc`) |
 
-**Chunk 10b (separate branch, not in main/HEAD):** custom title bar + one-shot close. Until merged in its own branch, documentation and feature lists must **not** claim a custom title bar.
+**Chunk 10b:** merged to `main` at `44be502`; the custom title bar + one-shot close is part of v1.1.0.
 
 **Latest migrations:** `0068_chunk6a_item_foundation` → `0069_chunk6b_unit_tracking` → `0070_reload_sim_foundation` → `0071_consumables` → `0072_held_bills` (current head).
 
@@ -104,6 +108,10 @@
 ---
 
 ## 5. AUDIT STATUS
+
+All audit findings are fixed or documented: accepted risk H7, documented
+intentional decisions M20 and D-06, and low-priority deferred items
+M6/L1/L3/L4/M5 recorded below.
 
 ### 5.1 `docs/audit-2026-11-17.md` findings (44 findings; 42 confirmed + 1 false positive rejected)
 
@@ -166,7 +174,7 @@
 | Warranty types & claims | Closed — Chunk 3/28/39 (warranty write-off posts stock movement + ledger LOSS) |
 | Customer history | Closed (sales, returns, repairs, warranty, settlements) |
 | **D-06** Shift End auto-close | **Documented deviation — no auto-close** (Part A of Chunk 11) |
-| **T-01** Playwright E2E acceptance suite | **Done** — `frontend/e2e/` (32 new tests + existing smoke) + CI step |
+| **T-01** Playwright E2E acceptance suite | **Done** — `frontend/e2e/` (33 acceptance tests) + CI step |
 | **T-03** Restrictive Tauri CSP | **Done** — `desktop/tauri/tauri.conf.json` `app.security.csp` only |
 | **T-04** Update docs | **Done** — this file, `README.md`, `docs/DEPLOYMENT_CHECKLIST.md`, `docs/E2E_TESTING.md` |
 
@@ -192,7 +200,7 @@ cd backend
 python -m pytest -q
 ```
 
-Requires PostgreSQL and `backend/.env` pointing at a database whose name contains `test` (default `lovely_tech_test15`). Root `conftest.py` refuses non-test DB names. Baseline for Chunk 11: **729 passed, 3 warnings**.
+Requires PostgreSQL and `backend/.env` pointing at a database whose name contains `test` (default `lovely_tech_test15`). Root `conftest.py` refuses non-test DB names. Baseline for Chunk 12 / v1.1.0: **733 passed** (729 existing + 4 release-version assertion tests), 3 warnings.
 
 ### Frontend (Vitest + production build)
 
@@ -202,7 +210,7 @@ npm test -- --run
 npm run build
 ```
 
-Baseline for Chunk 11: **37 files / 300 tests passed**; production build succeeds.
+Baseline for Chunk 12 / v1.1.0: **38 files / 309 tests passed**; production build succeeds.
 
 ### End-to-end (Playwright Chromium headless)
 
@@ -246,12 +254,12 @@ installation: `docs/DEPLOYMENT_DR.md`.
 
 ---
 
-## 9. BACKLOG / DEFERRED (post-v1.0)
+## 9. BACKLOG / DEFERRED (post-1.1.0)
 
-- Chunk 10b custom title bar + one-shot close is on its own branch and not merged here
-- Chunk 12 Final: version bump, EXE build, production update (do not bump in Chunk 11)
+- Chunk 12 Final: v1.1.0 version bump, release notes and docs done; EXE build/final CI + production update pending boss manual test
 - Low audit residuals: M6 (setup status DB error handling), L1 (response typing), L3 (approval ID echo), L4 (dead-code idempotency key regeneration)
-- M5 ImportMapping persistence deferred post-v1.0 (0035 placeholder documented; legacy import tables bootstrapped on fresh install)
+- M5 ImportMapping persistence deferred post-1.1.0 (0035 placeholder documented; legacy import tables bootstrapped on fresh install)
+- Warranty redesign (per-purchase-batch warranty period, WTY00001 6-step workflow, supplier resolution options, supplier dashboard) deferred post-1.1.0; audit bugs W-01 to W-04 fixed
 - Hardware tests (power-cut, LAN concurrency, ESC/POS printer, barcode scanner), npm audit, real-install smoke
 - Docs translations/updates beyond the English Chunk 11 docs
 
@@ -270,6 +278,6 @@ installation: `docs/DEPLOYMENT_DR.md`.
 - v0.6.3 – Chunk 19: Windows autostart + update checker
 - v0.6.4 – Chunk 20: error logging + crash report panel
 - v1.0.0 – Release-ready base: backend auto-migrate, autostart hardening, GitHub Actions Windows installer pipeline (head `0061_saved_reports` at Chunk 30b; later feature chunks advance schema to `0072_held_bills`)
-- **v1.0.0 (current, unreleased)** – Chunks 1–10a merged: security/returns/timezone/repair/day-warranty/FIFO corrections, medium audit fixes, discovery fixes, IMEI verification, item foundation, unit tracking, Reload & SIM, consumables/damage-loss, profit separation, Hold Bill, UI polish; Chunk 11 adds D-06 deviation docs, Playwright E2E suite + CI, Tauri CSP, documentation. Migration head `0072_held_bills`. **No version bump here — Chunk 12 Final bumps and builds.**
+- **v1.1.0 (current, 2026-12-17)** – Feature release: Chunks 1–11 merged — security/returns/timezone/repair/day-warranty/FIFO corrections, medium audit fixes, discovery fixes, IMEI verification, item foundation, unit tracking, Reload & SIM, consumables/damage-loss, profit separation, Hold Bill, UI polish, custom title bar + one-shot close (Chunk 10b), D-06 deviation docs, Playwright E2E suite + CI, Tauri CSP, documentation. Migration head `0072_held_bills`. Release notes in `RELEASE_NOTES.md`; ready for production update pending final CI + boss manual test.
 
 END OF PROJECT STATE
