@@ -149,3 +149,23 @@ export function useModal(): ModalContextValue {
   if (!ctx) throw new Error('useModal must be used within ModalProvider');
   return ctx;
 }
+
+/**
+ * Like useModal, but falls back to native browser dialogs when a surface is
+ * rendered outside ModalProvider (isolated component tests / embedded views).
+ * The real app always mounts ModalProvider, so portal modals are used there.
+ */
+export function useOptionalModal(): ModalContextValue {
+  const ctx = useContext(ModalContext);
+  if (ctx) return ctx;
+  return {
+    confirm: async (opts: ConfirmOpts) => {
+      const text = opts.title ? `${opts.title}\n\n${opts.message}` : opts.message;
+      return Promise.resolve(window.confirm(text));
+    },
+    prompt: async (opts: PromptOpts) => {
+      const text = opts.title ? `${opts.title}\n\n${opts.message}` : opts.message;
+      return Promise.resolve(window.prompt(text, opts.defaultValue ?? ''));
+    },
+  };
+}

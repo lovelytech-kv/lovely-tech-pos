@@ -3269,6 +3269,163 @@
         }
       ]
     },
+    "held_bills": {
+      "columns": [
+        {
+          "default": null,
+          "name": "branch_id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "cashier_id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": "now()",
+          "name": "created_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "hold_type",
+          "nullable": false,
+          "type": "character varying(10)"
+        },
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": "0",
+          "name": "item_count",
+          "nullable": false,
+          "type": "integer"
+        },
+        {
+          "default": null,
+          "name": "label",
+          "nullable": true,
+          "type": "character varying(120)"
+        },
+        {
+          "default": null,
+          "name": "payload",
+          "nullable": false,
+          "type": "jsonb"
+        },
+        {
+          "default": null,
+          "name": "total_amount",
+          "nullable": true,
+          "type": "numeric(18,2)"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": "1",
+          "name": "version",
+          "nullable": false,
+          "type": "integer"
+        }
+      ],
+      "constraints": [
+        {
+          "columns": [
+            "hold_type"
+          ],
+          "definition": "CHECK (((hold_type)::text = ANY ((ARRAY['SALE'::character varying, 'PURCHASE'::character varying])::text[])))",
+          "name": "ck_held_bills_hold_type",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "item_count"
+          ],
+          "definition": "CHECK ((item_count >= 0))",
+          "name": "ck_held_bills_item_count_nonnegative",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "total_amount"
+          ],
+          "definition": "CHECK (((total_amount IS NULL) OR (total_amount >= (0)::numeric)))",
+          "name": "ck_held_bills_total_amount_nonnegative",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "branch_id"
+          ],
+          "definition": "FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE RESTRICT",
+          "name": "held_bills_branch_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "branches",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "cashier_id"
+          ],
+          "definition": "FOREIGN KEY (cashier_id) REFERENCES users(id) ON DELETE RESTRICT",
+          "name": "held_bills_cashier_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "users",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "definition": "PRIMARY KEY (id)",
+          "name": "held_bills_pkey",
+          "type": "primary_key"
+        }
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "id"
+          ],
+          "method": "btree",
+          "name": "held_bills_pkey",
+          "primary": true,
+          "unique": true,
+          "where": null
+        },
+        {
+          "columns": [
+            "branch_id",
+            "cashier_id",
+            "hold_type",
+            "created_at"
+          ],
+          "method": "btree",
+          "name": "ix_held_bills_branch_cashier_type_created",
+          "primary": false,
+          "unique": false,
+          "where": null
+        }
+      ]
+    },
     "idempotency_keys": {
       "columns": [
         {

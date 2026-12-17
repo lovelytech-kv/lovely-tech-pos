@@ -4,8 +4,10 @@ import { money, moneyAdd, moneyTimesQty } from '../../services/money';
 import { todayLocal } from '../../utils/date';
 import { moneyInputProps, intInputProps } from '../../utils/numberInput';
 import { toast } from '../../ui/toast';
-import { useModal } from '../../ui/modals';
+import { useOptionalModal } from '../../ui/modals';
 import { Icon } from '../../components/Icon';
+import { HeldBillsPanel, type HeldBillOut, type HeldBillSummary } from '../../components/HeldBillsPanel';
+import { useMyPermissions } from '../../hooks/useMyPermissions';
 
 type TrackingMethod = 'QUANTITY_FIFO' | 'INDIVIDUAL_UNIT' | 'IMEI';
 type Item = {
@@ -159,7 +161,11 @@ function validateLine(line: DraftLine, isAdmin: boolean): LineErrors {
 }
 
 export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { isAdmin: boolean; onError?: (message: string) => void; initialStatusFilter?: 'ALL' | 'PENDING' }) {
-  const modal = useModal();
+  const modal = useOptionalModal();
+  const permissions = useMyPermissions();
+  const canHoldPurchase = isAdmin || (permissions ?? []).includes('PURCHASE_ENTRY');
+  const [heldCount, setHeldCount] = useState(0);
+  const [heldOpen, setHeldOpen] = useState(false);
   const [view, setView] = useState<'entry' | 'history'>(initialStatusFilter === 'PENDING' ? 'history' : 'entry');
 
   // Entry state
@@ -221,6 +227,15 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
       catch (err) { onError?.((err as Error).message); }
     })();
   }, [isAdmin]);
+
+  useEffect(() => {
+    if (!canHoldPurchase) { setHeldCount(0); return; }
+    let alive = true;
+    api<HeldBillSummary[]>('/held-bills?hold_type=PURCHASE&limit=500')
+      .then((rows) => { if (alive) setHeldCount(Array.isArray(rows) ? rows.length : 0); })
+      .catch(() => { /* count is informative; errors surface when the panel opens */ });
+    return () => { alive = false; };
+  }, [canHoldPurchase]);
 
   useEffect(() => {
     (async () => {
@@ -469,6 +484,130 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
     if (discard) resetEntry();
   }
 
+  function buildPurchaseHoldPayload() {
+    return {
+      reference_no: reference.trim() || null,
+      supplier_id: isAdmin ? (supplierId || null) : null,
+      purchase_date: date || null,
+      notes: notes.trim() || null,
+      lines: lines.map(line => {
+        const method = trackingMethodOf(line.item);
+        const serials = method === 'IMEI' ? parseSerials(line.serials) : [];
+        return {
+          item_id: line.item?.item_id ?? null,
+          quantity: method === 'IMEI' ? String(serials.length) : (line.quantity || '0'),
+          unit_cost: isAdmin && line.unitCost.trim() !== '' ? line.unitCost : null,
+          line_date: date || null,
+          notes: null,
+          serial_numbers: serials,
+        };
+      }),
+    };
+  }
+
+  async function holdPurchase() {
+    if (busy || !lines.length) return;
+    const label = await modal.prompt({
+      title: 'Hold Purchase',
+      message: 'Label (optional) — e.g. supplier or reference',
+      placeholder: 'e.g. supplier name / invoice no',
+      confirmText: 'Hold',
+      cancelText: 'Cancel',
+    });
+    if (label === null) return;
+    const cleanLabel = label.trim() || null;
+    setBusy(true);
+    try {
+      await api('/held-bills', {
+        method: 'POST',
+        body: JSON.stringify({
+          hold_type: 'PURCHASE',
+          label: cleanLabel,
+          payload: buildPurchaseHoldPayload(),
+          item_count: lines.length,
+        }),
+      });
+      resetEntry();
+      setHeldCount(c => c + 1);
+      toast.success(`Purchase held — ${cleanLabel || 'Held purchase'}`);
+    } catch (err) {
+      const message = (err as Error).message;
+      toast.error(message);
+      onError?.(message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function applyPurchaseHold(hold: HeldBillOut) {
+    const payload: any = hold.payload || {};
+    setDate(payload.purchase_date || today());
+    setReference(payload.reference_no || '');
+    setNotes(payload.notes || '');
+    setSupplierId(payload.supplier_id || '');
+    const rawLines: any[] = Array.isArray(payload.lines) ? payload.lines : [];
+    const nextLines: DraftLine[] = [];
+    for (const raw of rawLines) {
+      const itemId = raw?.item_id ? String(raw.item_id) : '';
+      const serialList: string[] = Array.isArray(raw?.serial_numbers)
+        ? raw.serial_numbers.map((value: unknown) => String(value))
+        : [];
+      if (!itemId) {
+        nextLines.push({
+          ...emptyLine(),
+          quantity: raw?.quantity != null ? String(raw.quantity) : '1',
+          unitCost: raw?.unit_cost != null ? String(raw.unit_cost) : '',
+          serials: serialList.join('\n'),
+        });
+        continue;
+      }
+      let item: Item | null = null;
+      try {
+        const detail = await api<any>(`/items/${encodeURIComponent(itemId)}`);
+        if (detail && typeof detail === 'object' && detail.item_id) {
+          item = { ...detail, stock: detail.stock ?? 0 };
+        }
+      } catch { /* fall back to a minimal item reconstructed from the payload */ }
+      if (!item) {
+        const rawMethod = String(raw.tracking_method || '').toUpperCase();
+        const inferredMethod: TrackingMethod = rawMethod === 'INDIVIDUAL_UNIT' || rawMethod === 'IMEI' || rawMethod === 'QUANTITY_FIFO'
+          ? rawMethod as TrackingMethod
+          : (serialList.length ? 'IMEI' : 'QUANTITY_FIFO');
+        item = {
+          item_id: itemId,
+          item_code: raw.item_code || itemId,
+          description: raw.description || 'Held item',
+          stock: raw.stock ?? 0,
+          tracking_method: inferredMethod,
+          is_serialized: inferredMethod !== 'QUANTITY_FIFO',
+          category_id: raw.category_id,
+        };
+      } else if (serialList.length && trackingMethodOf(item) !== 'IMEI') {
+        item = { ...item, tracking_method: 'IMEI', is_serialized: true };
+      }
+      const method = trackingMethodOf(item);
+      nextLines.push({
+        key: crypto.randomUUID(),
+        item,
+        search: '',
+        results: [],
+        searching: false,
+        quantity: method === 'IMEI'
+          ? String(serialList.length || Number(raw.quantity || 1))
+          : (raw.quantity != null && String(raw.quantity) !== '' ? String(raw.quantity) : '1'),
+        unitCost: raw.unit_cost != null && String(raw.unit_cost) !== '' ? String(raw.unit_cost) : '',
+        serials: method === 'IMEI' ? serialList.join('\n') : '',
+      });
+    }
+    setLines(nextLines);
+    setSubmitAttempted(false);
+    setSaveError('');
+    setValidationError([]);
+    setSuccessNotice('');
+    setPurchaseKey(crypto.randomUUID());
+    toast.success(`Resumed — ${hold.label || 'Held purchase'}`);
+  }
+
   async function save() {
     if (busy) return;
     setSubmitAttempted(true);
@@ -703,6 +842,9 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
             </p>
           </div>
           <div className="button-row">
+            {canHoldPurchase && (
+              <button type="button" onClick={() => setHeldOpen(true)}>Held Purchases ({heldCount})</button>
+            )}
             <button type="button" className={view === 'entry' ? 'primary' : ''} onClick={() => void requestView('entry')}>New Purchase</button>
             <button type="button" className={view === 'history' ? 'primary' : ''} onClick={() => void requestView('history')}>History</button>
           </div>
@@ -908,6 +1050,14 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
               )}
               <div className="form-actions purchase-summary-actions">
                 <button type="button" className="btn-ghost" onClick={() => void cancelEntry()} disabled={busy}>Cancel</button>
+                {canHoldPurchase && lines.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => void holdPurchase()}
+                    disabled={busy}
+                  >Hold Purchase</button>
+                )}
                 <button
                   type="button"
                   className="btn-primary"
@@ -1145,6 +1295,21 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
             </div>
           </div>
         </div>
+      )}
+
+      {heldOpen && canHoldPurchase && (
+        <HeldBillsPanel
+          holdType="PURCHASE"
+          isAdmin={isAdmin}
+          currentHasItems={lines.length > 0 || reference.trim() !== '' || notes.trim() !== '' || supplierId !== '' || date !== today()}
+          replaceMessage="Current purchase entry will be replaced. Continue?"
+          onClose={() => setHeldOpen(false)}
+          onResumed={applyPurchaseHold}
+          onError={onError}
+          onChanged={(delta) => {
+            if (typeof delta === 'number') setHeldCount(c => Math.max(0, c + delta));
+          }}
+        />
       )}
 
       {supplierModalOpen && (
