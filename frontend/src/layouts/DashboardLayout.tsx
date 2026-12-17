@@ -7,6 +7,7 @@ import { useShopProfile } from '../features/settings/ShopContext';
 import { AppHeader } from '../components/AppHeader';
 import { Icon } from '../components/Icon';
 import { ChevronIcon, NavIcon } from '../components/NavIcon';
+import { notifyPermissionsChanged } from '../hooks/useMyPermissions';
 
 type User = { display_name: string; role: string; branch_id: string };
 
@@ -156,6 +157,16 @@ export function DashboardLayout({ user, activeKey, onNavigate, onLogout, childre
           </nav>
         </div>
         <div className="v0-sidebar-footer">
+          <button
+            type="button"
+            className="ghost btn-sm"
+            onClick={() => notifyPermissionsChanged()}
+            title="Refresh permissions"
+            aria-label="Refresh permissions"
+            style={{ marginBottom: 8, width: '100%' }}
+          >
+            <Icon name="refresh" size={14} /> <span>Refresh permissions</span>
+          </button>
           <div className={`v0-connection connection-${serverState}`} aria-live="polite" title={serverState === 'online' ? 'LAN connected' : serverState === 'offline' ? 'LAN offline' : 'Checking LAN…'}><span className="online-dot" /><span><b>{serverState === 'online' ? 'LAN connected' : serverState === 'offline' ? 'LAN offline' : 'Checking LAN…'}</b><small>Branch {user.branch_id}</small></span></div>
         </div>
       </aside>

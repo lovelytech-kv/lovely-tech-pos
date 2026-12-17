@@ -48,6 +48,14 @@ def test_override_permissions_replace_and_reset_role_defaults(ctx):
     assert updated.status_code == 200, updated.text
     assert updated.json()["override_permissions"] == ["STOCK_VIEW"]
 
+    # Chunk 13a — permission edits invalidate active sessions; the user must
+    # sign in again to pick up the new effective permission set.
+    stale = ctx["c"].get("/api/v1/permissions/mine", headers=cashier_headers)
+    assert stale.status_code == 401, stale.text
+    relogin = ctx["c"].post("/api/v1/auth/login", json={"username": username, "password": password})
+    assert relogin.status_code == 200, relogin.text
+    cashier_headers = {"Authorization": f"Bearer {relogin.json()['access_token']}"}
+
     mine = ctx["c"].get("/api/v1/permissions/mine", headers=cashier_headers)
     assert [row["code"] for row in mine.json()] == ["STOCK_VIEW"]
     # The override is complete: a role permission not in the list is denied.
@@ -66,5 +74,10 @@ def test_override_permissions_replace_and_reset_role_defaults(ctx):
     )
     assert reset.status_code == 200, reset.text
     assert reset.json()["override_permissions"] is None
+    stale_again = ctx["c"].get("/api/v1/permissions/mine", headers=cashier_headers)
+    assert stale_again.status_code == 401, stale_again.text
+    relogin2 = ctx["c"].post("/api/v1/auth/login", json={"username": username, "password": password})
+    assert relogin2.status_code == 200, relogin2.text
+    cashier_headers = {"Authorization": f"Bearer {relogin2.json()['access_token']}"}
     mine = ctx["c"].get("/api/v1/permissions/mine", headers=cashier_headers)
     assert "SALE_CREATE" in {row["code"] for row in mine.json()}

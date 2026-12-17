@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { currentUser, logout, ensureApiBaseResolved, resetApiBaseResolution, api } from './api/client';
+import { clearSessionNotice, peekSessionNotice, SESSION_ENDED_MESSAGE } from './lib/sessionNotice';
 import { Icon } from './components/Icon';
 import { Login } from './features/auth/Login';
 import { ChangePassword } from './features/auth/ChangePassword';
@@ -107,6 +108,7 @@ async function testServerUrlClient(url: string): Promise<boolean> {
 
 function App() {
   const [user, setUser] = useState(currentUser());
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
   const [bootPhase, setBootPhase] = useState<'discovering' | 'failed' | 'ready'>('discovering');
   // Chunk 44 — a CLIENT/manual boot starts already "ready" so the setup gate is
   // never rendered, not even for a single frame.
@@ -133,7 +135,14 @@ function App() {
   const manualClientBypassRef = useRef(isClientOrManualMode());
 
   useEffect(() => {
-    const h = () => { logout(); setUser(null); };
+    const h = (event: Event) => {
+      logout();
+      setUser(null);
+      const detail = (event as CustomEvent<{ message?: string }>).detail;
+      const message = detail?.message || peekSessionNotice() || SESSION_ENDED_MESSAGE;
+      clearSessionNotice();
+      setSessionNotice(message);
+    };
     window.addEventListener('ltpos:session-expired', h);
     return () => window.removeEventListener('ltpos:session-expired', h);
   }, []);
@@ -484,7 +493,10 @@ function App() {
           <POSHome user={user} onLogout={() => setUser(null)} />
         )
       ) : (
-        <Login onLogin={setUser} />
+        <Login
+          notice={sessionNotice}
+          onLogin={(u) => { clearSessionNotice(); setSessionNotice(null); setUser(u); }}
+        />
       )}
 
       {pendingRecoveryCodes.length > 0 && (

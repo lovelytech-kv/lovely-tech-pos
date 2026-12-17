@@ -4,6 +4,7 @@ import { Icon } from '../../components/Icon';
 import { notifyCashChanged } from '../../lib/cashEvents';
 import { money, moneyPositive } from '../../services/money';
 import { moneyInputProps, intInputProps } from '../../utils/numberInput';
+import { useMyPermissions } from '../../hooks/useMyPermissions';
 
 type Props = { isAdmin: boolean; onError: (message: string) => void };
 
@@ -57,6 +58,8 @@ type RefundPayment = {
 };
 
 export function ReturnsWorkspace({ isAdmin, onError }: Props) {
+  const permissions = useMyPermissions();
+  const canCreateReturn = isAdmin || (permissions ?? []).includes('RETURN_CREATE');
   const [saleQuery, setSaleQuery] = useState('');
   const [sale, setSale] = useState<Sale | null>(null);
   const [lines, setLines] = useState<ReturnLineDraft[]>([]);
@@ -226,6 +229,26 @@ export function ReturnsWorkspace({ isAdmin, onError }: Props) {
 
   function handleSaleSearch() {
     void findSale();
+  }
+
+  if (!canCreateReturn) {
+    return (
+      <section className="workspace">
+        <div className="glass panel">
+          <div className="section-head">
+            <div>
+              <span className="eyebrow">AFTER-SALES</span>
+              <h2>Return / Exchange</h2>
+              <p className="muted">Returns and exchanges require the <b>RETURN_CREATE</b> permission. Ask an Admin to grant it, then sign in again.</p>
+            </div>
+          </div>
+          <div className="empty-state">
+            <b>Returns unavailable</b>
+            <span>Your account does not currently have permission to create returns.</span>
+          </div>
+        </div>
+      </section>
+    );
   }
 
   return (

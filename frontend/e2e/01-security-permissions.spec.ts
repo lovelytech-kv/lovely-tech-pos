@@ -10,6 +10,7 @@ import {
   ensureDayOpen,
   getDayStatus,
   getJson,
+  login,
   postJson,
   purchaseAdmin,
   putJson,
@@ -102,7 +103,11 @@ test('per-user permission override replaces role defaults and reset restores the
     version: current.version,
     override_permissions: null,
   });
-  const restored = await getJson<any[]>(request, cashier.token, '/permissions/mine');
+  // Chunk 13a — permission edits invalidate active sessions; sign in again.
+  const oldSession = await apiRequest(request, 'GET', '/permissions/mine', { token: cashier.token });
+  expect(oldSession.status()).toBe(401);
+  const refreshedToken = await login(request, cashier.username, cashier.password);
+  const restored = await getJson<any[]>(request, refreshedToken, '/permissions/mine');
   expect(restored.map((row) => row.code)).toContain('SALE_CREATE');
 });
 

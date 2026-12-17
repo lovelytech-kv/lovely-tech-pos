@@ -4,9 +4,10 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy import select, delete, func, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from app.api.deps import db_session, require_permission
+from app.api.deps import db_session, require_permission, effective_permission_codes
 from app.models.auth import UserSession
 from app.models.master import User, Role, Permission, RolePermission, Target
+from app.security.session import invalidate_role_sessions, invalidate_user_sessions
 from app.models.sales import Expense, OtherIncome
 from app.models.master import ExpenseCategory
 from app.models.security import AuditLog, IdempotencyKey, LoginEvent
@@ -116,14 +117,34 @@ def update_role_permissions(role_id:str,payload:RolePermissionUpdateIn,user:User
     role=db.get(Role,role_id)
     if not role: raise HTTPException(404,'Role not found')
     if role.code.upper()=='ADMIN': raise HTTPException(400,'System Admin role permissions cannot be reduced')
+    before_codes = sorted(db.scalars(
+        select(Permission.code)
+        .join(RolePermission, RolePermission.permission_id == Permission.id)
+        .where(RolePermission.role_id == role.id)
+    ).all())
     perms={p.code:p for p in db.scalars(select(Permission)).all()}
     unknown=[c for c in payload.permission_codes if c not in perms]
     if unknown: raise HTTPException(400,f'Unknown permissions: {", ".join(unknown)}')
+    after_codes = sorted(set(payload.permission_codes))
     db.execute(delete(RolePermission).where(RolePermission.role_id==role.id))
-    for code in sorted(set(payload.permission_codes)):
+    for code in after_codes:
         db.add(RolePermission(role_id=role.id,permission_id=perms[code].id))
-    db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='PERMISSIONS_CHANGED',entity_type='ROLE',entity_id=role.id,timestamp=datetime.now(timezone.utc),after_json={'permissions':sorted(set(payload.permission_codes))},source_transaction_id=role.id))
-    db.commit(); return {'role_id':str(role.id),'permissions':sorted(set(payload.permission_codes))}
+    now = datetime.now(timezone.utc)
+    revoked_count = invalidate_role_sessions(db, role.id, now=now)
+    db.add(AuditLog(
+        branch_id=user.branch_id, actor_user_id=user.id, action_type='ROLE_PERMISSIONS_EDITED',
+        entity_type='ROLE', entity_id=role.id, timestamp=now, reason='sessions invalidated',
+        before_json={'permissions': before_codes},
+        after_json={'permissions': after_codes, 'sessions_invalidated': True},
+        context_json={
+            'role_id': str(role.id),
+            'sessions_invalidated': True,
+            'sessions_revoked': revoked_count,
+            'note': 'sessions invalidated',
+        },
+        source_transaction_id=role.id,
+    ))
+    db.commit(); return {'role_id':str(role.id),'permissions':after_codes,'sessions_invalidated': True}
 
 @router.put('/users/{user_id}/role')
 def update_user_role(user_id:str,payload:UserRoleUpdateIn,admin_password:str|None=None,user:User=Depends(admin_user),db:Session=Depends(db_session)):
@@ -134,8 +155,20 @@ def update_user_role(user_id:str,payload:UserRoleUpdateIn,admin_password:str|Non
     if payload.version is None: raise HTTPException(409,'User version is required; reload the record')
     if target.version != payload.version: raise HTTPException(409,'User changed; reload before editing')
     if target.id==user.id: raise HTTPException(400,'Admin cannot change own role')
-    before=target.role.code; target.role_id=role.id; target.version += 1
-    db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='USER_ROLE_CHANGED',entity_type='USER',entity_id=target.id,timestamp=datetime.now(timezone.utc),before_json={'role':before},after_json={'role':role.code},source_transaction_id=target.id))
+    before=target.role.code
+    before_codes = sorted(effective_permission_codes(target, db))
+    target.role_id=role.id; target.version += 1
+    after_codes = sorted(effective_permission_codes(target, db))
+    now = datetime.now(timezone.utc)
+    revoked_count = invalidate_user_sessions(db, target.id, now=now)
+    db.add(AuditLog(
+        branch_id=user.branch_id, actor_user_id=user.id, action_type='USER_ROLE_CHANGED',
+        entity_type='USER', entity_id=target.id, timestamp=now, reason='sessions invalidated',
+        before_json={'role':before,'permissions':before_codes},
+        after_json={'role':role.code,'permissions':after_codes,'sessions_invalidated':True},
+        context_json={'sessions_invalidated':True,'sessions_revoked':revoked_count,'note':'sessions invalidated'},
+        source_transaction_id=target.id,
+    ))
     db.commit(); return {'user_id':str(target.id),'role':role.code}
 
 @router.put('/users/{user_id}/permissions', response_model=UserListItemOut)
@@ -170,13 +203,31 @@ def update_user_permissions(
             raise HTTPException(400, f'Unknown permissions: {", ".join(unknown)}')
         codes = sorted(set(codes))
 
-    before = {'override_permissions': target.override_permissions if isinstance(target.override_permissions, list) else None}
+    before_effective = sorted(effective_permission_codes(target, db))
+    before = {
+        'override_permissions': target.override_permissions if isinstance(target.override_permissions, list) else None,
+        'effective_permissions': before_effective,
+    }
     target.override_permissions = codes
     target.version += 1
+    after_effective = sorted(effective_permission_codes(target, db))
+    now = datetime.now(timezone.utc)
+    revoked_count = invalidate_user_sessions(db, target.id, now=now)
     db.add(AuditLog(
-        branch_id=user.branch_id, actor_user_id=user.id, action_type='USER_PERMISSIONS_CHANGED',
-        entity_type='USER', entity_id=target.id, timestamp=datetime.now(timezone.utc),
-        before_json=before, after_json={'override_permissions': codes},
+        branch_id=user.branch_id, actor_user_id=user.id, action_type='USER_PERMISSIONS_EDITED',
+        entity_type='USER', entity_id=target.id, timestamp=now, reason='sessions invalidated',
+        before_json=before,
+        after_json={
+            'override_permissions': codes,
+            'effective_permissions': after_effective,
+            'sessions_invalidated': True,
+        },
+        context_json={
+            'user_id': str(target.id),
+            'sessions_invalidated': True,
+            'sessions_revoked': revoked_count,
+            'note': 'sessions invalidated',
+        },
         source_transaction_id=target.id,
     ))
     db.commit()

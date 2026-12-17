@@ -1,16 +1,39 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { login, API_BASE_URL } from '../../api/client';
 import { Icon } from '../../components/Icon';
 import { useShopProfile } from '../settings/ShopContext';
 import { ForgotPasswordModal } from './ForgotPasswordModal';
+import {
+  consumeSessionNotice,
+  PERMISSIONS_CHANGED_MESSAGE,
+  SESSION_ENDED_MESSAGE,
+} from '../../lib/sessionNotice';
 
-export function Login({onLogin}:{onLogin:(u:any)=>void}) {
+export function Login({onLogin,notice}:{onLogin:(u:any)=>void; notice?: string | null}) {
   const [username,setUsername]=useState('');
   const [password,setPassword]=useState('');
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
   const [showForgot,setShowForgot]=useState(false);
+  const [sessionNotice,setSessionNotice] = useState<string | null>(() =>
+    notice !== undefined ? notice : consumeSessionNotice(),
+  );
+
+  useEffect(() => {
+    if (notice !== undefined) setSessionNotice(notice);
+  }, [notice]);
+
+  useEffect(() => {
+    const onSessionExpired = (event: Event) => {
+      const detail = (event as CustomEvent<{ message?: string; reason?: string }>).detail;
+      const message = detail?.message
+        ?? (detail?.reason === 'permissions_changed' ? PERMISSIONS_CHANGED_MESSAGE : SESSION_ENDED_MESSAGE);
+      setSessionNotice(message);
+    };
+    window.addEventListener('ltpos:session-expired', onSessionExpired);
+    return () => window.removeEventListener('ltpos:session-expired', onSessionExpired);
+  }, []);
   const { getShopName, getLogoDataUrl } = useShopProfile();
   const shopName = getShopName();
   const logoUrl = getLogoDataUrl();
@@ -52,6 +75,7 @@ export function Login({onLogin}:{onLogin:(u:any)=>void}) {
             Forgot password?
           </button>
         </div>
+        {sessionNotice&&!error&&<div className="error login-error" role="alert">{sessionNotice}</div>}
         {error&&<div className="error login-error">{error}</div>}
         <button aria-label="Login" className="login-submit" disabled={busy||!username.trim()||!password}>{busy?'Signing in…':'Sign in to POS'} <span><Icon name="arrow-right" size={16} /></span></button>
         <div className="login-footer"><span>Server</span><b>{API_BASE_URL}</b></div>

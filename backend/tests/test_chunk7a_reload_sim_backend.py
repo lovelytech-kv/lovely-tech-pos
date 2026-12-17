@@ -352,6 +352,14 @@ def test_chunk7a_permission_grant_and_revoke_via_existing_users_mechanism(ctx7a)
         },
     )
     assert granted.status_code == 200, granted.text
+    # Chunk 13a — the permission edit invalidated the cashier's old session.
+    assert ctx7a["c"].get(f"{API}/permissions/mine", headers=headers).status_code == 401
+    relogin = ctx7a["c"].post(
+        f"{API}/auth/login",
+        json={"username": user["username"], "password": "Chunk7aUser#2026"},
+    )
+    assert relogin.status_code == 200, relogin.text
+    headers = {"Authorization": f"Bearer {relogin.json()['access_token']}"}
     allowed = ctx7a["c"].put(
         f"{API}/reload-sim/topups/{entry['id']}",
         headers=headers,
@@ -377,6 +385,13 @@ def test_chunk7a_permission_grant_and_revoke_via_existing_users_mechanism(ctx7a)
         json={"version": granted.json()["version"], "override_permissions": ["RELOAD_SIM_VIEW"]},
     )
     assert revoked.status_code == 200, revoked.text
+    assert ctx7a["c"].get(f"{API}/permissions/mine", headers=headers).status_code == 401
+    relogin2 = ctx7a["c"].post(
+        f"{API}/auth/login",
+        json={"username": user["username"], "password": "Chunk7aUser#2026"},
+    )
+    assert relogin2.status_code == 200, relogin2.text
+    headers = {"Authorization": f"Bearer {relogin2.json()['access_token']}"}
     denied_again = ctx7a["c"].put(
         f"{API}/reload-sim/topups/{entry['id']}",
         headers=headers,

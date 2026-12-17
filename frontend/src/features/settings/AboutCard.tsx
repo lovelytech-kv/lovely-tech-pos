@@ -157,7 +157,7 @@ export function AboutCard({ isAdmin = false }: { isAdmin?: boolean }) {
       }
     } catch (e) {
       const msg = (e as Error).message || 'Update check failed';
-      const sessionGone = /^(session expired or revoked|session locked due to inactivity|authentication required|user inactive)$/i.test(msg);
+      const sessionGone = /^(session expired or revoked|session locked due to inactivity|authentication required|user inactive|your permissions changed\. please login again\.)$/i.test(msg);
       if (sessionGone) {
         localStorage.removeItem('ltpos_token');
         localStorage.removeItem('ltpos_user');

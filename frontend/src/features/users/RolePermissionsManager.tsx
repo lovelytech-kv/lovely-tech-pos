@@ -4,6 +4,7 @@ import { Icon } from '../../components/Icon';
 import { useModal } from '../../ui/modals';
 import { toast } from '../../ui/toast';
 import { Modal } from '../../ui/Modal';
+import { notifyPermissionsChanged } from '../../hooks/useMyPermissions';
 
 type ServerRole = {
   role_id: string;
@@ -108,7 +109,8 @@ export function RolePermissionsManager({ onClose }: Props) {
         method: 'PUT',
         body: JSON.stringify({ permission_codes: drafts[role.role_id] ?? [] }),
       });
-      toast.success(`${role.name} permissions saved`);
+      toast.success(`${role.name} permissions saved. Active sessions invalidated — users must sign in again.`);
+      notifyPermissionsChanged();
       await load();
     } catch (e) {
       toast.error((e as Error).message || 'Could not save role permissions.');

@@ -6,6 +6,7 @@ import { toast } from '../../ui/toast';
 import { useModal } from '../../ui/modals';
 import { Icon } from '../../components/Icon';
 import { CategoryTypeManager } from './CategoryTypeManager';
+import { useMyPermissions } from '../../hooks/useMyPermissions';
 
 type ItemKind = 'POS' | 'REPAIR' | 'CONSUMABLE';
 type TrackingMethod = 'QUANTITY_FIFO' | 'INDIVIDUAL_UNIT' | 'IMEI';
@@ -101,6 +102,9 @@ function stockFilterMatch(filter: StockFilter, stock: number | null, threshold: 
 
 export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError: (message: string) => void }) {
   const modal = useModal();
+  const permissions = useMyPermissions();
+  const canAddItem = isAdmin || (permissions ?? []).some((code) => code === 'ITEM_ADD' || code === 'ITEM_EDIT');
+  const canEditItem = isAdmin || (permissions ?? []).includes('ITEM_EDIT');
   const [posRows, setPosRows] = useState<ItemRow[]>([]);
   const [repairRows, setRepairRows] = useState<ItemRow[]>([]);
   const [consumableRows, setConsumableRows] = useState<ItemRow[]>([]);
@@ -336,14 +340,14 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
           <div>
             <h2>Items</h2>
             <p className="muted">
-              {isAdmin
+              {canAddItem || canEditItem
                 ? 'Create or edit items, prices, barcodes, warranties and compatibility.'
                 : 'Read-only item master. Ask an Admin to create or edit items.'}
             </p>
           </div>
           <div className="button-row">
-            {isAdmin && <button className="ghost btn-sm" onClick={openMasterManager}>Manage Categories &amp; Types</button>}
-            {isAdmin && <button className="btn-primary" onClick={() => addItem()}><Icon name="plus" size={15} /> Add Item</button>}
+            {canEditItem && <button className="ghost btn-sm" onClick={openMasterManager}>Manage Categories &amp; Types</button>}
+            {canAddItem && <button className="btn-primary" onClick={() => addItem()}><Icon name="plus" size={15} /> Add Item</button>}
             <span className="feature-badge">FIFO • IMEI • BARCODE</span>
           </div>
         </div>
@@ -484,8 +488,8 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
         <div className="empty-state items-empty">
           <span className="items-empty-icon" aria-hidden="true"><Icon name="empty-box" size={40} /></span>
           <b>No items yet</b>
-          <span>{isAdmin ? 'Add your first item to start selling, tracking stock and scanning barcodes.' : 'Ask an Admin to add items to the shop.'}</span>
-          {isAdmin && <button className="btn-primary" onClick={() => addItem()}><Icon name="plus" size={15} /> Add First Item</button>}
+          <span>{canAddItem ? 'Add your first item to start selling, tracking stock and scanning barcodes.' : 'Ask an Admin to add items to the shop.'}</span>
+          {canAddItem && <button className="btn-primary" onClick={() => addItem()}><Icon name="plus" size={15} /> Add First Item</button>}
         </div>
       )}
 
@@ -538,7 +542,7 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
                     <span className="inv-card-price">{item.master_sale_price == null ? 'No price' : `Rs. ${money(item.master_sale_price)}`}</span>
                   </div>
                 </button>
-                {isAdmin && (
+                {canEditItem && (
                   item.is_active ? (
                     <button type="button" className="inv-card-edit" onClick={() => openItem(item)} aria-label={`Edit ${item.description}`}>
                       <span aria-hidden="true"><Icon name="edit-pencil" size={15} /></span> Edit
@@ -584,7 +588,7 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
                 <span className="items-list-category">{categoryNames.get(item.category_id) ?? 'Uncategorized'}</span>
                 <span className={`items-list-stock tone-${tone}`} title={stockTitle}>{stock === null ? '—' : `${stock} in stock`}</span>
                 <span className="items-list-price">{item.master_sale_price == null ? 'No price' : `Rs. ${money(item.master_sale_price)}`}</span>
-                {isAdmin && (
+                {canEditItem && (
                   item.is_active ? (
                     <button type="button" className="ghost btn-sm" onClick={() => openItem(item)}>Edit</button>
                   ) : (
@@ -624,7 +628,7 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
           masters={masters}
           brands={brands}
           phoneModels={phoneModels}
-          readOnly={!isAdmin}
+          readOnly={modalItem === 'new' ? !canAddItem : !canEditItem}
           onClose={closeModal}
           onSaved={load}
           onRefreshMasters={refreshMasters}

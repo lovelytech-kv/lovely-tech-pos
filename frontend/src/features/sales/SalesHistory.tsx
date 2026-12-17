@@ -9,6 +9,7 @@ import { todayLocal } from '../../utils/date';
 import { nowServer } from '../../lib/time';
 import { useShopProfile } from '../settings/ShopContext';
 import { buildReceiptHTML, loadDefaultTemplate, type PaperSize } from '../receipt/receiptTemplate';
+import { useMyPermissions } from '../../hooks/useMyPermissions';
 
 type Props = {
   isAdmin: boolean;
@@ -85,6 +86,8 @@ function customerText(name?: string | null, contact?: string | null): string {
 }
 
 export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
+  const permissions = useMyPermissions();
+  const canCreateReturn = isAdmin || (permissions ?? []).includes('RETURN_CREATE');
   const [filters, setFilters] = useState<Filters>({
     date_from: today(),
     date_to: today(),
@@ -637,9 +640,11 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
                 >
                   <Icon name="print" size={15} /> Print
                 </button>
-                <button type="button" className="btn-sm" onClick={goToReturn}>
-                  <Icon name="return-undo" size={15} /> Return
-                </button>
+                {canCreateReturn && (
+                  <button type="button" className="btn-sm" onClick={goToReturn}>
+                    <Icon name="return-undo" size={15} /> Return
+                  </button>
+                )}
                 {isAdmin && !selectedItem.is_voided && (
                   <button
                     type="button"

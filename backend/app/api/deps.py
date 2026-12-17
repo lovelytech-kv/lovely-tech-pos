@@ -10,9 +10,11 @@ from app.core.logging import set_user_id
 from app.db.session import get_session_factory
 from app.models.auth import UserSession
 from app.models.master import User, Permission, RolePermission
+from app.models.security import AuditLog
 from app.services.session_settings import get_session_settings
 
 bearer = HTTPBearer(auto_error=False)
+PERMISSION_CHANGED_DETAIL = "Your permissions changed. Please login again."
 
 def db_session():
     db = get_session_factory()()
@@ -35,14 +37,45 @@ def issue_session(db: Session, user: User) -> tuple[str, datetime]:
     db.add(UserSession(user_id=user.id, token_hash=token_hash(raw), created_at=now, expires_at=expires, last_seen_at=now))
     return raw, expires
 
+def _revoked_by_permission_change(db: Session, session: UserSession, user: User) -> bool:
+    """True when ``session`` was revoked by a permission/role edit.
+
+    The session table intentionally has no extra migration-backed reason
+    column, so we compare the exact revocation timestamp with the audit rows
+    written by the permission endpoints in the same transaction.
+    """
+    if session.revoked_at is None:
+        return False
+    rows = db.execute(
+        select(AuditLog.action_type, AuditLog.entity_id, AuditLog.context_json).where(
+            AuditLog.timestamp == session.revoked_at,
+            AuditLog.action_type.in_(
+                ("USER_PERMISSIONS_EDITED", "ROLE_PERMISSIONS_EDITED", "USER_ROLE_CHANGED")
+            ),
+        )
+    ).all()
+    for action_type, entity_id, context in rows:
+        if action_type in ("USER_PERMISSIONS_EDITED", "USER_ROLE_CHANGED"):
+            if entity_id == session.user_id:
+                return True
+        elif action_type == "ROLE_PERMISSIONS_EDITED":
+            if isinstance(context, dict) and str(context.get("role_id")) == str(user.role_id):
+                return True
+    return False
+
+
 def current_user(request: Request, credentials: HTTPAuthorizationCredentials = Depends(bearer), db: Session = Depends(db_session)) -> User:
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
     now = datetime.now(timezone.utc)
     session = db.scalar(select(UserSession).where(UserSession.token_hash == token_hash(credentials.credentials)))
-    if session is None or session.revoked_at is not None or session.expires_at <= now:
+    if session is None or session.expires_at <= now:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session expired or revoked")
     user = db.get(User, session.user_id)
+    if session.revoked_at is not None:
+        if user is not None and _revoked_by_permission_change(db, session, user):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=PERMISSION_CHANGED_DETAIL)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session expired or revoked")
     if user is None or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User inactive")
     # Correlation only; never the token or password. Request.state is shared

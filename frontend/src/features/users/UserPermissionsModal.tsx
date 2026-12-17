@@ -3,6 +3,7 @@ import { api, currentUser } from '../../api/client';
 import { Icon } from '../../components/Icon';
 import { toast } from '../../ui/toast';
 import { Modal } from '../../ui/Modal';
+import { notifyPermissionsChanged } from '../../hooks/useMyPermissions';
 import type { UserRow } from './UserManagement';
 
 type PermissionDef = {
@@ -113,7 +114,10 @@ export function UserPermissionsModal({ user, onClose, onSuccess }: Props) {
           }),
         },
       );
-      toast.success(useRoleDefaults ? 'Permissions reset to role defaults' : 'User permissions saved');
+      toast.success(
+        `${useRoleDefaults ? 'Permissions reset to role defaults' : 'User permissions saved'}. Active sessions invalidated — user must sign in again.`,
+      );
+      notifyPermissionsChanged();
       onSuccess();
     } catch (e) {
       const msg = (e as Error).message || 'Could not save permissions';

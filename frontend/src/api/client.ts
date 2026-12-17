@@ -1,6 +1,12 @@
 import { getApiBaseUrl, verifyManualServer, getManualOverride, setManualOverride, clearManualOverride } from '../services/discovery';
 import { logger } from '../lib/logger';
 import { reportApiError, setErrorReportEndpointProvider } from '../lib/errorReporter';
+import {
+  clearSessionNotice,
+  setSessionNotice,
+  SESSION_ENDED_MESSAGE,
+  PERMISSIONS_CHANGED_MESSAGE,
+} from '../lib/sessionNotice';
 
 // Chunk 20 — report crashes to the server that owns the business API. On a
 // CLIENT laptop this resolves to the remote SERVER, never the local laptop DB.
@@ -15,6 +21,29 @@ let _initError: Error | null = null;
 
 // H16 — keep the bearer token in memory; sessionStorage is only a page-reload fallback.
 let _token: string | null = null;
+
+// Chunk 13a — a 401 clears the session and tells the login screen why, so the
+// operator sees "permissions changed" after an admin edit forces re-login.
+function noticeForUnauthorized(detail: unknown): string {
+  const text = typeof detail === 'string' ? detail : '';
+  if (/permission/i.test(text)) return PERMISSIONS_CHANGED_MESSAGE;
+  return SESSION_ENDED_MESSAGE;
+}
+
+function handleUnauthorized(path: string, detail: unknown): void {
+  if (path === '/auth/login') return;
+  const message = noticeForUnauthorized(detail);
+  setSessionNotice(message);
+  clearStoredToken();
+  localStorage.removeItem('ltpos_user');
+  window.dispatchEvent(new CustomEvent('ltpos:session-expired', {
+    detail: {
+      message,
+      reason: /permission/i.test(String(detail ?? '')) ? 'permissions_changed' : 'session_expired',
+      detail: typeof detail === 'string' ? detail : undefined,
+    },
+  }));
+}
 
 function readStoredToken(): string | null {
   if (_token !== null) return _token;
@@ -373,9 +402,7 @@ async function requestAtBase<T>(baseUrl: string, path: string, options: ApiOptio
       }
     }
     if (res.status === 401 && !skipAuthLogout) {
-      clearStoredToken();
-      localStorage.removeItem('ltpos_user');
-      window.dispatchEvent(new CustomEvent('ltpos:session-expired'));
+      handleUnauthorized(path, body?.detail);
     }
     if (!res.ok) {
       if (isProxyGatewayFailure(res.status, text)) {
@@ -423,16 +450,14 @@ export async function apiBlob(path: string, options: ApiOptions = {}): Promise<B
   try {
     const res = await fetch(`${baseUrl}${path}`, {...fetchOptions, headers, signal: abortScope.signal});
     setServerStatus('online');
-    if (res.status === 401 && !skipAuthLogout) {
-      clearStoredToken();
-      localStorage.removeItem('ltpos_user');
-      window.dispatchEvent(new CustomEvent('ltpos:session-expired'));
-    }
     if (!res.ok) {
       const text = await res.text();
       let body: any = {};
       if (text) {
         try { body = JSON.parse(text); } catch { /* plain-text error body */ }
+      }
+      if (res.status === 401 && !skipAuthLogout) {
+        handleUnauthorized(path, body?.detail);
       }
       if (isProxyGatewayFailure(res.status, text)) {
         setServerStatus('offline');
@@ -498,6 +523,7 @@ export async function login(username: string, password: string): Promise<LoginRe
     throw new Error('Login reply was incomplete. Check the server address and that client/server versions match.');
   }
   _token = result.access_token;
+  clearSessionNotice();
   sessionStorage.setItem('ltpos_token', result.access_token);
   localStorage.removeItem('ltpos_token');
   // L2: never duplicate the bearer token inside the cached user object.
