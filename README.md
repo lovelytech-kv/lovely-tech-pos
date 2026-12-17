@@ -8,10 +8,13 @@ laptop and one or more CLIENT laptops, and it keeps working without an internet
 connection. Sales, stock, repairs, warranty, purchases, cash control, reports
 and backups are managed from one app.
 
-> **Release status:** v1.0.0 is built and release-ready. Shop go-live is a
-> separate operational step; follow the
-> [Deployment & Disaster Recovery Guide](docs/DEPLOYMENT_DR.md) before the
-> first real sale.
+> **Release status:** v1.0.0 is feature-complete through Chunks 1–10a and is
+> verified by backend pytest, frontend Vitest and the Playwright acceptance
+> suite (run by CI before the installer build). The final version/installer
+> packaging is completed in the Final release chunk; shop go-live is a separate
+> operational step. Follow the
+> [Deployment & Disaster Recovery Guide](docs/DEPLOYMENT_DR.md) and
+> [Deployment Checklist](docs/DEPLOYMENT_CHECKLIST.md) before the first real sale.
 
 ---
 
@@ -86,11 +89,21 @@ cd backend
 python -m pytest -q
 
 cd ..\frontend
-npm test
+npm test -- --run
+npm run build
+
+# Playwright acceptance suite (isolated lovely_tech_e2e_test DB, Chromium headless)
+cd ..
+python scripts/e2e_prepare_db.py --reset
+cd frontend
+npx playwright install chromium   # first time only
+npm run e2e
 ```
 
 > Never run destructive tests against the live shop database. Backend tests
-> require a database whose name contains `test`.
+> require a database whose name contains `test`; the Playwright suite prepares
+> and uses only `lovely_tech_e2e_test` (its `--reset` guard requires a name
+> containing both `e2e` and `test`). See [E2E Testing](docs/E2E_TESTING.md).
 
 ---
 
@@ -105,7 +118,9 @@ npm test
 | [Google Drive Setup](docs/gdrive-setup.md) | Owner / IT | rclone, Drive remote, schedule, account change |
 | [Restore Drill](docs/restore-drill.md) | IT | How the drill works and how to read a PASS/FAIL |
 | [Release Checklist](docs/release-checklist.md) | IT | Pre-deploy and post-deploy checks for code releases |
-| [Project State](docs/PROJECT_STATE.md) | Maintainer | Internal architecture, decisions and roadmap history |
+| [Deployment Checklist](docs/DEPLOYMENT_CHECKLIST.md) | IT / Owner | Backup, migration, verification and rollback steps for shop updates |
+| [E2E Testing](docs/E2E_TESTING.md) | Developer / Maintainer | Local and CI Playwright runs, coverage map, adding new tests |
+| [Project State](docs/PROJECT_STATE.md) | Maintainer | Internal architecture, decisions, audit status and roadmap history |
 | [Security Audit](docs/audit-2026-11-17.md) | Maintainer | Historical audit findings and fixes |
 
 ---
@@ -124,44 +139,63 @@ npm test
 ### Inventory and purchasing
 
 - Categories, item types, brands, models, barcodes and warranty defaults.
-- Serialized phone stock tracked by IMEI.
-- FIFO cost layers; purchase costs are Admin-only.
+- Item hierarchy with item kinds (POS, Repair, Consumable) and compatibility.
+- Unit tracking: quantity FIFO, individual units with auto unit codes, and
+  IMEI/serialized phones; available-unit picker and non-FIFO Admin override.
+- FIFO cost layers; purchase costs are Admin-only and hidden from cashiers.
 - Low-stock thresholds and dashboard alerts.
-- Stock adjustments, damage/loss records and audited purchase corrections.
+- Stock adjustments, damage/loss records and audited purchase corrections
+  (cost, date and quantity replay updates existing FIFO allocations).
+- Hold bills for POS sales and purchase entry (server-persisted, resumable).
 
 ### Repairs and warranty
 
-- Repair intake with device, fault, accessories, estimate and advance payment.
+- Repair intake with device, fault, accessories, optional IMEI/serial,
+  estimate and advance payment.
 - Status workflow from Received to Delivered.
-- Parts consumption from FIFO stock.
-- Final amount, labour, payments and repair warranty.
-- Warranty claims workspace.
+- Parts consumption from FIFO stock, including unit-tracked parts and
+  good/damaged part removal with Admin damage review.
+- Consumables classified as internal-use stock used during repairs.
+- Final amount, labour, payments, Admin payment reversal and repair warranty.
+- Warranty claims workspace with supplier decisions, replacements at original
+  FIFO cost, shop-held damage write-off and customer-keeps-item outcomes.
 
 ### Returns
 
-- Return by original invoice, with good/damaged condition.
+- Return by original invoice, with good/damaged condition and return charges.
 - Partial refunds with idempotent payment recording.
-- Exchange linked to a replacement sale.
+- Atomic exchanges (return + replacement sale + link) with single or split
+  payments, rollback on failure and double-link protection.
+- Return/exchange timestamps are server-authoritative; Admin overrides require
+  re-authentication and are audited.
 
 ### Cash and finance
 
 - Day Start with denomination count.
-- Shift End and Day End with a required reason.
-- Reloads and other cash-in entries.
+- Cashier Shift End (handover) and Admin Continue/Day End with a mandatory
+  reason; Admin reopening requires re-authentication. No automatic Shift End
+  close (documented D-06 deviation — see `docs/PROJECT_STATE.md`).
+- Reloads and other cash-in entries, including the Reload & SIM workspace.
 - Movement ledger as the source of truth for financial reports.
-- Profit, cash flow, cash in hands, cash drawer, purchases, repairs,
-  warranty and stock reports.
+- Profit separation report split by Accessories, Phones, Repair, Consumables
+  and Damage/Loss, plus profit, cash flow, cash in hands, cash drawer,
+  purchases, repairs, warranty and stock reports.
 - Custom report builder with Excel/PDF export.
 
 ### Operations
 
-- Admin and cashier roles with server-enforced permissions.
+- Admin and cashier roles with server-enforced permissions and per-user
+  permission overrides (complete effective set, resettable to role defaults).
 - Audit log for sensitive changes and Admin re-authentication.
 - Automatic error logging with a resolve workflow.
 - Nightly local backups and optional Google Drive copies.
 - Restore drill that validates a backup without touching live data.
 - Windows startup registration and GitHub update checks.
 - Light / dark / system themes and English/Sinhala-friendly workflows.
+- Restrictive Tauri Content-Security-Policy in `tauri.conf.json`
+  (`app.security.csp`) while allowing LAN HTTP API/discovery and data: logos.
+- Note: the custom title bar + one-shot close (Chunk 10b) is on a separate
+  branch and is not included in this branch/main yet.
 
 ---
 
@@ -263,9 +297,12 @@ The Windows installer is built in GitHub Actions by
 
 1. PyInstaller builds the backend.
 2. Vite builds the frontend.
-3. The workflow downloads EnterpriseDB's portable PostgreSQL x64 binaries
+3. The workflow runs the Playwright E2E suite against a temporary PostgreSQL
+   cluster and isolated `lovely_tech_e2e_test` database; the build fails if E2E
+   fails (traces/reports are uploaded on failure).
+4. The workflow downloads EnterpriseDB's portable PostgreSQL x64 binaries
    (binaries are not committed; see `backend/pgsql/README.md`).
-4. Tauri builds the per-machine NSIS installer with the backend and `pgsql/`
+5. Tauri builds the per-machine NSIS installer with the backend and `pgsql/`
    bundled inside.
 
 Push a tag that matches `desktop/tauri/tauri.conf.json`:
