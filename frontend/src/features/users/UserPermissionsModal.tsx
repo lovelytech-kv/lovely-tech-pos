@@ -132,7 +132,7 @@ export function UserPermissionsModal({ user, onClose, onSuccess }: Props) {
         <div className="modal-header">
           <div>
             <h3 style={{ margin: 0 }}>Edit Permissions — {user.display_name}</h3>
-            <p className="muted" style={{ margin: '0.2rem 0 0', fontSize: '0.8rem' }}>
+            <p className="muted" style={{ margin: '0.2rem 0 0', fontSize: 'var(--text-sm)' }}>
               Role: <b>{user.role}</b>. Overrides replace the role grants for this user only.
             </p>
           </div>
@@ -170,7 +170,7 @@ export function UserPermissionsModal({ user, onClose, onSuccess }: Props) {
               {groups.map(([group, rows]) => (
                 <section key={group}>
                   <div className="settings-section-divider" style={{ margin: '0.25rem 0 0.4rem' }} />
-                  <b style={{ fontSize: '0.82rem' }}>{group}</b>
+                  <b style={{ fontSize: 'var(--text-sm)' }}>{group}</b>
                   <div className="permission-grid" style={{ marginTop: '0.35rem' }}>
                     {rows.map((permission) => (
                       <label
@@ -204,7 +204,7 @@ export function UserPermissionsModal({ user, onClose, onSuccess }: Props) {
               disabled={busy}
               className={submitAttempted && !adminPassword.trim() ? 'input-error' : ''}
             />
-            <small className="muted" style={{ fontSize: '0.7rem' }}>
+            <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>
               {effective.length} permission{effective.length === 1 ? '' : 's'} will apply after saving.
             </small>
           </div>

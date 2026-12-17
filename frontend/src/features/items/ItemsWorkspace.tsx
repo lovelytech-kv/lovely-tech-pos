@@ -377,7 +377,7 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
         >
           <Icon name="package" size={16} /> Consumables
         </button>
-        <span className="muted" style={{ fontSize: '0.78rem', marginLeft: 'auto' }}>
+        <span className="muted" style={{ fontSize: 'var(--text-xs)', marginLeft: 'auto' }}>
           {itemKind === 'POS'
             ? 'Products sold from the POS search.'
             : itemKind === 'REPAIR'
@@ -2068,7 +2068,7 @@ function ItemFormModal({
                   <input type="checkbox" checked={newTypeSerialized} onChange={(event) => setNewTypeSerialized(event.target.checked)} />
                   Serialized / IMEI (one unique serial per unit)
                 </label>
-                <p className="muted" style={{ margin: 0, fontSize: '0.78rem' }}>The code is generated from the name. Open Advanced only when you need a specific code.</p>
+                <p className="muted" style={{ margin: 0, fontSize: 'var(--text-xs)' }}>The code is generated from the name. Open Advanced only when you need a specific code.</p>
               </>
             )}
 

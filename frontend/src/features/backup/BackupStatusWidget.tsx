@@ -84,7 +84,7 @@ export function BackupStatusWidget({
       style={{ padding: '1rem' }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-        <h3 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 700, letterSpacing: '-0.02em' }}>Backup Status</h3>
+        <h3 style={{ margin: 0, fontSize: 'var(--text-sm)', fontWeight: 700, letterSpacing: '-0.02em' }}>Backup Status</h3>
         {onClose && (
           <button
             type="button"
@@ -99,10 +99,10 @@ export function BackupStatusWidget({
       </div>
 
       {loading && !status ? (
-        <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}><span className="spinner" /> Checking backups…</p>
+        <p className="muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}><span className="spinner" /> Checking backups…</p>
       ) : error ? (
         <div>
-          <p className="muted" style={{ margin: '0 0 0.5rem', fontSize: '0.85rem' }}>
+          <p className="muted" style={{ margin: '0 0 0.5rem', fontSize: 'var(--text-sm)' }}>
             Backup status unavailable. {error}
           </p>
           <button type="button" className="btn-secondary btn-sm" onClick={load}>Retry</button>
@@ -125,7 +125,7 @@ export function BackupStatusWidget({
           </div>
           {isAdmin && (
             <div style={{ marginTop: '0.5rem', textAlign: 'right' }}>
-              <button type="button" className="ghost" onClick={() => onNavigate('Backup')} style={{ fontSize: '0.75rem' }}>
+              <button type="button" className="ghost" onClick={() => onNavigate('Backup')} style={{ fontSize: 'var(--text-xs)' }}>
                 Manage backups →
               </button>
             </div>

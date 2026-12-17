@@ -107,14 +107,14 @@ export function UserEditModal({ user, onClose, onSuccess }: Props) {
                 onBlur={() => { markTouched('discount'); const n = Number(discount); if (discount === '' || !Number.isFinite(n)) setDiscount('0'); else if (n < 0) setDiscount('0'); else if (n > 100) setDiscount('100'); }}
                 className={showError('discount') ? 'input-error' : ''}
               />
-              <small className="muted" style={{ fontSize: '0.7rem' }}>0–100 (percentage)</small>
+              <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>0–100 (percentage)</small>
               {showError('discount') && <span className="field-error">{inlineErrs.discount}</span>}
             </div>
           )}
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.85rem' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--text-sm)' }}>
             <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} /> Active
           </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.85rem' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--text-sm)' }}>
             <input type="checkbox" checked={mustChange} onChange={(e) => setMustChange(e.target.checked)} /> Must change password on next login
           </label>
           <div className="field">
@@ -127,7 +127,7 @@ export function UserEditModal({ user, onClose, onSuccess }: Props) {
               autoComplete="off"
               className={showError('adminPassword') ? 'input-error' : ''}
             />
-            <small className="muted" style={{ fontSize: '0.7rem' }}>Required to confirm this action</small>
+            <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>Required to confirm this action</small>
             {showError('adminPassword') && <span className="field-error">{serverErr('adminPassword') || inlineErrs.adminPassword}</span>}
           </div>
         </div>

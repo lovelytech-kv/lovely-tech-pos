@@ -618,7 +618,7 @@ export function InvoiceTemplateEditor({ isAdmin, mode = 'inline', onClose }: {
                 <button type="button" className="btn-secondary" onClick={() => void resetToDefaults()} disabled={saving}>
                   Reset to defaults
                 </button>
-                {dirty && <span className="muted" style={{ fontSize: '0.75rem', alignSelf: 'center' }}>Unsaved changes</span>}
+                {dirty && <span className="muted" style={{ fontSize: 'var(--text-xs)', alignSelf: 'center' }}>Unsaved changes</span>}
               </div>
             </div>
 
@@ -647,7 +647,7 @@ export function InvoiceTemplateEditor({ isAdmin, mode = 'inline', onClose }: {
                   )
                   : <p className="muted" style={{ padding: '1rem' }}>{previewDraft ? 'Preparing preview…' : 'Preview unavailable.'}</p>}
               </div>
-              <p className="muted" style={{ fontSize: '0.7rem', margin: '0.4rem 0 0' }}>
+              <p className="muted" style={{ fontSize: 'var(--text-xs)', margin: '0.4rem 0 0' }}>
                 Preview updates 300ms after the last change and always prints on white paper.
               </p>
             </div>

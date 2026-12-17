@@ -211,7 +211,7 @@ export function PitrRestoreDialog({ onClose }: Props) {
                     disabled={busy}
                     autoComplete="off"
                   />
-                  <small className="muted" style={{ fontSize: '0.7rem' }}>
+                  <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>
                     {replaceText === 'RESTORE' ? <><Icon name="check" size={12} /> Matches</> : 'Must type exactly: RESTORE'}
                   </small>
                 </div>
@@ -227,8 +227,8 @@ export function PitrRestoreDialog({ onClose }: Props) {
               >
                 <b><Icon name="check" size={15} /> PITR plan ready</b>
                 <p style={{ margin: '0.3rem 0' }}>Run this command in ELEVATED PowerShell:</p>
-                <pre style={{ background: 'rgba(0, 0, 0, 0.05)', padding: '0.5rem', borderRadius: 6, fontSize: '0.72rem', overflowX: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>{result}</pre>
-                <p style={{ margin: '0.3rem 0 0', fontSize: '0.75rem' }}>
+                <pre style={{ background: 'rgba(0, 0, 0, 0.05)', padding: '0.5rem', borderRadius: 6, fontSize: 'var(--text-xs)', overflowX: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>{result}</pre>
+                <p style={{ margin: '0.3rem 0 0', fontSize: 'var(--text-xs)' }}>
                   The UI does NOT auto-execute. Copy → Run manually.
                 </p>
               </div>
@@ -250,7 +250,7 @@ export function PitrRestoreDialog({ onClose }: Props) {
               border: 0,
               borderRadius: 8,
               fontWeight: 700,
-              fontSize: '0.85rem',
+              fontSize: 'var(--text-sm)',
               cursor: canSubmit ? 'pointer' : 'not-allowed',
               opacity: 1,
               visibility: 'visible',

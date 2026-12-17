@@ -277,7 +277,7 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
         <div className="loading-overlay" aria-live="polite">
           <div style={{ display: 'grid', placeItems: 'center', gap: 8 }}>
             <span className="spinner spinner-lg" />
-            <span style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>Loading error logs…</span>
+            <span style={{ fontSize: 'var(--text-sm)', color: 'var(--muted)' }}>Loading error logs…</span>
           </div>
         </div>
       )}

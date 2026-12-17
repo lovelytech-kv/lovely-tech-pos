@@ -117,7 +117,7 @@ export function RecoveryCodesDisplay({
 
       {onContinue && (
         <>
-          <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', fontSize: '0.85rem', marginTop: '1rem' }}>
+          <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', fontSize: 'var(--text-sm)', marginTop: '1rem' }}>
             <input
               type="checkbox"
               checked={saved}

@@ -185,21 +185,21 @@ export function RestoreFlow({ onComplete, onCancel }: Props) {
     return (
       <div className="restore-flow">
         <div className="restore-step">
-          <h2 style={{ fontSize: '1.2rem', margin: '0 0 0.5rem' }}>Restore from backup</h2>
-          <p className="muted" style={{ fontSize: '0.85rem', margin: 0 }}>Choose where your backup file is stored.</p>
+          <h2 style={{ fontSize: 'var(--text-xl)', margin: '0 0 0.5rem' }}>Restore from backup</h2>
+          <p className="muted" style={{ fontSize: 'var(--text-sm)', margin: 0 }}>Choose where your backup file is stored.</p>
           <div className="restore-source-cards">
             <button type="button" className="restore-source-card" onClick={() => setStep('R2')}>
               <div className="restore-source-icon"><Icon name="folder" size={22} /></div>
               <div style={{ textAlign: 'left' }}>
                 <b>Upload from file</b>
-                <p className="muted" style={{ margin: '0.2rem 0 0', fontSize: '0.78rem' }}>Select a .ltbak file from USB or local disk</p>
+                <p className="muted" style={{ margin: '0.2rem 0 0', fontSize: 'var(--text-xs)' }}>Select a .ltbak file from USB or local disk</p>
               </div>
             </button>
             <button type="button" className="restore-source-card" disabled>
               <div className="restore-source-icon"><Icon name="cloud" size={22} /></div>
               <div style={{ textAlign: 'left' }}>
                 <b>Google Drive</b>
-                <p className="muted" style={{ margin: '0.2rem 0 0', fontSize: '0.78rem' }}>Available in Chunk 14c</p>
+                <p className="muted" style={{ margin: '0.2rem 0 0', fontSize: 'var(--text-xs)' }}>Available in Chunk 14c</p>
               </div>
             </button>
           </div>
@@ -215,8 +215,8 @@ export function RestoreFlow({ onComplete, onCancel }: Props) {
     return (
       <div className="restore-flow">
         <div className="restore-step">
-          <h2 style={{ fontSize: '1.2rem', margin: '0 0 0.5rem' }}>Select backup file</h2>
-          <p className="muted" style={{ fontSize: '0.85rem', margin: 0 }}>Choose a .ltbak file. Max size: 500 MB.</p>
+          <h2 style={{ fontSize: 'var(--text-xl)', margin: '0 0 0.5rem' }}>Select backup file</h2>
+          <p className="muted" style={{ fontSize: 'var(--text-sm)', margin: 0 }}>Choose a .ltbak file. Max size: 500 MB.</p>
 
           <div
             className={`restore-file-drop ${file ? 'has-file' : ''}`}
@@ -245,7 +245,7 @@ export function RestoreFlow({ onComplete, onCancel }: Props) {
               </div>
             ) : (
               <div>
-                <div style={{ fontSize: '2rem' }}><Icon name="folder" size={32} /></div>
+                <div style={{ fontSize: 'var(--text-3xl)' }}><Icon name="folder" size={32} /></div>
                 <b>Click to select file</b>
                 <p className="muted" style={{ margin: 0 }}>or drag and drop</p>
               </div>
@@ -276,7 +276,7 @@ export function RestoreFlow({ onComplete, onCancel }: Props) {
                 {showEmergency ? <Icon name="eye-off" size={16} /> : <Icon name="eye" size={16} />}
               </button>
             </div>
-            <small className="muted" style={{ fontSize: '0.7rem' }}>{emergencyKey.length}/255</small>
+            <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{emergencyKey.length}/255</small>
           </div>
 
           {error && <div className="modal-error-banner">{error}</div>}
@@ -295,8 +295,8 @@ export function RestoreFlow({ onComplete, onCancel }: Props) {
     return (
       <div className="restore-flow">
         <div className="restore-step">
-          <h2 style={{ fontSize: '1.2rem', margin: '0 0 0.5rem' }}>Confirm restore</h2>
-          <p className="muted" style={{ fontSize: '0.85rem', margin: 0 }}>Review the backup details before restoring.</p>
+          <h2 style={{ fontSize: 'var(--text-xl)', margin: '0 0 0.5rem' }}>Confirm restore</h2>
+          <p className="muted" style={{ fontSize: 'var(--text-sm)', margin: 0 }}>Review the backup details before restoring.</p>
 
           <div className="restore-metadata">
             <div><small>Backup date</small><b>{metadata?.backup_date ? new Date(metadata.backup_date).toLocaleString() : 'Not available'}</b></div>
@@ -388,7 +388,7 @@ export function RestoreFlow({ onComplete, onCancel }: Props) {
                 disabled={restoring}
                 autoComplete="off"
               />
-              <small className="muted" style={{ fontSize: '0.7rem' }}>{replaceText === 'REPLACE' ? <><Icon name="success-check" size={14} /> Matches — confirmation enabled</> : 'Must type exactly: REPLACE'}</small>
+              <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{replaceText === 'REPLACE' ? <><Icon name="success-check" size={14} /> Matches — confirmation enabled</> : 'Must type exactly: REPLACE'}</small>
             </div>
           )}
 
@@ -408,11 +408,11 @@ export function RestoreFlow({ onComplete, onCancel }: Props) {
     <div className="restore-flow">
       <div className="restore-step restore-success">
         <div style={{ width: 64, height: 64, borderRadius: '50%', background: 'rgba(22, 163, 74, 0.15)', color: '#16a34a', display: 'grid', placeItems: 'center', margin: '0 auto 1rem' }}><Icon name="success-check" size={36} /></div>
-        <h2 style={{ fontSize: '1.35rem', margin: '0 0 0.5rem' }}>Restore complete</h2>
+        <h2 style={{ fontSize: 'var(--text-2xl)', margin: '0 0 0.5rem' }}>Restore complete</h2>
         {successData?.shop_name ? <p className="muted" style={{ margin: '0 0 0.4rem' }}>Shop: <b style={{ color: 'var(--text)' }}>{successData.shop_name}</b></p> : null}
         <p className="muted" style={{ margin: '0 0 0.4rem' }}>Log in with your previous admin credentials.</p>
-        {successData?.safety_backup ? <p className="muted" style={{ fontSize: '0.72rem', margin: '0.4rem 0 0', wordBreak: 'break-all' }}>Safety backup: {successData.safety_backup}</p> : null}
-        <p className="muted" style={{ fontSize: '0.72rem', margin: '0.4rem 0 0' }}>Restore event logged in audit trail.</p>
+        {successData?.safety_backup ? <p className="muted" style={{ fontSize: 'var(--text-xs)', margin: '0.4rem 0 0', wordBreak: 'break-all' }}>Safety backup: {successData.safety_backup}</p> : null}
+        <p className="muted" style={{ fontSize: 'var(--text-xs)', margin: '0.4rem 0 0' }}>Restore event logged in audit trail.</p>
       </div>
       <div className="setup-actions" style={{ justifyContent: 'center' }}>
         <button type="button" className="btn-primary" onClick={onComplete}>Go to Login <Icon name="arrow-right" size={16} /></button>

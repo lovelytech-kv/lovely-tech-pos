@@ -16,7 +16,7 @@ const inputStyle: React.CSSProperties = {
   borderRadius: 8,
   background: 'var(--surface)',
   color: 'var(--text)',
-  fontSize: '0.875rem',
+  fontSize: 'var(--text-sm)',
   width: '100%',
 };
 
@@ -151,7 +151,7 @@ export function StartupSettings({ isAdmin }: { isAdmin: boolean }) {
       <div className="glass-panel settings-card" style={{ gridColumn: '1 / -1' }}>
         <div className="settings-card-title"><div><h3>Windows Startup</h3><p className="muted">Could not read this machine's startup setting.</p></div><span className="settings-symbol"><Icon name="monitor" size={20} /></span></div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-          <p className="muted" style={{ margin: 0, fontSize: '0.8rem' }}>{loadError || 'Startup settings unavailable'}</p>
+          <p className="muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>{loadError || 'Startup settings unavailable'}</p>
           <button type="button" className="btn-secondary" onClick={() => void load()}>Retry</button>
         </div>
       </div>
@@ -205,22 +205,22 @@ export function StartupSettings({ isAdmin }: { isAdmin: boolean }) {
       </label>
 
       {status.error && (
-        <p role="alert" style={{ margin: '0.6rem 0 0', color: 'var(--color-danger)', fontSize: '0.78rem' }}>
+        <p role="alert" style={{ margin: '0.6rem 0 0', color: 'var(--color-danger)', fontSize: 'var(--text-xs)' }}>
           <Icon name="warning-triangle" size={13} /> {status.error}
         </p>
       )}
       {isServer && supported && (
-        <p className="muted" style={{ margin: '0.6rem 0 0', fontSize: '0.72rem' }}>
+        <p className="muted" style={{ margin: '0.6rem 0 0', fontSize: 'var(--text-xs)' }}>
           Backend startup task: <b>{status.scheduled_task_present ? `registered (${status.scheduled_task_name})` : 'not registered'}</b>.
         </p>
       )}
       {!isAdmin && (
-        <p className="muted" style={{ margin: '0.6rem 0 0', fontSize: '0.75rem' }}>
+        <p className="muted" style={{ margin: '0.6rem 0 0', fontSize: 'var(--text-xs)' }}>
           Only an administrator can change this setting. Current state: <b>{label}</b>.
         </p>
       )}
       {isAdmin && supported && (
-        <p className="muted" style={{ margin: '0.6rem 0 0', fontSize: '0.72rem' }}>
+        <p className="muted" style={{ margin: '0.6rem 0 0', fontSize: 'var(--text-xs)' }}>
           Disable this if the POS should only be opened manually. The setting is stored on this computer, not in the shop database.
         </p>
       )}
@@ -235,7 +235,7 @@ export function StartupSettings({ isAdmin }: { isAdmin: boolean }) {
         >
           <div className="glass-panel" style={{ width: '100%', maxWidth: 420, padding: '1.25rem', display: 'grid', gap: '0.75rem' }}>
             <h3 style={{ margin: 0 }}>{pendingEnabled ? 'Enable' : 'Disable'} Windows autostart</h3>
-            <p className="muted" style={{ margin: 0, fontSize: '0.8rem' }}>
+            <p className="muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>
               {pendingEnabled
                 ? 'Lovely Tech POS will open automatically after this Windows user signs in.'
                 : 'Lovely Tech POS will no longer open automatically after sign-in.'}
@@ -251,7 +251,7 @@ export function StartupSettings({ isAdmin }: { isAdmin: boolean }) {
               disabled={saving}
               style={inputStyle}
             />
-            {saveError && <p role="alert" style={{ margin: 0, color: 'var(--color-danger)', fontSize: '0.8rem' }}>{saveError}</p>}
+            {saveError && <p role="alert" style={{ margin: 0, color: 'var(--color-danger)', fontSize: 'var(--text-sm)' }}>{saveError}</p>}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
               <button type="button" className="btn-ghost" onClick={cancelPrompt} disabled={saving}>Cancel</button>
               <button type="button" className="btn-primary" onClick={() => void confirmToggle()} disabled={saving}>

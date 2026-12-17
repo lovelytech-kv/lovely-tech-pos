@@ -98,10 +98,10 @@ export function RecoveryCodesPanel({ isAdmin }: { isAdmin: boolean }) {
             }}
           >
             <div>
-              <div style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--text)' }}>
-                {status?.remaining ?? 0} <span style={{ fontSize: '0.85rem', color: 'var(--muted)', fontWeight: 400 }}>of {status?.total ?? 0} remaining</span>
+              <div style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: 'var(--text)' }}>
+                {status?.remaining ?? 0} <span style={{ fontSize: 'var(--text-sm)', color: 'var(--muted)', fontWeight: 400 }}>of {status?.total ?? 0} remaining</span>
               </div>
-              <div className="muted" style={{ fontSize: '0.75rem', marginTop: '0.15rem' }}>
+              <div className="muted" style={{ fontSize: 'var(--text-xs)', marginTop: '0.15rem' }}>
                 {status?.last_generated_at
                   ? `Last generated: ${new Date(status.last_generated_at).toLocaleString()}`
                   : 'No codes generated yet'}
@@ -112,11 +112,11 @@ export function RecoveryCodesPanel({ isAdmin }: { isAdmin: boolean }) {
             </button>
           </div>
 
-          <div className="recovery-warning" style={{ fontSize: '0.78rem' }}>
+          <div className="recovery-warning" style={{ fontSize: 'var(--text-xs)' }}>
             <b><Icon name="warning-triangle" size={14} /> Regenerating will invalidate all current unused codes.</b> Save the new codes immediately — they are only shown once.
           </div>
 
-          <details style={{ fontSize: '0.78rem' }}>
+          <details style={{ fontSize: 'var(--text-xs)' }}>
             <summary style={{ cursor: 'pointer', color: 'var(--muted)', fontWeight: 600 }}>
               Emergency recovery (if all codes lost)
             </summary>
@@ -124,12 +124,12 @@ export function RecoveryCodesPanel({ isAdmin }: { isAdmin: boolean }) {
               <p style={{ margin: '0 0 0.5rem', color: 'var(--muted)' }}>
                 If you lose all recovery codes AND forget your password, run this command <b>on the server laptop</b>:
               </p>
-              <pre style={{ margin: 0, padding: '0.5rem', background: 'var(--surface)', borderRadius: 6, fontFamily: 'var(--font-mono)', fontSize: '0.7rem', overflowX: 'auto' }}>
+              <pre style={{ margin: 0, padding: '0.5rem', background: 'var(--surface)', borderRadius: 6, fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)', overflowX: 'auto' }}>
 {`curl -X POST http://127.0.0.1:8000/api/v1/auth/emergency-reset \\
   -H "Content-Type: application/json" \\
   -d '{"username":"admin","new_password":"NEW_PASS","superuser_key":"YOUR_KEY"}'`}
               </pre>
-              <p style={{ margin: '0.5rem 0 0', color: 'var(--muted)', fontSize: '0.72rem' }}>
+              <p style={{ margin: '0.5rem 0 0', color: 'var(--muted)', fontSize: 'var(--text-xs)' }}>
                 Requires <code>POS_EMERGENCY_KEY</code> set in <code>backend/.env</code>. Only works from localhost.
               </p>
             </div>
@@ -145,7 +145,7 @@ export function RecoveryCodesPanel({ isAdmin }: { isAdmin: boolean }) {
               <button className="modal-close" onClick={() => { setShowPasswordPrompt(false); setAdminPassword(''); }} aria-label="Close" disabled={regenerating}><Icon name="close-x" size={16} /></button>
             </div>
             <div className="modal-body">
-              <p className="muted" style={{ fontSize: '0.85rem', margin: 0 }}>
+              <p className="muted" style={{ fontSize: 'var(--text-sm)', margin: 0 }}>
                 All current unused codes will be invalidated. Enter your admin password to confirm.
               </p>
               <div className="field">

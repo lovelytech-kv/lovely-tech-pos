@@ -123,7 +123,7 @@ export function RolePermissionsManager({ onClose }: Props) {
         <div className="modal-header">
           <div>
             <h3 style={{ margin: 0 }}>Manage Roles</h3>
-            <p className="muted" style={{ margin: '0.25rem 0 0', fontSize: '0.8rem' }}>
+            <p className="muted" style={{ margin: '0.25rem 0 0', fontSize: 'var(--text-sm)' }}>
               Server role permissions. Use each user's <b>Edit Permissions</b> button to override
               a single account without changing the whole role.
             </p>
@@ -169,7 +169,7 @@ export function RolePermissionsManager({ onClose }: Props) {
                     {permissionGroups.map(([group, rows]) => (
                       <section key={group}>
                         <div className="settings-section-divider" style={{ margin: '0.25rem 0 0.4rem' }} />
-                        <b style={{ fontSize: '0.8rem' }}>{group}</b>
+                        <b style={{ fontSize: 'var(--text-sm)' }}>{group}</b>
                         <div className="permission-grid" style={{ marginTop: '0.35rem' }}>
                           {rows.map((permission) => (
                             <label key={permission.code} className="check" title={`${permission.description ?? permission.code} (${permission.code})`}>

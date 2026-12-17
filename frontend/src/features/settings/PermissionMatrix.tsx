@@ -42,7 +42,7 @@ const rowStyle = {
 
 const groupHeadingStyle = {
   fontWeight: 600,
-  fontSize: '0.8rem',
+  fontSize: 'var(--text-sm)',
   textTransform: 'uppercase',
   letterSpacing: '0.06em',
   opacity: 0.7,

@@ -369,7 +369,7 @@ export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boole
       <div className="glass-panel settings-card" style={{ gridColumn: '1 / -1' }}>
         <div className="settings-card-title"><div><h3>This Machine</h3><p className="muted">Could not load machine identity.</p></div><span className="settings-symbol"><Icon name="monitor" size={20} /></span></div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <p className="muted" style={{ margin: 0, fontSize: '0.8rem' }}>{loadError ?? 'Machine identity not available'}</p>
+          <p className="muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>{loadError ?? 'Machine identity not available'}</p>
           <button type="button" className="btn-secondary" onClick={() => void load()}>Retry</button>
         </div>
       </div>
@@ -394,17 +394,17 @@ export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boole
               <small>Current Role</small>
               <div><span className={`machine-role-badge ${isServer ? 'role-server' : 'role-client'}`}>{isServer ? <><Icon name="monitor" size={14} /> SERVER</> : <><Icon name="link" size={14} /> CLIENT</>}</span></div>
             </div>
-            <div><small>Registered</small><b style={{ fontSize: '0.82rem' }}>{identity.registered_at ? new Date(identity.registered_at).toLocaleString() : '—'}</b></div>
-            <div><small>Last Seen</small><b style={{ fontSize: '0.82rem' }}>{identity.last_seen_at ? new Date(identity.last_seen_at).toLocaleString() : '—'}</b></div>
+            <div><small>Registered</small><b style={{ fontSize: 'var(--text-sm)' }}>{identity.registered_at ? new Date(identity.registered_at).toLocaleString() : '—'}</b></div>
+            <div><small>Last Seen</small><b style={{ fontSize: 'var(--text-sm)' }}>{identity.last_seen_at ? new Date(identity.last_seen_at).toLocaleString() : '—'}</b></div>
           </div>
 
           {isServer ? (
-            <p className="muted" style={{ fontSize: '0.78rem', margin: 0 }}>This machine stores all shop data. Other laptops connect to it over the LAN.</p>
+            <p className="muted" style={{ fontSize: 'var(--text-xs)', margin: 0 }}>This machine stores all shop data. Other laptops connect to it over the LAN.</p>
           ) : (
             <div className="server-url-input-wrap">
               <div style={{ flex: 1 }}>
-                <small className="muted" style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em' }}>Connected Server</small>
-                <div style={{ fontSize: '0.85rem', fontWeight: 600, fontFamily: 'var(--font-mono)', wordBreak: 'break-all' }}>
+                <small className="muted" style={{ fontSize: 'var(--text-xs)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em' }}>Connected Server</small>
+                <div style={{ fontSize: 'var(--text-sm)', fontWeight: 600, fontFamily: 'var(--font-mono)', wordBreak: 'break-all' }}>
                   {identity.server_url || <span style={{ color: '#dc2626' }}><Icon name="warning-triangle" size={14} /> No server URL configured</span>}
                 </div>
               </div>
@@ -425,8 +425,8 @@ export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boole
               <div className="settings-section-divider" />
               <div style={{ display: 'grid', gap: '0.5rem' }}>
                 <div>
-                  <small className="muted" style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em' }}>Server Discovery</small>
-                  <p className="muted" style={{ margin: '0.25rem 0 0', fontSize: '0.78rem' }}>
+                  <small className="muted" style={{ fontSize: 'var(--text-xs)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em' }}>Server Discovery</small>
+                  <p className="muted" style={{ margin: '0.25rem 0 0', fontSize: 'var(--text-xs)' }}>
                     Automatic LAN discovery is the default. Manual override is a fallback for Admins when discovery fails.
                   </p>
                 </div>
@@ -436,7 +436,7 @@ export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boole
                   </div>
                 )}
                 {!isAdmin && (
-                  <p className="muted" style={{ margin: 0, fontSize: '0.72rem' }}>
+                  <p className="muted" style={{ margin: 0, fontSize: 'var(--text-xs)' }}>
                     Ask an administrator to configure or rediscover the server.
                   </p>
                 )}
@@ -447,7 +447,7 @@ export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boole
           <div className="setup-form-row" style={{ marginTop: '0.25rem' }}>
             <label>Machine Name <span className="muted" style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}>(optional, max 100)</span></label>
             <input value={name} onChange={(e) => setName(e.target.value)} onBlur={() => setNameTouched(true)} maxLength={100} disabled={!isAdmin || savingName} placeholder="e.g. Cashier Desk 1" className={nameTouched && nameErr ? 'input-error' : ''} />
-            <small className="muted" style={{ fontSize: '0.7rem' }}>{name.length}/100</small>
+            <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{name.length}/100</small>
             {nameTouched && nameErr && <span className="field-error">{nameErr}</span>}
           </div>
 
@@ -467,7 +467,7 @@ export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boole
               </div>
             </div>
           )}
-          {!isAdmin && <p className="muted" style={{ fontSize: '0.75rem', margin: 0 }}>Only admin can edit machine settings.</p>}
+          {!isAdmin && <p className="muted" style={{ fontSize: 'var(--text-xs)', margin: 0 }}>Only admin can edit machine settings.</p>}
         </div>
       </div>
 
@@ -508,7 +508,7 @@ export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boole
                       Test
                     </button>
                   </div>
-                  <small className="muted" style={{ fontSize: '0.7rem' }}>Format: http://host:port · must test successfully before saving</small>
+                  <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>Format: http://host:port · must test successfully before saving</small>
                   {(roleTouched.newServerUrl || roleSubmitAttempted) && roleUrlErr && <span className="field-error">{roleUrlErr}</span>}
                   {roleConnResult && <div className={`connection-status ${roleConnResult.ok ? 'ok' : 'fail'}`}>{roleConnResult.ok ? <Icon name="success-check" size={14} /> : <Icon name="close-x" size={14} />} {roleConnResult.message}{roleConnResult.shopName && ` — ${roleConnResult.shopName}`}</div>}
                 </div>
@@ -516,7 +516,7 @@ export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boole
               <div className="field">
                 <label>Machine Name (optional)</label>
                 <input type="text" value={newName} onChange={(e) => setNewName(e.target.value)} onBlur={() => setRoleTouched((t) => ({ ...t, newName: true }))} maxLength={100} disabled={savingRole} placeholder="e.g. Cashier Desk 1" className={(roleTouched.newName || roleSubmitAttempted) && roleNameErr ? 'input-error' : ''} />
-                <small className="muted" style={{ fontSize: '0.7rem' }}>{newName.length}/100</small>
+                <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{newName.length}/100</small>
                 {(roleTouched.newName || roleSubmitAttempted) && roleNameErr && <span className="field-error">{roleNameErr}</span>}
               </div>
             </div>
@@ -537,7 +537,7 @@ export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boole
               <button className="modal-close" onClick={closeReconnectModal} disabled={reconnectJoining} aria-label="Close"><Icon name="close-x" size={18} /></button>
             </div>
             <div className="modal-body">
-              <p className="muted" style={{ fontSize: '0.82rem', margin: 0 }}>
+              <p className="muted" style={{ fontSize: 'var(--text-sm)', margin: 0 }}>
                 Verify with an admin account from the server. Current machine name and local data are preserved.
               </p>
               {reconnectSubmitted && (reconnectUrlErr || reconnectUserErr || reconnectPwdErr) && (
@@ -556,7 +556,7 @@ export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boole
                   <input type="text" value={reconnectUrl} onChange={(e) => { setReconnectUrl(e.target.value); setReconnectConn(null); }} onBlur={() => setReconnectTouched((t) => ({ ...t, url: true }))} placeholder="http://192.168.1.10:8000" maxLength={255} className={(reconnectTouched.url || reconnectSubmitted) && reconnectUrlErr ? 'input-error' : ''} />
                   <button type="button" className="btn-secondary" onClick={() => void testReconnect()} disabled={!canReconnectTest}>{reconnectTesting ? 'Testing…' : 'Test'}</button>
                 </div>
-                <small className="muted" style={{ fontSize: '0.7rem' }}>{reconnectUrl.length}/255</small>
+                <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{reconnectUrl.length}/255</small>
                 {(reconnectTouched.url || reconnectSubmitted) && reconnectUrlErr && <span className="field-error">{reconnectUrlErr}</span>}
               </div>
               <div className="field">
