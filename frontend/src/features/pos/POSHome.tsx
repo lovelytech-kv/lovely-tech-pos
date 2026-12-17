@@ -22,14 +22,16 @@ import { notifyCashChanged } from '../../lib/cashEvents';
 import { filterForExtension, saveBlob } from '../../lib/saveFile';
 import { escapeHtml } from '../../utils/escapeHtml';
 import { toast } from '../../ui/toast';
+import { toast as globalToast } from '../../ui/toast';
 import { printHtml } from '../../lib/printHtml';
-import { useModal } from '../../ui/modals';
+import { useModal, useOptionalModal } from '../../ui/modals';
 import { useShopProfile } from '../settings/ShopContext';
 import { buildReceiptHTML, DEFAULT_TEMPLATES, loadDefaultTemplate, readCachedTemplate, type ReceiptTemplate } from '../receipt/receiptTemplate';
 import { BackupTab } from './BackupTab';
 import { isBackupSettingsDirty, setBackupSettingsDirty } from '../backup/dirtyGuard';
 import { CustomerPickerModal, type PickerCustomer } from './CustomerPickerModal';
 import { UnitPickerModal, type AvailableUnit } from '../../components/UnitPickerModal';
+import { HeldBillsPanel, type HeldBillOut, type HeldBillSummary } from '../../components/HeldBillsPanel';
 import { NavIcon } from '../../components/NavIcon';
 import { Icon } from '../../components/Icon';
 import { ItemsWorkspace } from '../items/ItemsWorkspace';
@@ -338,6 +340,11 @@ function CustomersTab({onError}:{onError:(x:string)=>void}){
 
 export function SalesTab({isAdmin,onError,onNavigate}:{isAdmin:boolean,onError:(x:string)=>void,onNavigate:(key:string)=>void}){
   const [q,setQ]=useState(''),[items,setItems]=useState<Item[]>([]),[cart,setCart]=useState<CartLine[]>([]),[cash,setCash]=useState(''),[card,setCard]=useState(''),[online,setOnline]=useState(''),[credit,setCredit]=useState(false),[customer,setCustomer]=useState(''),[selectedCustomer,setSelectedCustomer]=useState<PickerCustomer|null>(null),[pickerOpen,setPickerOpen]=useState(false),[settleAmount,setSettleAmount]=useState(''),[settleMethod,setSettleMethod]=useState('CASH'),[settlementKey,setSettlementKey]=useState(()=>crypto.randomUUID()),[saleKey,setSaleKey]=useState(()=>crypto.randomUUID()),[approvalId,setApprovalId]=useState(''),[pendingApproval,setPendingApproval]=useState<any|null>(null),[customerHistory,setCustomerHistory]=useState<any|null>(null),[doc,setDoc]=useState<DocType>(() => getDefaultDocType()),[manualRef,setManualRef]=useState(''),[saleDateTime,setSaleDateTime]=useState(''),[busy,setBusy]=useState(false),[last,setLast]=useState<any>();
+  const [heldCount,setHeldCount]=useState(0);
+  const [heldOpen,setHeldOpen]=useState(false);
+  const permissions = useMyPermissions();
+  const modal = useOptionalModal();
+  const canHoldSale = isAdmin || (permissions ?? []).some((code) => code === 'SALE_CREATE' || code === 'POS_CREATE');
   const [toast,setToast]=useState('');
   const [recentItems,setRecentItems]=useState<Item[]>(()=>loadRecent());
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -367,6 +374,14 @@ useEffect(() => {
 }, []);
   useEffect(() => { cartRef.current = cart; }, [cart]);
   useEffect(() => { itemsRef.current = items; }, [items]);
+  useEffect(() => {
+    if (!canHoldSale) { setHeldCount(0); return; }
+    let alive = true;
+    api<HeldBillSummary[]>('/held-bills?hold_type=SALE&limit=500')
+      .then((rows) => { if (alive) setHeldCount(Array.isArray(rows) ? rows.length : 0); })
+      .catch(() => { /* count is informative; errors surface when the panel opens */ });
+    return () => { alive = false; };
+  }, [canHoldSale]);
   // Live item suggestions: 300 ms debounce, aborting the previous request so a
   // fast typist never sees results for an older query.
   useEffect(() => {
@@ -623,6 +638,188 @@ useEffect(() => {
     setCart(c=>c.map(x=>x.line_id===lineId?{...x,...patch}:x));
   }
   function setWarrantyOverride(id:string, value:string){setCart(c=>c.map(x=>x.line_id===id?{...x,warranty_override:value==='DEFAULT'?null:{...(x.warranty_default||{warranty_type:'NONE'}),warranty_type:value,duration_value:value==='DAYS'||value==='MONTHS'?(x.warranty_override?.duration_value||x.warranty_default?.duration_value||null):null,custom_rule:value==='CUSTOM'?(x.warranty_override?.custom_rule||x.warranty_default?.custom_rule||''):null}}:x))}
+
+  function buildSaleHoldPayload() {
+    const saleDoc = doc;
+    const method = cash.trim() ? 'CASH' : card.trim() ? 'CARD' : online.trim() ? 'ONLINE' : null;
+    const cashReceived = cash.trim() && Number.isFinite(Number(cash)) ? Number(cash) : null;
+    const discountTotal = Number.isFinite(Number(totalDiscount)) ? Number(totalDiscount) : null;
+    return {
+      customer_id: customer || null,
+      customer_name: selectedCustomer?.name ?? null,
+      customer_contact: selectedCustomer?.contact_no ?? null,
+      manual_invoice_ref: manualRef.trim() || null,
+      document_type: saleDoc,
+      notes: null,
+      lines: cart.map(x => {
+        const tracked = isUnitTrackedItem(x);
+        const override = tracked && isAdmin && x.unit_is_fifo_next === false && x.unit_override;
+        return {
+          item_id: x.item_id,
+          quantity: x.quantity,
+          unit_price: String(x.price),
+          discount: String(x.discount),
+          serialized_unit_id: x.serialized_unit_id || null,
+          warranty_override: x.warranty_override ? {
+            warranty_type: x.warranty_override.warranty_type,
+            duration_value: x.warranty_override.duration_value ?? null,
+            custom_rule: x.warranty_override.custom_rule ?? null,
+          } : null,
+          admin_override: override ? true : null,
+          override_reason: override ? String(x.unit_override_reason || '').trim() : null,
+        };
+      }),
+      discount_total: discountTotal,
+      payment_placeholder: { method, cash_received: cashReceived },
+    };
+  }
+
+  async function holdSale() {
+    if (busy || !cart.length) return;
+    const label = await modal.prompt({
+      title: 'Hold Sale',
+      message: 'Label (optional) — e.g. customer name',
+      placeholder: 'e.g. customer name',
+      confirmText: 'Hold',
+      cancelText: 'Cancel',
+    });
+    if (label === null) return;
+    const cleanLabel = label.trim() || null;
+    setBusy(true);
+    try {
+      const payload = buildSaleHoldPayload();
+      await api('/held-bills', {
+        method: 'POST',
+        body: JSON.stringify({
+          hold_type: 'SALE',
+          label: cleanLabel,
+          payload,
+          item_count: cart.length,
+          total_amount: total,
+        }),
+      });
+      setCart([]);
+      setCash('');
+      setCard('');
+      setOnline('');
+      setCredit(false);
+      setApprovalId('');
+      setPendingApproval(null);
+      setManualRef('');
+      setSaleDateTime('');
+      clearCustomer();
+      setSaleKey(crypto.randomUUID());
+      setDoc(getDefaultDocType());
+      setHeldCount(c => c + 1);
+      const display = cleanLabel || 'Held bill';
+      setToast(`Held — ${display}`);
+      globalToast.success(`Held — ${display}`);
+    } catch (e) {
+      const message = (e as Error).message;
+      onError(message);
+      globalToast.error(message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function applySaleHold(hold: HeldBillOut) {
+    const payload: any = hold.payload || {};
+    const rawLines: any[] = Array.isArray(payload.lines) ? payload.lines : [];
+    const nextLines: CartLine[] = [];
+    for (const raw of rawLines) {
+      const itemId = String(raw?.item_id || '');
+      if (!itemId) continue;
+      let detail: any = null;
+      try {
+        const found = await api<any>(`/items/${encodeURIComponent(itemId)}`);
+        if (found && typeof found === 'object' && found.item_id) detail = found;
+      } catch { /* fall back to payload values / search below */ }
+      let itemCode = String(detail?.item_code || raw.item_code || itemId);
+      let description = String(detail?.description || raw.description || 'Held item');
+      let trackingMethod = detail?.tracking_method || raw.tracking_method || (raw.serialized_unit_id ? 'IMEI' : undefined);
+      let isSerialized = detail?.is_serialized ?? (trackingMethod ? trackingMethod !== 'QUANTITY_FIFO' : false);
+      let warrantyDefault = detail?.warranty_default ?? raw.warranty_default ?? null;
+      let stock: any = detail?.stock ?? raw.stock ?? 0;
+      let salePrice = detail?.master_sale_price ?? detail?.sale_price ?? raw.unit_price ?? null;
+      if (detail?.item_code) {
+        try {
+          const results = await api<Item[]>(`/inventory/items/search?q=${encodeURIComponent(detail.item_code)}&kind=POS`);
+          const match = Array.isArray(results) ? results.find(it => it.item_id === itemId) : undefined;
+          if (match) {
+            stock = match.stock;
+            trackingMethod = match.tracking_method ?? trackingMethod;
+            isSerialized = match.is_serialized ?? isSerialized;
+            warrantyDefault = match.warranty_default ?? warrantyDefault;
+            salePrice = match.sale_price ?? salePrice;
+            itemCode = match.item_code || itemCode;
+            description = match.description || description;
+          }
+        } catch { /* current stock is best-effort; resume must never block */ }
+      }
+      let serialNumber = raw.serial_number || raw.serial_number_text || '';
+      if (!serialNumber && raw.serialized_unit_id) {
+        try {
+          const units = await api<any[]>(`/inventory/serialized/search?q=&item_id=${encodeURIComponent(itemId)}`);
+          const unit = Array.isArray(units) ? units.find(u => u.serialized_unit_id === raw.serialized_unit_id) : undefined;
+          if (unit?.serial_number) serialNumber = unit.serial_number;
+        } catch { /* serial label is best-effort */ }
+      }
+      const unitOverride = !!raw.admin_override;
+      nextLines.push({
+        item_id: itemId,
+        item_code: itemCode,
+        description,
+        sale_price: salePrice,
+        stock,
+        is_serialized: !!isSerialized,
+        tracking_method: trackingMethod,
+        warranty_default: warrantyDefault,
+        line_id: `${itemId}:${crypto.randomUUID()}`,
+        quantity: raw.quantity != null && String(raw.quantity) !== '' ? String(raw.quantity) : '1',
+        price: raw.unit_price != null && String(raw.unit_price) !== '' ? String(raw.unit_price) : (salePrice != null ? String(salePrice) : ''),
+        discount: raw.discount != null && String(raw.discount) !== '' ? String(raw.discount) : '0',
+        serialized_unit_id: raw.serialized_unit_id || undefined,
+        serial_number: serialNumber || undefined,
+        warranty_override: raw.warranty_override && typeof raw.warranty_override === 'object'
+          ? {
+              warranty_type: String(raw.warranty_override.warranty_type || 'NONE'),
+              duration_value: raw.warranty_override.duration_value ?? null,
+              custom_rule: raw.warranty_override.custom_rule ?? null,
+            }
+          : null,
+        ...(unitOverride ? {
+          unit_is_fifo_next: false,
+          unit_override: true,
+          unit_override_reason: String(raw.override_reason || ''),
+        } : {}),
+      });
+    }
+    setCart(nextLines);
+    setCustomer(payload.customer_id || '');
+    setSelectedCustomer(payload.customer_id ? {
+      customer_id: String(payload.customer_id),
+      name: payload.customer_name ?? null,
+      contact_no: payload.customer_contact ?? null,
+    } : null);
+    setManualRef(payload.manual_invoice_ref || '');
+    const restoredDoc = String(payload.document_type || '');
+    setDoc(restoredDoc === 'SYSTEM_PRINTED' || restoredDoc === 'MANUAL' || restoredDoc === 'NO_PRINT'
+      ? restoredDoc as DocType : getDefaultDocType());
+    const placeholder = payload.payment_placeholder || {};
+    if (placeholder.cash_received != null) setCash(String(placeholder.cash_received));
+    else setCash('');
+    setCard('');
+    setOnline('');
+    setCredit(false);
+    setApprovalId('');
+    setPendingApproval(null);
+    setSaleDateTime('');
+    setSaleKey(crypto.randomUUID());
+    const display = hold.label || 'Held bill';
+    setToast(`Resumed — ${display}`);
+    globalToast.success(`Resumed — ${display}`);
+  }
 
   async function writeReceipt(sale: any, shop: { getShopName: () => string; getLogoDataUrl: (forcedTheme?: 'light' | 'dark') => string | null }, fullShop?: any, template?: ReceiptTemplate): Promise<boolean> {
   try {
@@ -933,12 +1130,21 @@ useEffect(() => {
         <div className="sales-panel">
           <div className="sales-panel-header">
             <h2>Cart <span style={{ fontSize: '0.75rem', fontWeight: 400, color: 'var(--muted)', marginLeft: 6 }}>({cart.length} items)</span></h2>
-            <button
-              type="button"
-              className="ghost sales-clear-btn"
-              disabled={!cart.length || busy}
-              onClick={() => { setCart([]); setApprovalId(''); setPendingApproval(null); }}
-            >Clear</button>
+            <div className="button-row">
+              {canHoldSale && (
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() => setHeldOpen(true)}
+                >Held ({heldCount})</button>
+              )}
+              <button
+                type="button"
+                className="ghost sales-clear-btn"
+                disabled={!cart.length || busy}
+                onClick={() => { setCart([]); setApprovalId(''); setPendingApproval(null); }}
+              >Clear</button>
+            </div>
           </div>
           <div className="sales-customer-bar">
             <span className="eyebrow sales-customer-label">Customer</span>
@@ -1205,6 +1411,16 @@ useEffect(() => {
             <span className="label">Total Due</span>
             <span className="amount">Rs. {money(total)}</span>
           </div>
+          {canHoldSale && cart.length > 0 && (
+            <button
+              type="button"
+              className="ghost sales-hold-btn"
+              disabled={busy}
+              onClick={() => void holdSale()}
+            >
+              <span>Hold Sale</span>
+            </button>
+          )}
           <button className="sales-complete-btn" disabled={!cart.length || busy || (credit && !customer) || (!credit && !isFullyPaid)} onClick={handleCompleteSale}>
             <span>{busy ? 'Processing…' : credit ? 'Complete Credit Sale' : 'Complete Sale'}</span>
             {!busy && <span className="sales-complete-hint"><kbd>Enter</kbd></span>}
@@ -1234,6 +1450,20 @@ useEffect(() => {
           />
         );
       })()}
+      {heldOpen && canHoldSale && (
+        <HeldBillsPanel
+          holdType="SALE"
+          isAdmin={isAdmin}
+          currentHasItems={cart.length > 0}
+          replaceMessage="Current cart will be replaced. Continue?"
+          onClose={() => setHeldOpen(false)}
+          onResumed={applySaleHold}
+          onError={onError}
+          onChanged={(delta) => {
+            if (typeof delta === 'number') setHeldCount(c => Math.max(0, c + delta));
+          }}
+        />
+      )}
     </section>
   );
 }

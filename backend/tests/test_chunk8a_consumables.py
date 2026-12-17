@@ -240,7 +240,9 @@ def test_migration_0071_consumables_schema_and_snapshot(ctx):  # noqa: F811
     assert {"ix_repair_consumables_repair_id", "ix_repair_consumables_item_id"} <= indexes
 
     versions = [row[0] for row in _db_rows("SELECT version_num FROM alembic_version")]
-    assert "0071_consumables" in versions
+    # Later additive migrations (Chunk 9 = 0072) advance the head; 0071's
+    # schema/snapshot assertions above still guard the consumables migration.
+    assert versions and any(v >= "0071_consumables" for v in versions)
 
     snapshot = json.loads(
         (Path(__file__).parents[1] / "app" / "backup" / "expected_schema.json").read_text(
