@@ -1,6 +1,6 @@
 # Lovely Tech POS
 
-**Version 1.0.0** · Offline-first point of sale for a mobile phone repair shop
+**Version 1.1.0** · Offline-first point of sale for a mobile phone repair shop
 
 Lovely Tech POS is a Windows desktop point-of-sale system built for a Sri
 Lankan mobile phone repair shop. It runs on a local network with one SERVER
@@ -8,11 +8,12 @@ laptop and one or more CLIENT laptops, and it keeps working without an internet
 connection. Sales, stock, repairs, warranty, purchases, cash control, reports
 and backups are managed from one app.
 
-> **Release status:** v1.0.0 is feature-complete through Chunks 1–10a and is
-> verified by backend pytest, frontend Vitest and the Playwright acceptance
-> suite (run by CI before the installer build). The final version/installer
-> packaging is completed in the Final release chunk; shop go-live is a separate
-> operational step. Follow the
+> **Release status:** v1.1.0 is feature-complete through Chunks 1–11 (including
+> the merged custom title bar and Chunk 11 audit items) and is verified by
+> backend pytest, frontend Vitest, Rust shell tests and the Playwright
+> acceptance suite in CI. Release-ready; final CI and boss manual smoke test
+> remain before the production update. Shop go-live is a separate operational
+> step. Follow the
 > [Deployment & Disaster Recovery Guide](docs/DEPLOYMENT_DR.md) and
 > [Deployment Checklist](docs/DEPLOYMENT_CHECKLIST.md) before the first real sale.
 
@@ -23,7 +24,7 @@ and backups are managed from one app.
 ### For the shop
 
 1. **Download the installer** from the GitHub **Releases** page:
-   `Lovely Tech POS_1.0.0_x64-setup.exe`.
+   `Lovely Tech POS_1.1.0_x64-setup.exe`.
 2. **SERVER laptop** — run the installer. It now bundles portable PostgreSQL,
    initializes the `lovely_tech_pos` database, registers the
    `LovelyTechPOSPostgres` Windows service and generates
@@ -92,13 +93,21 @@ cd ..\frontend
 npm test -- --run
 npm run build
 
+# Rust shell tests (desktop/tauri)
+cd desktop/tauri
+cargo test
+
 # Playwright acceptance suite (isolated lovely_tech_e2e_test DB, Chromium headless)
-cd ..
+cd ../..
 python scripts/e2e_prepare_db.py --reset
 cd frontend
 npx playwright install chromium   # first time only
 npm run e2e
 ```
+
+**v1.1.0 test baselines:** backend pytest **733 passed** (729 existing + 4
+Chunk 12 release-version assertions), frontend Vitest **309** (38 files), Rust
+**14**, Playwright E2E **33** acceptance tests (E2E is verified in CI).
 
 > Never run destructive tests against the live shop database. Backend tests
 > require a database whose name contains `test`; the Playwright suite prepares
@@ -192,10 +201,9 @@ npm run e2e
 - Restore drill that validates a backup without touching live data.
 - Windows startup registration and GitHub update checks.
 - Light / dark / system themes and English/Sinhala-friendly workflows.
+- Custom desktop title bar with one-shot close (Chunk 10b, merged).
 - Restrictive Tauri Content-Security-Policy in `tauri.conf.json`
   (`app.security.csp`) while allowing LAN HTTP API/discovery and data: logos.
-- Note: the custom title bar + one-shot close (Chunk 10b) is on a separate
-  branch and is not included in this branch/main yet.
 
 ---
 
@@ -308,8 +316,8 @@ The Windows installer is built in GitHub Actions by
 Push a tag that matches `desktop/tauri/tauri.conf.json`:
 
 ```powershell
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.1.0
+git push origin v1.1.0
 ```
 
 The workflow publishes the installer to the GitHub Release. Manual runs upload

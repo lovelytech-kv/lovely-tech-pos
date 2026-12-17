@@ -1,8 +1,26 @@
 # Deployment Checklist — Lovely Tech POS
 
 Use this checklist for every shop update (code release or rebuilt installer).
-It is the operational safety sequence for Chunk 11 and later releases:
-**backup → verify → migrate on test copy → update → verify → rollback plan**.
+It is the final verified operational safety sequence for **v1.1.0** and later
+releases: **backup → verify → migrate on test copy → update → verify → rollback
+plan**.
+
+### v1.1.0 migration path (additive only, no data deletion)
+
+Upgrading from `0064_receipt_warranty` advances the schema to
+`0072_held_bills` (8 migrations total):
+
+- `0065_day_session_unique`
+- `0066_repair_device_imei`
+- `0067_serialized_unit_purchase_line`
+- `0068_chunk6a_item_foundation`
+- `0069_chunk6b_unit_tracking`
+- `0070_reload_sim_foundation`
+- `0071_consumables`
+- `0072_held_bills`
+
+All v1.1.0 migrations are additive; existing shop data and behavior are
+preserved. There are no breaking changes.
 
 > Golden rule: never connect tests, E2E or seed scripts to the live
 > `lovely_tech_pos` database. Only update the shop from a verified backup.
@@ -42,8 +60,10 @@ It is the operational safety sequence for Chunk 11 and later releases:
   alembic upgrade head
   ```
 
-- [ ] Confirm `alembic current` reports the expected head (Chunk 11 head is
-      `0072_held_bills`) and that the app starts against the copy.
+- [ ] Confirm `alembic current` reports the expected head (`0072_held_bills`
+      for v1.1.0) and that the app starts against the copy. From
+      `0064_receipt_warranty`, exactly 8 additive migrations (`0065`–`0072`)
+      should be applied.
 - [ ] Never point `alembic upgrade head` at `lovely_tech_pos` during rehearsal.
 
 ---
@@ -71,11 +91,15 @@ It is the operational safety sequence for Chunk 11 and later releases:
 ## 3. Verify after update
 
 - [ ] Open `http://127.0.0.1:8000/api/v1/health` on the SERVER — expect HTTP
-      200 `{"status":"ok"}` and the new build SHA in `/health` (if present).
+      200 with `"status":"ok"` and `"version":"1.1.0"`, plus the new build SHA
+      in `/health` (if present).
+- [ ] Check `http://127.0.0.1:8000/discovery/info` reports
+      `"app_version":"1.1.0"`.
 - [ ] Sign in as Admin; confirm the version/build shown is the expected
-      release.
+      release (1.1.0).
 - [ ] Confirm the current migration head matches the release:
-      `cd backend && alembic current` (on the shop DB, read-only check).
+      `cd backend && alembic current` (on the shop DB, read-only check) — must
+      report `0072_held_bills`.
 - [ ] Run a smoke-test sale (prefer a small real item or an existing test
       item): scan/search, add to cart, complete a cash sale, print receipt.
 - [ ] Check **Sales History** and **Reports** show the sale and expected
@@ -96,34 +120,37 @@ It is the operational safety sequence for Chunk 11 and later releases:
 
 ---
 
-## 4. Rollback
+## 4. Rollback procedure (v1.1.0)
 
 Trigger rollback if the backend does not start, migration fails, or the health
-and smoke checks fail.
+and smoke checks fail. Do not let cashiers sell on a half-migrated backend.
 
-1. Stop the POS app/backend immediately.
+1. Stop the POS app/backend immediately on the SERVER (and close CLIENT apps).
 2. Restore the pre-update **VERIFIED** backup using the Admin Backup restore
    path or the manual restore procedure in `docs/DEPLOYMENT_DR.md`.
    - Only restore a verified backup. Never restore a test/drill backup over
      live data without explicit manager approval.
 3. Reinstall the previous known-good release if the code is incompatible with
-   the restored schema.
-4. Start the app, confirm `/api/v1/health`, sign in as Admin and repeat the
-   smoke-test sale/report checks.
-5. Record what failed (error message, log excerpt, time) and report it before
-   retrying the update.
+   the restored schema (the v1.1.0 migrations are additive, so a restored
+   `0064_receipt_warranty` backup matches the pre-update release).
+4. Start the app, confirm `/api/v1/health` (status ok and expected previous
+   version), sign in as Admin and repeat the smoke-test sale/report checks.
+5. Record what failed (error message, log excerpt, time, version, migration
+   head) and report it before retrying the update.
 
 ---
 
 ## 5. Network / CLIENT laptop settings
 
-- [ ] Reserve the SERVER IP with a DHCP reservation on the router, or configure
-      a static IP on the SERVER laptop. CLIENT laptops must not use the old
-      changed IP.
+- [ ] Configure a **DHCP reservation** for the SERVER laptop on the router
+      (recommended) or a static IP on the SERVER. CLIENT laptops must not use
+      the old changed IP.
 - [ ] Windows Firewall on the SERVER (Private profile):
       - allow inbound **TCP 8000** for the POS API/desktop frontend;
       - allow inbound **UDP 47891** for the POS UDP discovery responder;
       - if mDNS-based discovery is used, also allow inbound **UDP 5353**.
+- [ ] Confirm the network profile is **Private** on the SERVER and all CLIENT
+      laptops (a Public profile silently blocks the firewall rules above).
 - [ ] Do not expose port 8000 to the internet or use guest Wi-Fi/client
       isolation networks between shop laptops.
 - [ ] If automatic discovery fails, use **Manual server configuration** on the

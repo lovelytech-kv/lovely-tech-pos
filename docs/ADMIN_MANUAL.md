@@ -1,6 +1,6 @@
 # Lovely Tech POS — Admin Manual (Shop Owner)
 
-**Version:** 1.0.0  
+**Version:** 1.1.0  
 **For:** Shop owner, manager and supervisor  
 **Languages:** සිංහල / English
 

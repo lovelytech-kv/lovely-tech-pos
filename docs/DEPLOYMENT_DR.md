@@ -1,6 +1,6 @@
 # Lovely Tech POS — Deployment & Disaster Recovery Guide
 
-**Version:** 1.0.0  
+**Version:** 1.1.0  
 **Last updated:** 2026-12-05  
 **Audience:** Shop owner, shop IT support, installer technician
 
@@ -97,7 +97,7 @@ $b = New-Object byte[] 48
 
 **පියවර 4 — POS installer එක install කරන්න**
 
-1. GitHub Release එකෙන් `Lovely Tech POS_1.0.0_x64-setup.exe` එක ගන්න.
+1. GitHub Release එකෙන් `Lovely Tech POS_1.1.0_x64-setup.exe` එක ගන්න.
 2. Double-click කරන්න. Windows SmartScreen එකක් ආවොත්
    **More info → Run anyway** තෝරන්න (installer එක දැනට code-signed නැත).
 3. Default install location එක තබාගෙන install කරන්න.
@@ -370,7 +370,7 @@ Rules:
 
 #### 2.4 Install the POS application
 
-1. Download `Lovely Tech POS_1.0.0_x64-setup.exe` from the GitHub Release
+1. Download `Lovely Tech POS_1.1.0_x64-setup.exe` from the GitHub Release
    (or the Actions artifact for a manual build).
 2. Double-click the installer. If SmartScreen warns, choose
    **More info → Run anyway** (the current installer is not code-signed).
