@@ -104,6 +104,12 @@ jobs:
         working-directory: frontend
         run: npm run build
 
+      # Chunk 10b — verify the Rust shell tests (window controls + existing
+      # discovery tests) on the MSVC runner before packaging the installer.
+      - name: Run Rust tests
+        working-directory: desktop/tauri
+        run: cargo test
+
       - name: Install Tauri CLI
         working-directory: desktop/tauri
         run: npm ci

@@ -7,6 +7,7 @@ import { ChangePassword } from './features/auth/ChangePassword';
 import { POSHome } from './features/pos/POSHome';
 import { DiscoveryStatus } from './components/DiscoveryStatus';
 import { AdminManualServerPanel } from './components/AdminManualServerPanel';
+import { AppChrome } from './components/TitleBar';
 import { RecoveryCodesDisplay } from './features/users/RecoveryCodesDisplay';
 import {
   DISCOVERY_CANDIDATES_EVENT,
@@ -60,7 +61,7 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { err
     if (!this.state.error) return this.props.children;
     const e = this.state.error;
     return (
-      <div style={{ padding: 24, color: '#fff', background: '#111', minHeight: '100vh', fontFamily: 'sans-serif' }}>
+      <div style={{ padding: 24, color: '#fff', background: '#111', minHeight: '100%', fontFamily: 'sans-serif' }}>
         <h2 style={{ color: '#ff4d4d' }}>Something went wrong</h2>
         <p>Please send a photo/screenshot of this screen to the developer.</p>
         <pre style={{ whiteSpace: 'pre-wrap', background: '#222', padding: 12, borderRadius: 8 }}>
@@ -419,7 +420,7 @@ function App() {
 
   if (setupStatus === 'checking') {
     return (
-      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: 'var(--page)', color: 'var(--muted)' }}>
+      <div style={{ minHeight: '100%', display: 'grid', placeItems: 'center', background: 'var(--page)', color: 'var(--muted)' }}>
         <div style={{ display: 'grid', placeItems: 'center', gap: '0.75rem' }}>
           <span className="spinner spinner-lg" />
           <span style={{ fontSize: 'var(--text-sm)' }}>Checking setup…</span>
@@ -440,7 +441,7 @@ function App() {
 
   if (machineStatus === 'checking' || machineStatus === 'idle') {
     return (
-      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: 'var(--page)', color: 'var(--muted)' }}>
+      <div style={{ minHeight: '100%', display: 'grid', placeItems: 'center', background: 'var(--page)', color: 'var(--muted)' }}>
         <div style={{ display: 'grid', placeItems: 'center', gap: '0.75rem' }}>
           <span className="spinner spinner-lg" />
           <span style={{ fontSize: 'var(--text-sm)' }}>Verifying machine…</span>
@@ -451,7 +452,7 @@ function App() {
 
   if (machineStatus === 'client-error') {
     return (
-      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: 'var(--page)', padding: '2rem' }}>
+      <div style={{ minHeight: '100%', display: 'grid', placeItems: 'center', background: 'var(--page)', padding: '2rem' }}>
         <div style={{ maxWidth: 520, background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 14, padding: '1.5rem', boxShadow: '0 20px 48px rgba(0,0,0,0.08)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.75rem' }}>
             <span><Icon name="warning-triangle" size={28} /></span>
@@ -510,7 +511,9 @@ createRoot(document.getElementById('root')!).render(
       <ThemeProvider>
         <ShopProvider>
           <ModalProvider>
-            <App />
+            <AppChrome>
+              <App />
+            </AppChrome>
             <ServerStatusBanner />
             <ClockDriftBanner />
             <ToastContainer />
