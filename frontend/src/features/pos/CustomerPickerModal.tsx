@@ -223,7 +223,7 @@ export function CustomerPickerModal({ onSelect, onClose }: Props) {
               </div>
 
               {searching && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--muted)', fontSize: '0.85rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--muted)', fontSize: 'var(--text-sm)' }}>
                   <span className="spinner" /> Searching customers…
                 </div>
               )}
@@ -237,7 +237,7 @@ export function CustomerPickerModal({ onSelect, onClose }: Props) {
 
               {!searching && !searchError && (
                 <>
-                  <div className="muted" style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                  <div className="muted" style={{ fontSize: 'var(--text-xs)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
                     {query.trim() ? 'Results' : 'Recent customers'}
                   </div>
                   {results.length > 0 ? (

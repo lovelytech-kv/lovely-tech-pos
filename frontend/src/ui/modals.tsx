@@ -75,11 +75,11 @@ export function ModalProvider({ children }: { children: ReactNode }) {
             }}
           >
             {pending.opts.title && (
-              <h3 style={{ margin: '0 0 0.5rem', fontSize: '1rem', fontWeight: 700 }}>
+              <h3 style={{ margin: '0 0 0.5rem', fontSize: 'var(--text-base)', fontWeight: 700 }}>
                 {pending.opts.title}
               </h3>
             )}
-            <p style={{ margin: '0 0 1rem', fontSize: '0.9rem', lineHeight: 1.5 }}>
+            <p style={{ margin: '0 0 1rem', fontSize: 'var(--text-sm)', lineHeight: 1.5 }}>
               {pending.opts.message}
             </p>
             {pending.kind === 'prompt' && (
@@ -100,7 +100,7 @@ export function ModalProvider({ children }: { children: ReactNode }) {
                     padding: isPassword ? '0.5rem 2.5rem 0.5rem 0.75rem' : '0.5rem 0.75rem',
                     border: '1px solid var(--line)', borderRadius: 8,
                     background: 'var(--surface-2)', color: 'var(--text)',
-                    fontSize: '0.9rem',
+                    fontSize: 'var(--text-sm)',
                   }}
                 />
                 {isPassword && (
@@ -112,7 +112,7 @@ export function ModalProvider({ children }: { children: ReactNode }) {
                     style={{
                       position: 'absolute', right: 6, top: '50%', transform: 'translateY(-50%)',
                       background: 'transparent', border: 0, cursor: 'pointer',
-                      padding: '4px 6px', fontSize: '1rem', lineHeight: 1,
+                      padding: '4px 6px', fontSize: 'var(--text-base)', lineHeight: 1,
                       color: 'var(--muted)',
                     }}
                   >

@@ -322,7 +322,7 @@ export function ReloadCustomerSalesPanel({
             brands={brands}
           />
           <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
-            <legend className="muted" style={{ fontSize: '0.7rem', marginBottom: 4 }}>Payment Method</legend>
+            <legend className="muted" style={{ fontSize: 'var(--text-xs)', marginBottom: 4 }}>Payment Method</legend>
             <div className="inline-control" role="radiogroup" aria-label="Payment Method">
               <label className="check">
                 <input
@@ -384,7 +384,7 @@ export function ReloadCustomerSalesPanel({
             </button>
           </div>
         </div>
-        <p className="muted" style={{ fontSize: '0.78rem', marginTop: 0 }}>
+        <p className="muted" style={{ fontSize: 'var(--text-xs)', marginTop: 0 }}>
           Enter the total reload amount sold to customers for this brand and payment method. POS cash drawer includes CASH totals only.
         </p>
         {formError && <p className="field-error" role="alert">{formError}</p>}
@@ -491,7 +491,7 @@ export function ReloadCustomerSalesPanel({
                 </select>
               </div>
               <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
-                <legend className="muted" style={{ fontSize: '0.7rem', marginBottom: 4 }}>Payment Method</legend>
+                <legend className="muted" style={{ fontSize: 'var(--text-xs)', marginBottom: 4 }}>Payment Method</legend>
                 <div className="inline-control" role="radiogroup" aria-label="Edit payment method">
                   <label className="check">
                     <input

@@ -70,7 +70,7 @@ export function ItemCostReviewPanel({ onError }: { onError: (message: string) =>
           <span className="eyebrow">ADMIN REVIEW</span>
           <h3>Item Cost Review Queue</h3>
           <p className="muted">Items with no known buy cost. Enter the buy cost to clear the review flag and enable profit reporting.</p>
-          <p className="muted" style={{ fontSize: '0.78rem' }}>Purchase-line costs → Purchases History (Status: Pending cost).</p>
+          <p className="muted" style={{ fontSize: 'var(--text-xs)' }}>Purchase-line costs → Purchases History (Status: Pending cost).</p>
         </div>
         <button type="button" onClick={() => void load()} disabled={loading}>{loading ? 'Loading…' : 'Refresh'}</button>
       </div>

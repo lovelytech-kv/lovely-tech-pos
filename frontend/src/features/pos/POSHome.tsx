@@ -1101,7 +1101,7 @@ useEffect(() => {
                 <button
                   type="button"
                   onClick={() => { saveRecent([]); setRecentItems([]); }}
-                  style={{ padding: '4px 10px', fontSize: '0.7rem', background: 'transparent', border: '1px solid var(--line)', borderRadius: 6, color: 'var(--muted)', cursor: 'pointer', minHeight: 28 }}
+                  style={{ padding: '4px 10px', fontSize: 'var(--text-xs)', background: 'transparent', border: '1px solid var(--line)', borderRadius: 6, color: 'var(--muted)', cursor: 'pointer', minHeight: 28 }}
                 >Clear</button>
               </>
           }
@@ -1129,7 +1129,7 @@ useEffect(() => {
       <div className="sales-right">
         <div className="sales-panel">
           <div className="sales-panel-header">
-            <h2>Cart <span style={{ fontSize: '0.75rem', fontWeight: 400, color: 'var(--muted)', marginLeft: 6 }}>({cart.length} items)</span></h2>
+            <h2>Cart <span style={{ fontSize: 'var(--text-xs)', fontWeight: 400, color: 'var(--muted)', marginLeft: 6 }}>({cart.length} items)</span></h2>
             <div className="button-row">
               {canHoldSale && (
                 <button
@@ -1358,7 +1358,7 @@ useEffect(() => {
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-1)' }}>
                     <b>{customerHistory.customer?.name || customerHistory.customer?.contact_no || 'Customer'}</b>
                   </div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>
+                  <div style={{ fontSize: 'var(--text-xs)', color: 'var(--muted)' }}>
                     Sales: {customerHistory.sales?.length || 0} · Repairs: {customerHistory.repairs?.length || 0} · Warranty: {customerHistory.warranty_claims?.length || 0}
                   </div>
                 </div>
@@ -1802,7 +1802,7 @@ function DocumentsTab({onError}:{onError:(x:string)=>void}){
             border: 0,
             cursor: 'pointer',
             color: 'inherit',
-            fontSize: 18,
+            fontSize: 'var(--text-lg)',
             lineHeight: 1,
             padding: '0 4px',
           }}
@@ -1861,7 +1861,7 @@ function DocumentsTab({onError}:{onError:(x:string)=>void}){
           </table>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.5rem 0.75rem', borderTop: '1px solid var(--line)' }}>
-          <span className="muted" style={{ fontSize: '0.75rem' }}>Showing {rows.length} of {total}</span>
+          <span className="muted" style={{ fontSize: 'var(--text-xs)' }}>Showing {rows.length} of {total}</span>
           {hasMore && (
             <button className="ghost" onClick={()=>void load(true)} disabled={loadingMore}>
               {loadingMore ? 'Loading…' : 'Load more'}
@@ -1889,7 +1889,7 @@ function AdminTab({onError}:{onError:(x:string)=>void}){
     <div className="loading-overlay" aria-live="polite">
       <div style={{ display: 'grid', placeItems: 'center', gap: 8 }}>
         <span className="spinner spinner-lg" />
-        <span style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>Loading admin data…</span>
+        <span style={{ fontSize: 'var(--text-sm)', color: 'var(--muted)' }}>Loading admin data…</span>
       </div>
     </div>
   )}

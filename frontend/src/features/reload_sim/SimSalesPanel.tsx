@@ -331,7 +331,7 @@ export function SimSalesPanel({
             />
           </label>
           <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
-            <legend className="muted" style={{ fontSize: '0.7rem', marginBottom: 4 }}>Payment Method</legend>
+            <legend className="muted" style={{ fontSize: 'var(--text-xs)', marginBottom: 4 }}>Payment Method</legend>
             <div className="inline-control" role="radiogroup" aria-label="Payment Method">
               <label className="check">
                 <input
@@ -387,7 +387,7 @@ export function SimSalesPanel({
           <span>Total Amount</span>
           <strong>{formatRs(totalPreview)}</strong>
         </div>
-        <p className="muted" style={{ fontSize: '0.78rem', marginTop: 0 }}>
+        <p className="muted" style={{ fontSize: 'var(--text-xs)', marginTop: 0 }}>
           {form.payment_method === 'CASH'
             ? 'CASH sale: included in cash drawer expected balance.'
             : 'ONLINE sale: not included in cash drawer.'}
@@ -526,7 +526,7 @@ export function SimSalesPanel({
                 <b>{formatRs(editPreview)}</b>
               </div>
               <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
-                <legend className="muted" style={{ fontSize: '0.7rem', marginBottom: 4 }}>Payment Method</legend>
+                <legend className="muted" style={{ fontSize: 'var(--text-xs)', marginBottom: 4 }}>Payment Method</legend>
                 <div className="inline-control" role="radiogroup" aria-label="Edit payment method">
                   <label className="check">
                     <input
@@ -558,7 +558,7 @@ export function SimSalesPanel({
                   </label>
                 </div>
               </fieldset>
-              <p className="muted" style={{ fontSize: '0.78rem', margin: 0 }}>
+              <p className="muted" style={{ fontSize: 'var(--text-xs)', margin: 0 }}>
                 {editForm.payment_method === 'CASH'
                   ? 'CASH sale: included in cash drawer expected balance.'
                   : 'ONLINE sale: not included in cash drawer.'}

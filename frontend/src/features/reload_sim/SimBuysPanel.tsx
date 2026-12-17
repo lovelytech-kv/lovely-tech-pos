@@ -383,7 +383,7 @@ export function SimBuysPanel({
           Deduct from cash drawer
         </label>
         {form.drawer_effect && (
-          <p className="muted" style={{ fontSize: '0.78rem', marginTop: 0 }}>
+          <p className="muted" style={{ fontSize: 'var(--text-xs)', marginTop: 0 }}>
             This amount will be subtracted from today&apos;s cash drawer expected balance.
           </p>
         )}

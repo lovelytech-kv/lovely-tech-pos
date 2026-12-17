@@ -52,10 +52,10 @@ export function AccentPicker() {
             }}
           />
           <div>
-            <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text)' }}>
+            <div style={{ fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--text)' }}>
               {accent.toUpperCase()}
             </div>
-            <div className="muted" style={{ fontSize: '0.75rem' }}>
+            <div className="muted" style={{ fontSize: 'var(--text-xs)' }}>
               Only admin can change accent color
             </div>
           </div>
@@ -106,7 +106,7 @@ export function AccentPicker() {
                 display: 'grid',
                 placeItems: 'center',
                 color: '#fff',
-                fontSize: '1rem',
+                fontSize: 'var(--text-base)',
                 fontWeight: 700,
                 justifySelf: 'center',
               }}
@@ -146,10 +146,10 @@ export function AccentPicker() {
           }}
         />
         <div>
-          <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text)' }}>
+          <div style={{ fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--text)' }}>
             Custom color
           </div>
-          <div className="muted" style={{ fontSize: '0.75rem' }}>
+          <div className="muted" style={{ fontSize: 'var(--text-xs)' }}>
             Pick any color using the color wheel
           </div>
         </div>
@@ -167,7 +167,7 @@ export function AccentPicker() {
         <div
           className="muted"
           style={{
-            fontSize: '0.7rem',
+            fontSize: 'var(--text-xs)',
             marginBottom: '0.5rem',
             textTransform: 'uppercase',
             letterSpacing: '0.05em',
@@ -188,7 +188,7 @@ export function AccentPicker() {
             placeItems: 'center',
             color: '#fff',
             fontWeight: 700,
-            fontSize: '0.9rem',
+            fontSize: 'var(--text-sm)',
             letterSpacing: '0.03em',
             transition: 'background 0.15s',
           }}
@@ -207,7 +207,7 @@ export function AccentPicker() {
               borderRadius: 8,
               fontWeight: 600,
               cursor: 'pointer',
-              fontSize: '0.85rem',
+              fontSize: 'var(--text-sm)',
               transition: 'background 0.15s',
             }}
           >
@@ -219,7 +219,7 @@ export function AccentPicker() {
               background: 'rgba(var(--accent-rgb), 0.12)',
               color: 'var(--accent)',
               borderRadius: 999,
-              fontSize: '0.75rem',
+              fontSize: 'var(--text-xs)',
               fontWeight: 600,
               border: '1px solid rgba(var(--accent-rgb), 0.25)',
               transition: 'all 0.15s',
@@ -232,7 +232,7 @@ export function AccentPicker() {
             onClick={(e) => e.preventDefault()}
             style={{
               color: 'var(--accent)',
-              fontSize: '0.85rem',
+              fontSize: 'var(--text-sm)',
               fontWeight: 600,
               textDecoration: 'underline',
               transition: 'color 0.15s',

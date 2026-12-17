@@ -82,7 +82,7 @@ export function UserResetPasswordModal({ user, onClose, onSuccess }: Props) {
               </ul>
             </div>
           )}
-          <p className="muted" style={{ fontSize: '0.8rem', margin: 0 }}>
+          <p className="muted" style={{ fontSize: 'var(--text-sm)', margin: 0 }}>
             User will be forced to change password on next login.
           </p>
           <div className="field">
@@ -101,7 +101,7 @@ export function UserResetPasswordModal({ user, onClose, onSuccess }: Props) {
                 {showPwd ? <Icon name="eye-off" size={16} /> : <Icon name="eye" size={16} />}
               </button>
             </div>
-            <small className="muted" style={{ fontSize: '0.7rem' }}>
+            <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>
               At least {MIN_PWD} characters <span style={{ color: newPassword.length >= MIN_PWD ? '#16a34a' : 'var(--muted)' }}>({newPassword.length}/{MIN_PWD})</span>
             </small>
             {showError('newPassword') && <span className="field-error">{inlineErrs.newPassword}</span>}
@@ -117,7 +117,7 @@ export function UserResetPasswordModal({ user, onClose, onSuccess }: Props) {
               autoComplete="new-password"
               className={showError('confirm') ? 'input-error' : ''}
             />
-            <small className="muted" style={{ fontSize: '0.7rem' }}>Must match the password above</small>
+            <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>Must match the password above</small>
             {showError('confirm') && <span className="field-error">{inlineErrs.confirm}</span>}
           </div>
           <div className="field">
@@ -130,7 +130,7 @@ export function UserResetPasswordModal({ user, onClose, onSuccess }: Props) {
               autoComplete="off"
               className={showError('adminPassword') ? 'input-error' : ''}
             />
-            <small className="muted" style={{ fontSize: '0.7rem' }}>Required to confirm this action</small>
+            <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>Required to confirm this action</small>
             {showError('adminPassword') && <span className="field-error">{serverErr('adminPassword') || inlineErrs.adminPassword}</span>}
           </div>
         </div>

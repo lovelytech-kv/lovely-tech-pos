@@ -38,13 +38,13 @@ const inputStyle: React.CSSProperties = {
   borderRadius: 8,
   background: 'var(--surface)',
   color: 'var(--text)',
-  fontSize: '0.875rem',
+  fontSize: 'var(--text-sm)',
 };
 
 const labelStyle: React.CSSProperties = {
   display: 'grid',
   gap: '0.25rem',
-  fontSize: '0.8rem',
+  fontSize: 'var(--text-sm)',
   color: 'var(--muted)',
 };
 
@@ -217,13 +217,13 @@ export function ShopProfile({ isAdmin }: { isAdmin: boolean }) {
     return (
       <div style={{ display: 'grid', gap: '0.35rem' }}>
         <div style={{ width: 120, height: 120, border: '1px solid var(--line)', borderRadius: 12, background: bg, display: 'grid', placeItems: 'center', overflow: 'hidden', padding: src ? 6 : 0 }}>
-          {src ? <img src={src} alt={`${mode} logo`} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} /> : <span style={{ color: fg, fontSize: '0.7rem', textAlign: 'center', padding: '0.5rem' }}>No {mode} logo</span>}
+          {src ? <img src={src} alt={`${mode} logo`} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} /> : <span style={{ color: fg, fontSize: 'var(--text-xs)', textAlign: 'center', padding: '0.5rem' }}>No {mode} logo</span>}
         </div>
         {isAdmin && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
             <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/svg+xml" onChange={onPick} style={{ display: 'none' }} />
-            <button type="button" className="btn-secondary" onClick={() => fileRef.current?.click()} style={{ fontSize: '0.7rem', padding: '0.3rem 0.5rem' }}>Upload</button>
-            {src && <button type="button" className="btn-secondary" onClick={onRemove} style={{ fontSize: '0.7rem', padding: '0.3rem 0.5rem', color: '#dc2626' }}>Remove</button>}
+            <button type="button" className="btn-secondary" onClick={() => fileRef.current?.click()} style={{ fontSize: 'var(--text-xs)', padding: '0.3rem 0.5rem' }}>Upload</button>
+            {src && <button type="button" className="btn-secondary" onClick={onRemove} style={{ fontSize: 'var(--text-xs)', padding: '0.3rem 0.5rem', color: '#dc2626' }}>Remove</button>}
           </div>
         )}
       </div>
@@ -258,38 +258,38 @@ export function ShopProfile({ isAdmin }: { isAdmin: boolean }) {
           {shopIdentity ? (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
               <div>
-                <small className="muted" style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em' }}>Shop ID</small>
-                <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.85rem', fontWeight: 600, color: 'var(--text)', marginTop: '0.15rem' }} title={`Full UUID: ${shopIdentity.shop_uuid}`}>
+                <small className="muted" style={{ fontSize: 'var(--text-xs)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em' }}>Shop ID</small>
+                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--text)', marginTop: '0.15rem' }} title={`Full UUID: ${shopIdentity.shop_uuid}`}>
                   {shopIdentity.shop_uuid.slice(0, 8)}…
                 </div>
-                <small className="muted" style={{ fontSize: '0.7rem' }}>This unique ID identifies your shop. It survives backups and hardware changes.</small>
+                <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>This unique ID identifies your shop. It survives backups and hardware changes.</small>
               </div>
-              <button type="button" className="btn-secondary" onClick={() => void copyShopId()} style={{ fontSize: '0.75rem' }}>
+              <button type="button" className="btn-secondary" onClick={() => void copyShopId()} style={{ fontSize: 'var(--text-xs)' }}>
                 {copiedId ? <><Icon name="check" size={13} /> Copied</> : 'Copy ID'}
               </button>
             </div>
           ) : shopIdError ? (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-              <small className="muted" style={{ fontSize: '0.75rem' }}>Shop ID unavailable</small>
-              <button type="button" className="btn-secondary" onClick={() => void loadShopIdentity()} style={{ fontSize: '0.7rem' }}>Retry</button>
+              <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>Shop ID unavailable</small>
+              <button type="button" className="btn-secondary" onClick={() => void loadShopIdentity()} style={{ fontSize: 'var(--text-xs)' }}>Retry</button>
             </div>
           ) : (
-            <small className="muted" style={{ fontSize: '0.75rem' }}>Loading Shop ID…</small>
+            <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>Loading Shop ID…</small>
           )}
         </div>
 
         <div>
-          <div style={{ fontSize: '0.8rem', color: 'var(--muted)', marginBottom: '0.5rem', fontWeight: 600 }}>Logos</div>
+          <div style={{ fontSize: 'var(--text-sm)', color: 'var(--muted)', marginBottom: '0.5rem', fontWeight: 600 }}>Logos</div>
           <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
             <div style={{ display: 'grid', gap: '0.35rem' }}>
-              <small className="muted" style={{ fontSize: '0.7rem', textAlign: 'center', fontWeight: 600 }}><Icon name="sun" size={12} /> Light mode</small>
+              <small className="muted" style={{ fontSize: 'var(--text-xs)', textAlign: 'center', fontWeight: 600 }}><Icon name="sun" size={12} /> Light mode</small>
               <LogoBox logo={logoLight} onPick={onPickLight} onRemove={removeLight} fileRef={fileLightRef} mode="light" />
             </div>
             <div style={{ display: 'grid', gap: '0.35rem' }}>
-              <small className="muted" style={{ fontSize: '0.7rem', textAlign: 'center', fontWeight: 600 }}><Icon name="moon" size={12} /> Dark mode</small>
+              <small className="muted" style={{ fontSize: 'var(--text-xs)', textAlign: 'center', fontWeight: 600 }}><Icon name="moon" size={12} /> Dark mode</small>
               <LogoBox logo={logoDark} onPick={onPickDark} onRemove={removeDark} fileRef={fileDarkRef} mode="dark" />
             </div>
-            <div style={{ flex: 1, minWidth: 200, fontSize: '0.7rem', color: 'var(--muted)', alignSelf: 'center' }}>
+            <div style={{ flex: 1, minWidth: 200, fontSize: 'var(--text-xs)', color: 'var(--muted)', alignSelf: 'center' }}>
               <p style={{ margin: '0 0 0.35rem' }}>Upload separate logos for light and dark themes. The app automatically shows the matching logo.</p>
               <p style={{ margin: 0 }}>PNG, JPEG or SVG — max 500KB each.</p>
             </div>
@@ -301,9 +301,9 @@ export function ShopProfile({ isAdmin }: { isAdmin: boolean }) {
           {isAdmin ? (
             <input value={name} onChange={(e) => setName(e.target.value)} maxLength={150} placeholder="Lovely Tech" style={inputStyle} />
           ) : (
-            <b style={{ color: 'var(--text)', fontSize: '0.9rem' }}>{profile?.name || '—'}</b>
+            <b style={{ color: 'var(--text)', fontSize: 'var(--text-sm)' }}>{profile?.name || '—'}</b>
           )}
-          {isAdmin && <small className="muted" style={{ fontSize: '0.7rem' }}>{name.length}/150</small>}
+          {isAdmin && <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{name.length}/150</small>}
         </label>
 
         <label style={labelStyle}>
@@ -311,21 +311,21 @@ export function ShopProfile({ isAdmin }: { isAdmin: boolean }) {
           {isAdmin ? (
             <textarea value={address} onChange={(e) => setAddress(e.target.value)} maxLength={255} rows={3} placeholder="Shop address" style={{ ...inputStyle, resize: 'vertical' }} />
           ) : (
-            <b style={{ color: 'var(--text)', fontSize: '0.9rem', whiteSpace: 'pre-wrap' }}>{profile?.address || '—'}</b>
+            <b style={{ color: 'var(--text)', fontSize: 'var(--text-sm)', whiteSpace: 'pre-wrap' }}>{profile?.address || '—'}</b>
           )}
-          {isAdmin && <small className="muted" style={{ fontSize: '0.7rem' }}>{address.length}/255</small>}
+          {isAdmin && <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{address.length}/255</small>}
         </label>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
           <label style={labelStyle}>
             Phone
-            {isAdmin ? <input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={50} placeholder="Phone" style={inputStyle} /> : <b style={{ color: 'var(--text)', fontSize: '0.9rem' }}>{profile?.phone || '—'}</b>}
-            {isAdmin && <small className="muted" style={{ fontSize: '0.7rem' }}>{phone.length}/50</small>}
+            {isAdmin ? <input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={50} placeholder="Phone" style={inputStyle} /> : <b style={{ color: 'var(--text)', fontSize: 'var(--text-sm)' }}>{profile?.phone || '—'}</b>}
+            {isAdmin && <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{phone.length}/50</small>}
           </label>
           <label style={labelStyle}>
             Email
-            {isAdmin ? <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={120} placeholder="Email" style={inputStyle} /> : <b style={{ color: 'var(--text)', fontSize: '0.9rem' }}>{profile?.email || '—'}</b>}
-            {isAdmin && <small className="muted" style={{ fontSize: '0.7rem' }}>{email.length}/120</small>}
+            {isAdmin ? <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={120} placeholder="Email" style={inputStyle} /> : <b style={{ color: 'var(--text)', fontSize: 'var(--text-sm)' }}>{profile?.email || '—'}</b>}
+            {isAdmin && <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{email.length}/120</small>}
           </label>
         </div>
 
@@ -334,14 +334,14 @@ export function ShopProfile({ isAdmin }: { isAdmin: boolean }) {
           {isAdmin ? (
             <>
               <input value={invoicePrefix} onChange={(e) => setInvoicePrefix(e.target.value)} maxLength={20} placeholder="INV" style={inputStyle} />
-              <small className="muted" style={{ fontSize: '0.65rem' }}>Used as the display prefix for new invoices (e.g. INV-000123 → LT-000123)</small>
+              <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>Used as the display prefix for new invoices (e.g. INV-000123 → LT-000123)</small>
             </>
           ) : (
-            <b style={{ color: 'var(--text)', fontSize: '0.9rem' }}>{profile?.invoice_prefix || 'INV'}</b>
+            <b style={{ color: 'var(--text)', fontSize: 'var(--text-sm)' }}>{profile?.invoice_prefix || 'INV'}</b>
           )}
         </label>
 
-        {!isAdmin && <p className="muted" style={{ margin: 0, fontSize: '0.75rem' }}>Only admin can edit shop profile.</p>}
+        {!isAdmin && <p className="muted" style={{ margin: 0, fontSize: 'var(--text-xs)' }}>Only admin can edit shop profile.</p>}
 
         {isAdmin && (
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.25rem' }}>

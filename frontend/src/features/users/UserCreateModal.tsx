@@ -132,7 +132,7 @@ export function UserCreateModal({ onClose, onSuccess }: Props) {
           <div className="field">
             <label>Username * {username && !inlineErrs.username && <span className="field-ok"><Icon name="check" size={12} /></span>}</label>
             <input value={username} onChange={(e) => { setUsername(e.target.value); if (serverErrors.username) setServerErrors((p) => { const n = { ...p }; delete n.username; return n; }); }} onBlur={() => markTouched('username')} maxLength={80} autoFocus className={showError('username') ? 'input-error' : ''} />
-            <small className="muted" style={{ fontSize: '0.7rem' }}>Min 3 characters, must be unique</small>
+            <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>Min 3 characters, must be unique</small>
             {showError('username') && <span className="field-error">{serverErr('username') || inlineErrs.username}</span>}
           </div>
 
@@ -156,14 +156,14 @@ export function UserCreateModal({ onClose, onSuccess }: Props) {
               <input type={showPwd ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} onBlur={() => markTouched('password')} maxLength={200} autoComplete="new-password" className={showError('password') ? 'input-error' : ''} />
               <button type="button" className="pwd-toggle-btn" onClick={() => setShowPwd((v) => !v)} aria-label={showPwd ? 'Hide password' : 'Show password'}>{showPwd ? <Icon name="eye-off" size={16} /> : <Icon name="eye" size={16} />}</button>
             </div>
-            <small className="muted" style={{ fontSize: '0.7rem' }}>At least {MIN_PWD} characters, not only spaces <span style={{ color: password.length >= MIN_PWD ? '#16a34a' : 'var(--muted)' }}>({password.length}/{MIN_PWD})</span></small>
+            <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>At least {MIN_PWD} characters, not only spaces <span style={{ color: password.length >= MIN_PWD ? '#16a34a' : 'var(--muted)' }}>({password.length}/{MIN_PWD})</span></small>
             {showError('password') && <span className="field-error">{inlineErrs.password}</span>}
           </div>
 
           <div className="field">
             <label>Confirm Password * {confirm && !inlineErrs.confirm && <span className="field-ok"><Icon name="check" size={12} /></span>}</label>
             <input type={showPwd ? 'text' : 'password'} value={confirm} onChange={(e) => setConfirm(e.target.value)} onBlur={() => markTouched('confirm')} maxLength={200} autoComplete="new-password" className={showError('confirm') ? 'input-error' : ''} />
-            <small className="muted" style={{ fontSize: '0.7rem' }}>Must match the password above</small>
+            <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>Must match the password above</small>
             {showError('confirm') && <span className="field-error">{inlineErrs.confirm}</span>}
           </div>
 
@@ -171,19 +171,19 @@ export function UserCreateModal({ onClose, onSuccess }: Props) {
             <div className="field">
               <label>Discount Limit % {discount && !inlineErrs.discount && <span className="field-ok"><Icon name="check" size={12} /></span>}</label>
               <input type="text" inputMode="decimal" value={discount} onChange={(e) => { const v = e.target.value; if (v === '' || /^\d*\.?\d{0,2}$/.test(v)) setDiscount(v); }} onBlur={() => { markTouched('discount'); const n = Number(discount); if (discount === '' || !Number.isFinite(n)) setDiscount('0'); else if (n < 0) setDiscount('0'); else if (n > 100) setDiscount('100'); }} placeholder="0" className={showError('discount') ? 'input-error' : ''} />
-              <small className="muted" style={{ fontSize: '0.7rem' }}>0–100 (percentage)</small>
+              <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>0–100 (percentage)</small>
               {showError('discount') && <span className="field-error">{inlineErrs.discount}</span>}
             </div>
           )}
 
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.85rem' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--text-sm)' }}>
             <input type="checkbox" checked={mustChange} onChange={(e) => setMustChange(e.target.checked)} /> Must change password on first login
           </label>
 
           <div className="field">
             <label>Admin Password (re-auth) *</label>
             <input type="password" value={adminPassword} onChange={(e) => { setAdminPassword(e.target.value); if (serverErrors.adminPassword) setServerErrors((p) => { const n = { ...p }; delete n.adminPassword; return n; }); }} onBlur={() => markTouched('adminPassword')} autoComplete="off" className={showError('adminPassword') ? 'input-error' : ''} />
-            <small className="muted" style={{ fontSize: '0.7rem' }}>Required to confirm this action</small>
+            <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>Required to confirm this action</small>
             {showError('adminPassword') && <span className="field-error">{serverErr('adminPassword') || inlineErrs.adminPassword}</span>}
           </div>
 

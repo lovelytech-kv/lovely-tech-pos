@@ -195,7 +195,7 @@ export function UserManagement({ isAdmin, onError }: Props) {
             </table>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.5rem 0.75rem', borderTop: '1px solid var(--line)' }}>
-            <span className="muted" style={{ fontSize: '0.75rem' }}>
+            <span className="muted" style={{ fontSize: 'var(--text-xs)' }}>
               Showing {pageStart}-{pageEnd} of {total}
             </span>
             <div className="button-row">

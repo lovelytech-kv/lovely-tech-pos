@@ -16,14 +16,14 @@ const inputStyle: React.CSSProperties = {
   borderRadius: 8,
   background: 'var(--surface)',
   color: 'var(--text)',
-  fontSize: '0.875rem',
+  fontSize: 'var(--text-sm)',
   width: '100%',
 };
 
 const labelStyle: React.CSSProperties = {
   display: 'grid',
   gap: '0.3rem',
-  fontSize: '0.75rem',
+  fontSize: 'var(--text-xs)',
   color: 'var(--muted)',
   fontWeight: 600,
 };
@@ -125,43 +125,43 @@ export function SessionTimeoutSettings({ isAdmin }: { isAdmin: boolean }) {
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
         <div style={{ display: 'grid', gap: '0.75rem', padding: '0.75rem', background: 'var(--surface-2)', borderRadius: 10, border: '1px solid var(--line)' }}>
-          <b style={{ fontSize: '0.85rem', color: 'var(--text)' }}><Icon name="crown" size={14} /> Admin</b>
+          <b style={{ fontSize: 'var(--text-sm)', color: 'var(--text)' }}><Icon name="crown" size={14} /> Admin</b>
           <label style={labelStyle}>
             Idle logout (minutes)
             <input type="number" min={1} max={720} value={cfg.admin_minutes}
               onChange={(e) => setCfg({ ...cfg, admin_minutes: Math.max(1, Number(e.target.value) || 1) })}
               style={inputStyle} />
-            <small style={{ color: 'var(--muted)', fontSize: '0.65rem' }}>Minimum 1 minute</small>
+            <small style={{ color: 'var(--muted)', fontSize: 'var(--text-xs)' }}>Minimum 1 minute</small>
           </label>
           <label style={labelStyle}>
             Session lifetime (hours)
             <input type="number" min={1} max={8760} value={cfg.admin_hours}
               onChange={(e) => setCfg({ ...cfg, admin_hours: Math.max(1, Number(e.target.value) || 1) })}
               style={inputStyle} />
-            <small style={{ color: 'var(--muted)', fontSize: '0.65rem' }}>Minimum 1 hour; fixed at login</small>
+            <small style={{ color: 'var(--muted)', fontSize: 'var(--text-xs)' }}>Minimum 1 hour; fixed at login</small>
           </label>
         </div>
 
         <div style={{ display: 'grid', gap: '0.75rem', padding: '0.75rem', background: 'var(--surface-2)', borderRadius: 10, border: '1px solid var(--line)' }}>
-          <b style={{ fontSize: '0.85rem', color: 'var(--text)' }}><Icon name="briefcase" size={14} /> Cashier</b>
+          <b style={{ fontSize: 'var(--text-sm)', color: 'var(--text)' }}><Icon name="briefcase" size={14} /> Cashier</b>
           <label style={labelStyle}>
             Idle logout (minutes)
             <input type="number" min={1} max={720} value={cfg.cashier_minutes}
               onChange={(e) => setCfg({ ...cfg, cashier_minutes: Math.max(1, Number(e.target.value) || 1) })}
               style={inputStyle} />
-            <small style={{ color: 'var(--muted)', fontSize: '0.65rem' }}>Minimum 1 minute</small>
+            <small style={{ color: 'var(--muted)', fontSize: 'var(--text-xs)' }}>Minimum 1 minute</small>
           </label>
           <label style={labelStyle}>
             Session lifetime (hours)
             <input type="number" min={1} max={8760} value={cfg.cashier_hours}
               onChange={(e) => setCfg({ ...cfg, cashier_hours: Math.max(1, Number(e.target.value) || 1) })}
               style={inputStyle} />
-            <small style={{ color: 'var(--muted)', fontSize: '0.65rem' }}>Minimum 1 hour; fixed at login</small>
+            <small style={{ color: 'var(--muted)', fontSize: 'var(--text-xs)' }}>Minimum 1 hour; fixed at login</small>
           </label>
         </div>
       </div>
 
-      <p className="muted" style={{ marginTop: '0.75rem', fontSize: '0.75rem' }}>
+      <p className="muted" style={{ marginTop: '0.75rem', fontSize: 'var(--text-xs)' }}>
         <Icon name="info-circle" size={13} /> Idle logout and absolute session lifetime are enforced separately. The absolute lifetime is fixed when the user logs in and does not extend with activity.
       </p>
 
@@ -179,7 +179,7 @@ export function SessionTimeoutSettings({ isAdmin }: { isAdmin: boolean }) {
         >
           <div className="glass-panel" style={{ width: '100%', maxWidth: 420, padding: '1.25rem', display: 'grid', gap: '0.75rem' }}>
             <h3 style={{ margin: 0 }}>Confirm with admin password</h3>
-            <p className="muted" style={{ margin: 0, fontSize: '0.8rem' }}>Changing session timeouts is a sensitive Admin action.</p>
+            <p className="muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>Changing session timeouts is a sensitive Admin action.</p>
             <input
               type="password"
               autoFocus
@@ -191,7 +191,7 @@ export function SessionTimeoutSettings({ isAdmin }: { isAdmin: boolean }) {
               disabled={saving}
               style={inputStyle}
             />
-            {saveError && <p role="alert" style={{ margin: 0, color: '#dc2626', fontSize: '0.8rem' }}>{saveError}</p>}
+            {saveError && <p role="alert" style={{ margin: 0, color: '#dc2626', fontSize: 'var(--text-sm)' }}>{saveError}</p>}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
               <button type="button" className="btn-ghost" onClick={cancelSave} disabled={saving}>Cancel</button>
               <button type="button" className="primary" onClick={() => void confirmSave()} disabled={saving}>{saving ? 'Saving…' : 'Confirm Save'}</button>

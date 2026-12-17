@@ -422,7 +422,7 @@ function App() {
       <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: 'var(--page)', color: 'var(--muted)' }}>
         <div style={{ display: 'grid', placeItems: 'center', gap: '0.75rem' }}>
           <span className="spinner spinner-lg" />
-          <span style={{ fontSize: '0.85rem' }}>Checking setup…</span>
+          <span style={{ fontSize: 'var(--text-sm)' }}>Checking setup…</span>
         </div>
       </div>
     );
@@ -443,7 +443,7 @@ function App() {
       <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: 'var(--page)', color: 'var(--muted)' }}>
         <div style={{ display: 'grid', placeItems: 'center', gap: '0.75rem' }}>
           <span className="spinner spinner-lg" />
-          <span style={{ fontSize: '0.85rem' }}>Verifying machine…</span>
+          <span style={{ fontSize: 'var(--text-sm)' }}>Verifying machine…</span>
         </div>
       </div>
     );
@@ -455,9 +455,9 @@ function App() {
         <div style={{ maxWidth: 520, background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 14, padding: '1.5rem', boxShadow: '0 20px 48px rgba(0,0,0,0.08)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.75rem' }}>
             <span><Icon name="warning-triangle" size={28} /></span>
-            <h2 style={{ margin: 0, fontSize: '1.2rem', color: '#dc2626' }}>Server Connection Issue</h2>
+            <h2 style={{ margin: 0, fontSize: 'var(--text-xl)', color: '#dc2626' }}>Server Connection Issue</h2>
           </div>
-          <p className="muted" style={{ margin: '0 0 1rem', lineHeight: 1.6, fontSize: '0.9rem' }}>
+          <p className="muted" style={{ margin: '0 0 1rem', lineHeight: 1.6, fontSize: 'var(--text-sm)' }}>
             {machineError || 'This machine cannot reach its configured server.'}
           </p>
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -466,7 +466,7 @@ function App() {
               Skip and Go to Login
             </button>
           </div>
-          <p className="muted" style={{ margin: '0.75rem 0 0', fontSize: '0.72rem' }}>
+          <p className="muted" style={{ margin: '0.75rem 0 0', fontSize: 'var(--text-xs)' }}>
             If the server is unreachable, contact your administrator to verify the server URL in Settings → Machine Role.
           </p>
         </div>

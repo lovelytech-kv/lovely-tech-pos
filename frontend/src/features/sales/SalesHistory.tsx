@@ -434,7 +434,7 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
         </div>
 
         <div style={{ marginTop: '0.5rem', display: 'grid', gap: '0.35rem' }}>
-          <span className="eyebrow" style={{ fontSize: '0.7rem' }}>Customer filter</span>
+          <span className="eyebrow" style={{ fontSize: 'var(--text-xs)' }}>Customer filter</span>
           <div className="search-row" style={{ margin: 0 }}>
             <input
               value={customerQuery}
@@ -540,7 +540,7 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
                   borderTop: '1px solid var(--line)',
                 }}
               >
-                <span className="muted" style={{ fontSize: '0.75rem' }}>
+                <span className="muted" style={{ fontSize: 'var(--text-xs)' }}>
                   Showing {sales.length} of {total}
                 </span>
                 {hasMore && (
@@ -566,14 +566,14 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
                 <div>
                   <span className="eyebrow">SALE DETAIL</span>
                   <h3>{selectedItem.invoice_no}</h3>
-                  <p className="muted" style={{ fontSize: '0.8rem', margin: '2px 0 0' }}>
+                  <p className="muted" style={{ fontSize: 'var(--text-sm)', margin: '2px 0 0' }}>
                     {new Date(selectedItem.sale_datetime).toLocaleString()}
                   </p>
                 </div>
                 <button className="icon-button" onClick={closeDetail} aria-label="Close detail"><Icon name="close-x" size={16} /></button>
               </div>
 
-              <div className="day-card" style={{ marginTop: '0.5rem', fontSize: '0.8rem' }}>
+              <div className="day-card" style={{ marginTop: '0.5rem', fontSize: 'var(--text-sm)' }}>
                 <span>Customer</span>
                 <b>{customerText(selectedItem.customer_name, selectedItem.customer_contact)}</b>
                 <span>Cashier</span>
@@ -620,7 +620,7 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
               </div>
 
               <div className="button-row" style={{ marginTop: '1rem', flexWrap: 'wrap' }}>
-                <label className="muted" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.8rem' }}>
+                <label className="muted" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: 'var(--text-sm)' }}>
                   Paper
                   <select value={paperSize} onChange={(e) => setPaperSize(e.target.value as PaperSize)}>
                     <option value="80mm">80mm thermal</option>

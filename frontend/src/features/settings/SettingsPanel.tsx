@@ -125,7 +125,7 @@ export function SettingsPanel({ isAdmin, adminTools }: { isAdmin: boolean; admin
               </button>
             ))}
           </div>
-          <p className="muted" style={{ marginTop: '0.5rem', fontSize: '0.75rem' }}>
+          <p className="muted" style={{ marginTop: '0.5rem', fontSize: 'var(--text-xs)' }}>
             {defaultDoc === 'SYSTEM_PRINTED'
               ? 'Receipt dialog will open automatically after every sale.'
               : defaultDoc === 'MANUAL'
@@ -152,7 +152,7 @@ export function SettingsPanel({ isAdmin, adminTools }: { isAdmin: boolean; admin
       >
         <SessionTimeoutSettings isAdmin={isAdmin} />
         {isAdmin && <RecoveryCodesPanel isAdmin={isAdmin} />}
-        <p className="muted" style={{ margin: 0, fontSize: '0.75rem' }}>
+        <p className="muted" style={{ margin: 0, fontSize: 'var(--text-xs)' }}>
           Create users and manage role permissions from the <b>Users</b> page in the sidebar.
         </p>
       </SettingsSection>

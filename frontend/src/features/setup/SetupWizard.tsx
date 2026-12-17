@@ -321,8 +321,8 @@ export function SetupWizard({ onComplete }: Props) {
         {step === -1 && (
           <>
             <div className="setup-step-content">
-              <h2 style={{ fontSize: '1.2rem', margin: '0 0 0.5rem' }}>Connect to your shop server</h2>
-              <p className="muted" style={{ fontSize: '0.85rem', margin: 0 }}>
+              <h2 style={{ fontSize: 'var(--text-xl)', margin: '0 0 0.5rem' }}>Connect to your shop server</h2>
+              <p className="muted" style={{ fontSize: 'var(--text-sm)', margin: 0 }}>
                 Enter the server URL and an existing admin account from that server. This laptop will be configured as a CLIENT.
               </p>
 
@@ -358,7 +358,7 @@ export function SetupWizard({ onComplete }: Props) {
                     {testingClient ? <><span className="spinner" /> Testing…</> : 'Test'}
                   </button>
                 </div>
-                <small className="muted" style={{ fontSize: '0.7rem' }}>{clientServerUrl.length}/255 · Format: http://host:port</small>
+                <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{clientServerUrl.length}/255 · Format: http://host:port</small>
                 {(clientTouched.url || clientSubmitted) && clientUrlErr && <span className="setup-error">{clientUrlErr}</span>}
               </div>
 
@@ -374,7 +374,7 @@ export function SetupWizard({ onComplete }: Props) {
                   autoComplete="off"
                   className={(clientTouched.username || clientSubmitted) && clientUserErr ? 'input-error' : ''}
                 />
-                <small className="muted" style={{ fontSize: '0.7rem' }}>{clientUsername.length}/80 · min 3</small>
+                <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{clientUsername.length}/80 · min 3</small>
                 {(clientTouched.username || clientSubmitted) && clientUserErr && <span className="setup-error">{clientUserErr}</span>}
               </div>
 
@@ -395,7 +395,7 @@ export function SetupWizard({ onComplete }: Props) {
                     {showClientPassword ? <Icon name="eye-off" size={16} /> : <Icon name="eye" size={16} />}
                   </button>
                 </div>
-                <small className="muted" style={{ fontSize: '0.7rem' }}>min 8 · from your server</small>
+                <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>min 8 · from your server</small>
                 {(clientTouched.password || clientSubmitted) && clientPwdErr && <span className="setup-error">{clientPwdErr}</span>}
               </div>
 
@@ -410,7 +410,7 @@ export function SetupWizard({ onComplete }: Props) {
                   maxLength={100}
                   className={(clientTouched.name || clientSubmitted) && clientNameErr ? 'input-error' : ''}
                 />
-                <small className="muted" style={{ fontSize: '0.7rem' }}>{clientMachineName.length}/100</small>
+                <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{clientMachineName.length}/100</small>
                 {clientNameErr && <span className="setup-error">{clientNameErr}</span>}
               </div>
 
@@ -436,8 +436,8 @@ export function SetupWizard({ onComplete }: Props) {
         {step === 0 && (
           <>
             <div className="setup-step-content">
-              <h2 style={{ fontSize: '1.2rem', margin: '0 0 0.5rem' }}>Is this the main POS server for your shop?</h2>
-              <p className="muted" style={{ fontSize: '0.85rem', margin: 0 }}>Choose how this machine will participate on your shop's network.</p>
+              <h2 style={{ fontSize: 'var(--text-xl)', margin: '0 0 0.5rem' }}>Is this the main POS server for your shop?</h2>
+              <p className="muted" style={{ fontSize: 'var(--text-sm)', margin: 0 }}>Choose how this machine will participate on your shop's network.</p>
 
               <div className="setup-role-options">
                 <label className={`setup-role-option ${machineRole === 'SERVER' ? 'selected' : ''}`}>
@@ -445,7 +445,7 @@ export function SetupWizard({ onComplete }: Props) {
                   <div className="role-icon"><Icon name="monitor" size={24} /></div>
                   <div>
                     <b>Yes, this is the server</b>
-                    <p className="muted" style={{ margin: '0.2rem 0 0', fontSize: '0.78rem', lineHeight: 1.4 }}>
+                    <p className="muted" style={{ margin: '0.2rem 0 0', fontSize: 'var(--text-xs)', lineHeight: 1.4 }}>
                       This laptop will store all your shop data. Other laptops will connect to it.
                     </p>
                   </div>
@@ -456,7 +456,7 @@ export function SetupWizard({ onComplete }: Props) {
                   <div className="role-icon"><Icon name="external-link" size={22} /></div>
                   <div>
                     <b>No, this connects to an existing server</b>
-                    <p className="muted" style={{ margin: '0.2rem 0 0', fontSize: '0.78rem', lineHeight: 1.4 }}>
+                    <p className="muted" style={{ margin: '0.2rem 0 0', fontSize: 'var(--text-xs)', lineHeight: 1.4 }}>
                       This laptop will connect to a server laptop already running on your shop's network. You need an existing admin account.
                     </p>
                   </div>
@@ -474,8 +474,8 @@ export function SetupWizard({ onComplete }: Props) {
         {step === 0.5 && !showRestore && (
           <>
             <div className="setup-step-content">
-              <h2 style={{ fontSize: '1.2rem', margin: '0 0 0.5rem' }}>What would you like to do?</h2>
-              <p className="muted" style={{ fontSize: '0.85rem', margin: 0 }}>Choose how to set up this server machine.</p>
+              <h2 style={{ fontSize: 'var(--text-xl)', margin: '0 0 0.5rem' }}>What would you like to do?</h2>
+              <p className="muted" style={{ fontSize: 'var(--text-sm)', margin: 0 }}>Choose how to set up this server machine.</p>
 
               <div className="setup-choice-cards">
                 <button type="button" className="setup-choice-card" onClick={() => setStep(1)}>
@@ -517,7 +517,7 @@ export function SetupWizard({ onComplete }: Props) {
         {step === 1 && (
           <>
             <div className="setup-step-content" style={{ textAlign: 'center' }}>
-              <h1 style={{ fontSize: '1.6rem', margin: '0 0 0.5rem', letterSpacing: '-0.02em' }}>
+              <h1 style={{ fontSize: 'var(--text-2xl)', margin: '0 0 0.5rem', letterSpacing: '-0.02em' }}>
                 Welcome to <span style={{ color: 'var(--accent)' }}>Lovely Tech POS</span>
               </h1>
               <p className="muted" style={{ margin: 0, lineHeight: 1.6 }}>
@@ -534,29 +534,29 @@ export function SetupWizard({ onComplete }: Props) {
         {step === 2 && (
           <>
             <div className="setup-step-content">
-              <h2 style={{ fontSize: '1.2rem', margin: '0 0 0.5rem' }}>Shop information</h2>
-              <p className="muted" style={{ fontSize: '0.85rem', margin: 0 }}>This appears on receipts, login and header.</p>
+              <h2 style={{ fontSize: 'var(--text-xl)', margin: '0 0 0.5rem' }}>Shop information</h2>
+              <p className="muted" style={{ fontSize: 'var(--text-sm)', margin: 0 }}>This appears on receipts, login and header.</p>
               <div className="setup-form-row">
                 <label>Shop Name *</label>
                 <input autoFocus value={shop.name} onChange={(e) => { setShop({ ...shop, name: e.target.value }); if (errors.name) setErrors((p) => ({ ...p, name: '' })); }} placeholder="e.g. Lovely Tech" maxLength={150} aria-invalid={!!errors.name} className={errors.name ? 'input-error' : ''} />
-                <small className="muted" style={{ fontSize: '0.7rem' }}>{shop.name.length}/150</small>
+                <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{shop.name.length}/150</small>
                 {errors.name && <span className="setup-error">{errors.name}</span>}
               </div>
               <div className="setup-form-row">
                 <label>Address</label>
                 <input value={shop.address} onChange={(e) => setShop({ ...shop, address: e.target.value })} placeholder="Street, city" maxLength={255} />
-                <small className="muted" style={{ fontSize: '0.7rem' }}>{shop.address.length}/255</small>
+                <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{shop.address.length}/255</small>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                 <div className="setup-form-row">
                   <label>Phone</label>
                   <input value={shop.phone} onChange={(e) => setShop({ ...shop, phone: e.target.value })} placeholder="07X XXX XXXX" maxLength={50} />
-                  <small className="muted" style={{ fontSize: '0.7rem' }}>{shop.phone.length}/50</small>
+                  <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{shop.phone.length}/50</small>
                 </div>
                 <div className="setup-form-row">
                   <label>Email</label>
                   <input type="email" value={shop.email} onChange={(e) => { setShop({ ...shop, email: e.target.value }); if (errors.email) setErrors((p) => ({ ...p, email: '' })); }} placeholder="shop@example.com" maxLength={120} aria-invalid={!!errors.email} className={errors.email ? 'input-error' : ''} />
-                  <small className="muted" style={{ fontSize: '0.7rem' }}>{shop.email.length}/120</small>
+                  <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{shop.email.length}/120</small>
                   {errors.email && <span className="setup-error">{errors.email}</span>}
                 </div>
               </div>
@@ -571,12 +571,12 @@ export function SetupWizard({ onComplete }: Props) {
         {step === 3 && (
           <>
             <div className="setup-step-content">
-              <h2 style={{ fontSize: '1.2rem', margin: '0 0 0.5rem' }}>Admin account</h2>
-              <p className="muted" style={{ fontSize: '0.85rem', margin: 0 }}>First admin account. Use this to log in after setup.</p>
+              <h2 style={{ fontSize: 'var(--text-xl)', margin: '0 0 0.5rem' }}>Admin account</h2>
+              <p className="muted" style={{ fontSize: 'var(--text-sm)', margin: 0 }}>First admin account. Use this to log in after setup.</p>
               <div className="setup-form-row">
                 <label>Username *</label>
                 <input autoFocus value={admin.username} onChange={(e) => { setAdmin({ ...admin, username: e.target.value }); if (errors.username) setErrors((p) => ({ ...p, username: '' })); }} placeholder="admin" maxLength={80} autoComplete="off" aria-invalid={!!errors.username} className={errors.username ? 'input-error' : ''} />
-                <small className="muted" style={{ fontSize: '0.7rem' }}>3+ characters: letters, digits, dot, underscore or dash</small>
+                <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>3+ characters: letters, digits, dot, underscore or dash</small>
                 {errors.username && <span className="setup-error">{errors.username}</span>}
               </div>
               <div className="setup-form-row">
@@ -601,7 +601,7 @@ export function SetupWizard({ onComplete }: Props) {
                     {showPassword ? <Icon name="eye-off" size={16} /> : <Icon name="eye" size={16} />}
                   </button>
                 </div>
-                <small className="muted" style={{ fontSize: '0.7rem' }}>At least 8 characters, not only spaces, different from the username ({admin.password.length}/8)</small>
+                <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>At least 8 characters, not only spaces, different from the username ({admin.password.length}/8)</small>
                 {errors.password && <span className="setup-error">{errors.password}</span>}
               </div>
               <div className="setup-form-row">
@@ -634,13 +634,13 @@ export function SetupWizard({ onComplete }: Props) {
           <>
             <div className="setup-step-content" style={{ textAlign: 'center', padding: '1rem 0' }}>
               <div style={{ width: 64, height: 64, borderRadius: '50%', background: 'rgba(22, 163, 74, 0.15)', color: '#16a34a', display: 'grid', placeItems: 'center', margin: '0 auto 1rem' }}><Icon name="success-check" size={36} /></div>
-              <h2 style={{ fontSize: '1.35rem', margin: '0 0 0.5rem' }}>{doneMode === 'CLIENT' ? 'Connected!' : "You're all set!"}</h2>
+              <h2 style={{ fontSize: 'var(--text-2xl)', margin: '0 0 0.5rem' }}>{doneMode === 'CLIENT' ? 'Connected!' : "You're all set!"}</h2>
               {doneMode === 'CLIENT' ? (
                 <>
                   <p className="muted" style={{ margin: '0 0 0.5rem', lineHeight: 1.6 }}>
                     This laptop is now connected to <b style={{ color: 'var(--text)' }}>{doneShopName}</b> as a CLIENT.
                   </p>
-                  <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
+                  <p className="muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>
                     Log in with your server admin credentials (<b style={{ color: 'var(--text)' }}>{doneAdminUsername}</b>).
                   </p>
                 </>
@@ -649,7 +649,7 @@ export function SetupWizard({ onComplete }: Props) {
                   <p className="muted" style={{ margin: '0 0 0.5rem', lineHeight: 1.6 }}>
                     <b style={{ color: 'var(--text)' }}>{doneShopName}</b> has been created with admin account <b style={{ color: 'var(--text)' }}>{doneAdminUsername}</b>.
                   </p>
-                  <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
+                  <p className="muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>
                     Machine role: <b style={{ color: 'var(--text)' }}>SERVER</b>. Log in with your admin credentials.
                   </p>
                 </>

@@ -51,7 +51,7 @@ function VendorLogoFallback({ size }: { size: number }) {
         borderRadius: Math.round(size * 0.23),
         background: 'linear-gradient(135deg, #e5493d, #a82820)',
         color: '#fff', display: 'grid', placeItems: 'center',
-        fontSize: Math.round(size * 0.34), fontWeight: 800,
+        fontSize: Math.round(size * 0.34), fontWeight: 700,
         letterSpacing: '-0.03em', flexShrink: 0,
       }}
     >
@@ -69,7 +69,7 @@ const inputStyle: React.CSSProperties = {
   borderRadius: 8,
   background: 'var(--surface)',
   color: 'var(--text)',
-  fontSize: '0.875rem',
+  fontSize: 'var(--text-sm)',
   width: '100%',
 };
 
@@ -188,16 +188,16 @@ export function AboutCard({ isAdmin = false }: { isAdmin?: boolean }) {
             <VendorLogoFallback size={64} />
           )}
           <div>
-            <div style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--text)', letterSpacing: '-0.02em' }}>Lovely Tech</div>
-            <div style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>Mobile Phone Repair &amp; Accessories POS</div>
-            <div style={{ fontSize: '0.75rem', color: 'var(--muted)', marginTop: '0.25rem' }}>
+            <div style={{ fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--text)', letterSpacing: '-0.02em' }}>Lovely Tech</div>
+            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--muted)' }}>Mobile Phone Repair &amp; Accessories POS</div>
+            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--muted)', marginTop: '0.25rem' }}>
               Version <b style={{ color: 'var(--text)' }}>v{version}</b>
               {build && build !== 'unknown' && <> · Build <b style={{ color: 'var(--text)', fontFamily: 'var(--font-mono)' }}>{build}</b></>}
             </div>
           </div>
         </div>
 
-        <div style={{ display: 'grid', gap: '0.5rem', fontSize: '0.85rem' }}>
+        <div style={{ display: 'grid', gap: '0.5rem', fontSize: 'var(--text-sm)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0', borderBottom: '1px solid var(--line)' }}>
             <span className="muted">Vendor</span>
             <b style={{ color: 'var(--text)' }}>Lovely Tech</b>
@@ -216,7 +216,7 @@ export function AboutCard({ isAdmin = false }: { isAdmin?: boolean }) {
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0' }}>
             <span className="muted">Installation ID</span>
-            <b style={{ color: 'var(--text)', fontFamily: 'var(--font-mono)', fontSize: '0.78rem' }}>
+            <b style={{ color: 'var(--text)', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)' }}>
               {shopIdLoading ? '…' : shopId ? shopId.slice(0, 8) : '—'}
             </b>
           </div>
@@ -226,7 +226,7 @@ export function AboutCard({ isAdmin = false }: { isAdmin?: boolean }) {
           <div className="settings-card-title" style={{ marginBottom: '0.75rem' }}>
             <div>
               <h4 style={{ margin: 0 }}>Updates</h4>
-              <p className="muted" style={{ margin: '0.2rem 0 0', fontSize: '0.78rem' }}>
+              <p className="muted" style={{ margin: '0.2rem 0 0', fontSize: 'var(--text-xs)' }}>
                 Last checked: {formatCheckedAt(update.checked_at)}
                 {update.rate_limited ? ' · GitHub rate limit reached' : ''}
               </p>
@@ -248,7 +248,7 @@ export function AboutCard({ isAdmin = false }: { isAdmin?: boolean }) {
               )}
             </div>
           ) : (
-            <p className="muted" style={{ margin: 0, fontSize: '0.82rem' }}>
+            <p className="muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>
               {update.error
                 ? update.error
                 : update.latest_version
@@ -264,13 +264,13 @@ export function AboutCard({ isAdmin = false }: { isAdmin?: boolean }) {
               </button>
             </div>
           ) : (
-            <p className="muted" style={{ margin: '0.6rem 0 0', fontSize: '0.72rem' }}>
+            <p className="muted" style={{ margin: '0.6rem 0 0', fontSize: 'var(--text-xs)' }}>
               Ask an administrator to check for updates.
             </p>
           )}
         </div>
 
-        <p className="muted" style={{ fontSize: '0.7rem', textAlign: 'center', margin: 0 }}>
+        <p className="muted" style={{ fontSize: 'var(--text-xs)', textAlign: 'center', margin: 0 }}>
           © 2026 Lovely Tech. All rights reserved.
         </p>
       </div>
@@ -285,7 +285,7 @@ export function AboutCard({ isAdmin = false }: { isAdmin?: boolean }) {
         >
           <div className="glass-panel" style={{ width: '100%', maxWidth: 420, padding: '1.25rem', display: 'grid', gap: '0.75rem' }}>
             <h3 style={{ margin: 0 }}>Check for updates</h3>
-            <p className="muted" style={{ margin: 0, fontSize: '0.8rem' }}>
+            <p className="muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>
               This asks GitHub for the latest published release. Nothing is downloaded or installed automatically.
             </p>
             <input
@@ -299,7 +299,7 @@ export function AboutCard({ isAdmin = false }: { isAdmin?: boolean }) {
               disabled={checking}
               style={inputStyle}
             />
-            {checkError && <p role="alert" style={{ margin: 0, color: 'var(--color-danger)', fontSize: '0.8rem' }}>{checkError}</p>}
+            {checkError && <p role="alert" style={{ margin: 0, color: 'var(--color-danger)', fontSize: 'var(--text-sm)' }}>{checkError}</p>}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
               <button type="button" className="btn-ghost" onClick={cancelCheck} disabled={checking}>Cancel</button>
               <button type="button" className="btn-primary" onClick={() => void runCheck()} disabled={checking}>

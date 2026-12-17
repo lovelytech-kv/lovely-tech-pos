@@ -1236,7 +1236,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
         <div className="loading-overlay" aria-live="polite">
           <div style={{ display: 'grid', placeItems: 'center', gap: 8 }}>
             <span className="spinner spinner-lg" />
-            <span style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>Loading purchase…</span>
+            <span style={{ fontSize: 'var(--text-sm)', color: 'var(--muted)' }}>Loading purchase…</span>
           </div>
         </div>
       )}
@@ -1368,7 +1368,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                   aria-label="Supplier address"
                 />
               </label>
-              <p className="muted" style={{ margin: 0, fontSize: '0.78rem' }}>The new supplier is selected for this purchase. Supplier payment is not part of purchase entry.</p>
+              <p className="muted" style={{ margin: 0, fontSize: 'var(--text-xs)' }}>The new supplier is selected for this purchase. Supplier payment is not part of purchase entry.</p>
               <div className="modal-actions">
                 <button type="button" className="btn-ghost" onClick={() => setSupplierModalOpen(false)} disabled={supplierSaving}>Cancel</button>
                 <button type="button" className="btn-primary" disabled={supplierSaving || !supplierForm.name.trim()} onClick={() => void saveSupplier()}>

@@ -339,7 +339,7 @@ export function ReloadTopupsPanel({
             </button>
           </div>
         </div>
-        <p className="muted" style={{ fontSize: '0.78rem', marginTop: 0 }}>
+        <p className="muted" style={{ fontSize: 'var(--text-xs)', marginTop: 0 }}>
           From Cash Drawer: This amount will be subtracted from today&apos;s cash drawer expected balance.
         </p>
         {formError && <p className="field-error" role="alert">{formError}</p>}

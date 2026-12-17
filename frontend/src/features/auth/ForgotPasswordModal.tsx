@@ -126,7 +126,7 @@ export function ForgotPasswordModal({ onClose, onSuccess }: Props) {
         <div className="modal-body">
           {step === 1 && (
             <>
-              <p className="muted" style={{ fontSize: '0.85rem', margin: 0 }}>
+              <p className="muted" style={{ fontSize: 'var(--text-sm)', margin: 0 }}>
                 Enter your username and one of your recovery codes. Recovery codes were shown when you set up your admin account or last regenerated them.
               </p>
               <div className="field">
@@ -148,7 +148,7 @@ export function ForgotPasswordModal({ onClose, onSuccess }: Props) {
                   style={{ fontFamily: 'var(--font-mono)', letterSpacing: '0.05em', textTransform: 'uppercase' }}
                   maxLength={20}
                 />
-                <small className="muted" style={{ fontSize: '0.7rem' }}>
+                <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>
                   Format: XXXX-XXXX-XXXX · Each code can be used once
                 </small>
               </div>
@@ -158,7 +158,7 @@ export function ForgotPasswordModal({ onClose, onSuccess }: Props) {
 
           {step === 2 && (
             <>
-              <p className="muted" style={{ fontSize: '0.85rem', margin: 0 }}>
+              <p className="muted" style={{ fontSize: 'var(--text-sm)', margin: 0 }}>
                 Code verified. Set a new password for <b>{username}</b>.
               </p>
               <div className="field">

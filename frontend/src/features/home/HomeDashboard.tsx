@@ -285,13 +285,13 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
         <div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '4px' }}>
         {shopLogo && <img src={shopLogo} alt="" style={{ width: 22, height: 22, borderRadius: 6, objectFit: 'contain', background: 'var(--surface-2)' }} />}
-        <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--muted)', letterSpacing: '0.05em', textTransform: 'uppercase' }}>{shopName}</span>
+        <span style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--muted)', letterSpacing: '0.05em', textTransform: 'uppercase' }}>{shopName}</span>
         </div>
         <span className="eyebrow">WELCOME BACK</span>
         <h2
           style={{
           margin: '4px 0 0',
-          fontSize: '1.25rem',
+          fontSize: 'var(--text-xl)',
           letterSpacing: '-0.02em',
           }}
         >
@@ -302,10 +302,10 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
           className="date-time-display"
           style={{ flexDirection: 'column', alignItems: 'center', gap: '4px', textAlign: 'center' }}
         >
-          <span className="date" style={{ fontSize: '1.5rem', fontWeight: 600, color: 'var(--text)', letterSpacing: '-0.02em' }}>
+          <span className="date" style={{ fontSize: 'var(--text-2xl)', fontWeight: 600, color: 'var(--text)', letterSpacing: '-0.02em' }}>
             {dateStr}
           </span>
-          <span className="time" style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--accent)', lineHeight: 1 }}>
+          <span className="time" style={{ fontSize: 'var(--text-3xl)', fontWeight: 700, color: 'var(--accent)', lineHeight: 1 }}>
             {timeStr}
           </span>
         </div>
@@ -344,10 +344,10 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
             }}
             title="Open purchase history filtered to lines missing a cost"
           >
-            <small className="eyebrow" style={{ fontSize: '0.58rem' }}>ADMIN QUEUE</small>
+            <small className="eyebrow" style={{ fontSize: 'var(--text-xs)' }}>ADMIN QUEUE</small>
             <span>Cost Pending</span>
             <b>{pendingCosts.length}</b>
-            <small style={{ fontSize: '0.7rem', color: 'var(--muted)' }}>Purchase lines missing cost</small>
+            <small style={{ fontSize: 'var(--text-xs)', color: 'var(--muted)' }}>Purchase lines missing cost</small>
           </button>
         )}
         {isAdmin && (
@@ -365,35 +365,35 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
             }}
             title="Open the item buy cost review queue in Settings → Administration"
           >
-            <small className="eyebrow" style={{ fontSize: '0.58rem' }}>ADMIN QUEUE</small>
+            <small className="eyebrow" style={{ fontSize: 'var(--text-xs)' }}>ADMIN QUEUE</small>
             <span>Review Queue</span>
             <b style={{ color: (reviewCount ?? 0) > 0 ? 'var(--accent)' : 'var(--muted)' }}>{reviewCount ?? 0}</b>
-            <small style={{ fontSize: '0.7rem', color: 'var(--muted)' }}>Items missing buy cost</small>
+            <small style={{ fontSize: 'var(--text-xs)', color: 'var(--muted)' }}>Items missing buy cost</small>
           </button>
         )}
         <div className="metric metric-animated">
           <span>Sales Today</span>
           <b>{salesSummary ? salesSummary.sales_count ?? 0 : '—'}</b>
-          <small style={{ fontSize: '0.7rem', color: 'var(--muted)' }}>
+          <small style={{ fontSize: 'var(--text-xs)', color: 'var(--muted)' }}>
             {salesSummary ? `Rs. ${money(salesSummary.sales_total)}` : 'No data'}
           </small>
         </div>
         <div className="metric metric-animated">
           <span>Repairs Active</span>
           <b>{pendingRepairRows.length}</b>
-          <small style={{ fontSize: '0.7rem', color: 'var(--muted)' }}>Awaiting hand-over</small>
+          <small style={{ fontSize: 'var(--text-xs)', color: 'var(--muted)' }}>Awaiting hand-over</small>
         </div>
         {!isAdmin && (
           <div className="metric metric-animated">
             <span>Cost Pending</span>
             <b>—</b>
-            <small style={{ fontSize: '0.7rem', color: 'var(--muted)' }}>Admin only</small>
+            <small style={{ fontSize: 'var(--text-xs)', color: 'var(--muted)' }}>Admin only</small>
           </div>
         )}
         <div className="metric metric-animated">
           <span>Cash In Hand</span>
           <b>{cashInHand != null ? `Rs. ${money(cashInHand)}` : '—'}</b>
-          <small style={{ fontSize: '0.7rem', color: 'var(--muted)' }}>Expected at day-end</small>
+          <small style={{ fontSize: 'var(--text-xs)', color: 'var(--muted)' }}>Expected at day-end</small>
         </div>
       </div>
 
@@ -402,7 +402,7 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
         <div className="section-head">
           <div>
             <span className="eyebrow">QUICK ACTIONS</span>
-            <h2 style={{ margin: '4px 0 0', fontSize: '1.1rem', letterSpacing: '-0.02em' }}>Common tasks</h2>
+            <h2 style={{ margin: '4px 0 0', fontSize: 'var(--text-lg)', letterSpacing: '-0.02em' }}>Common tasks</h2>
           </div>
         </div>
         <div
@@ -433,7 +433,7 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
                 color: 'var(--text)',
                 cursor: 'pointer',
                 fontWeight: 600,
-                fontSize: '0.85rem',
+                fontSize: 'var(--text-sm)',
               }}
             >
               <span style={{ lineHeight: 1, color: 'var(--accent)' }}><Icon name={a.icon} size={30} /></span>
@@ -447,7 +447,7 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
       <div className="dashboard-widgets-head">
         <div>
           <span className="eyebrow">DASHBOARD</span>
-          <h2 style={{ margin: '4px 0 0', fontSize: '1.1rem', letterSpacing: '-0.02em' }}>Your widgets</h2>
+          <h2 style={{ margin: '4px 0 0', fontSize: 'var(--text-lg)', letterSpacing: '-0.02em' }}>Your widgets</h2>
         </div>
         {isAdmin && (
           <button
@@ -476,7 +476,7 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
                 <div><span>Online</span><b>Rs. {money(salesSummary.online_total)}</b></div>
               </div>
             ) : (
-              <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>No sales data yet.</p>
+              <p className="muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>No sales data yet.</p>
             )}
           </div>
         )}
@@ -494,10 +494,10 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
               <span>Waiting for hand-over</span>
             </div>
             {pendingRepairRows.length === 0 ? (
-              <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>No pending repair jobs.</p>
+              <p className="muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>No pending repair jobs.</p>
             ) : (
               pendingRepairRows.slice(0, 4).map((r: any) => (
-                <div key={r.repair_id} className="stock-row" style={{ fontSize: '0.82rem' }}>
+                <div key={r.repair_id} className="stock-row" style={{ fontSize: 'var(--text-sm)' }}>
                   <span>
                     {r.repair_no} · {[r.device_brand, r.model].filter(Boolean).join(' ') || 'Device'}
                   </span>
@@ -517,10 +517,10 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
               onAction={() => onNavigate('Stock')}
             />
             {lowStockRows.length === 0 ? (
-              <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>All stock levels are healthy.</p>
+              <p className="muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>All stock levels are healthy.</p>
             ) : (
               lowStockRows.slice(0, 5).map((r: any) => (
-                <div key={r.item_id} className="stock-row" style={{ fontSize: '0.82rem' }}>
+                <div key={r.item_id} className="stock-row" style={{ fontSize: 'var(--text-sm)' }}>
                   <span>{r.item_code} · {r.description}</span>
                   <b>{r.stock} / {r.low_stock_threshold ?? 5}</b>
                 </div>
@@ -533,7 +533,7 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
           <div className="surface-card" style={{ padding: '1rem' }}>
             <WidgetHead title="Target Progress" onClose={() => closeWidget(WIDGET_HIDDEN.target_progress)} />
             {targetRows.length === 0 ? (
-              <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>No active targets.</p>
+              <p className="muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>No active targets.</p>
             ) : (
               targetRows.map((t: any) => (
                 <div key={t.target_id} className="target-row">
@@ -555,10 +555,10 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
               onAction={() => onNavigate('SalesHistory')}
             />
             {recentSales.length === 0 ? (
-              <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>No sales recorded today.</p>
+              <p className="muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>No sales recorded today.</p>
             ) : (
               recentSales.map((sale: any) => (
-                <div key={sale.sale_id} className="stock-row" style={{ fontSize: '0.82rem' }}>
+                <div key={sale.sale_id} className="stock-row" style={{ fontSize: 'var(--text-sm)' }}>
                   <span>
                     <b>{sale.invoice_no}</b>
                     {sale.sale_datetime ? ` · ${new Date(sale.sale_datetime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}
@@ -586,12 +586,12 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
               actionLabel="Review in Purchases"
               onAction={() => onNavigate('Purchases', { purchasesStatus: 'PENDING' })}
             />
-            <p className="muted" style={{ margin: '0 0 0.5rem', fontSize: '0.76rem' }}>Purchase lines missing cost — review in Purchases.</p>
+            <p className="muted" style={{ margin: '0 0 0.5rem', fontSize: 'var(--text-xs)' }}>Purchase lines missing cost — review in Purchases.</p>
             {pendingCosts.length === 0 ? (
-              <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>No pending costs.</p>
+              <p className="muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>No pending costs.</p>
             ) : (
               pendingCosts.slice(0, 5).map((p: any) => (
-                <div key={p.purchase_line_id} className="stock-row" style={{ fontSize: '0.85rem' }}>
+                <div key={p.purchase_line_id} className="stock-row" style={{ fontSize: 'var(--text-sm)' }}>
                   <span>
                     {p.reference_no || 'Purchase'} · Qty {p.quantity}
                   </span>
@@ -626,7 +626,7 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
               </button>
             </div>
             <div style={{ padding: '1rem 1.25rem', display: 'grid', gap: '0.45rem' }}>
-              <p className="muted" style={{ margin: '0 0 0.35rem', fontSize: '0.8rem' }}>
+              <p className="muted" style={{ margin: '0 0 0.35rem', fontSize: 'var(--text-sm)' }}>
                 Choose which widgets appear on your dashboard. This layout is saved to your account.
               </p>
               {DASHBOARD_WIDGETS.map((widget) => (
@@ -642,7 +642,7 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
                 </label>
               ))}
               {prefError && (
-                <p className="error-banner" style={{ margin: '0.4rem 0 0', fontSize: '0.78rem' }}>{prefError}</p>
+                <p className="error-banner" style={{ margin: '0.4rem 0 0', fontSize: 'var(--text-xs)' }}>{prefError}</p>
               )}
             </div>
             <div className="modal-actions" style={{ padding: '0 1.25rem 1.25rem' }}>
@@ -667,10 +667,10 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
 function WidgetHead({ title, onClose, actionLabel, onAction }: { title: string; onClose: () => void; actionLabel?: string; onAction?: () => void }) {
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-      <h3 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 700, letterSpacing: '-0.02em' }}>{title}</h3>
+      <h3 style={{ margin: 0, fontSize: 'var(--text-sm)', fontWeight: 700, letterSpacing: '-0.02em' }}>{title}</h3>
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
         {actionLabel && onAction && (
-          <button type="button" className="ghost" onClick={onAction} style={{ fontSize: '0.72rem' }}>
+          <button type="button" className="ghost" onClick={onAction} style={{ fontSize: 'var(--text-xs)' }}>
             {actionLabel}
           </button>
         )}
