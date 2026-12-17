@@ -104,6 +104,48 @@ jobs:
         working-directory: frontend
         run: npm run build
 
+      # Playwright acceptance suite against an isolated test database
+      # (lovely_tech_e2e_test) on a throw-away local PostgreSQL cluster.
+      - name: Run Playwright E2E suite
+        shell: pwsh
+        working-directory: frontend
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pgBin = (Resolve-Path "..\backend\pgsql\bin").Path
+          $pgData = Join-Path $env:RUNNER_TEMP "e2e-pgdata"
+          $pgLog = Join-Path $env:RUNNER_TEMP "e2e-pg.log"
+          if (Test-Path $pgData) { Remove-Item $pgData -Recurse -Force }
+          & "$pgBin\initdb.exe" -D $pgData -U postgres -A trust -E UTF8
+          if ($LASTEXITCODE -ne 0) { throw "initdb failed" }
+          & "$pgBin\pg_ctl.exe" -D $pgData -l $pgLog -o "-p 55432 -h 127.0.0.1" -w start
+          if ($LASTEXITCODE -ne 0) { throw "pg_ctl start failed" }
+          $e2eExit = 1
+          try {
+            $env:E2E_DATABASE_URL = "postgresql+psycopg://postgres@127.0.0.1:55432/lovely_tech_e2e_test"
+            $env:E2E_API_PORT = "8010"
+            $env:E2E_WEB_PORT = "5170"
+            python ..\scripts\e2e_prepare_db.py --reset
+            if ($LASTEXITCODE -ne 0) { throw "E2E database preparation failed" }
+            npx playwright install chromium
+            if ($LASTEXITCODE -ne 0) { throw "Playwright Chromium install failed" }
+            npx playwright test
+            $e2eExit = $LASTEXITCODE
+          } finally {
+            & "$pgBin\pg_ctl.exe" -D $pgData stop -m fast
+          }
+          if ($e2eExit -ne 0) { throw "Playwright E2E failed with exit code $e2eExit" }
+
+      - name: Upload Playwright artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-artifacts
+          path: |
+            frontend/test-results
+            frontend/playwright-report
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Install Tauri CLI
         working-directory: desktop/tauri
         run: npm ci
