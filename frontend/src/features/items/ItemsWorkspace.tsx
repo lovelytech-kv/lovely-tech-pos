@@ -111,6 +111,7 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
   const [hasMore, setHasMore] = useState<Record<ItemKind, boolean>>({ POS: false, REPAIR: false, CONSUMABLE: false });
   const [loadingMore, setLoadingMore] = useState(false);
   const [searchRows, setSearchRows] = useState<ItemRow[] | null>(null);
+  const [catalogVersion, setCatalogVersion] = useState(0);
   const [masters, setMasters] = useState<Masters>(EMPTY_MASTERS);
   const [brands, setBrands] = useState<Brand[]>([]);
   const [phoneModels, setPhoneModels] = useState<PhoneModel[]>([]);
@@ -173,6 +174,9 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
       } else {
         setStockMap(null);
       }
+      // Re-run an active server search after a save/refresh so newly added or
+      // edited items appear without retyping the query.
+      setCatalogVersion((value) => value + 1);
     } catch (err) {
       onError((err as Error).message);
     } finally {
@@ -245,7 +249,7 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
       }
     })();
     return () => { cancelled = true; };
-  }, [debouncedQuery, itemKind]);
+  }, [debouncedQuery, itemKind, catalogVersion]);
 
   const categoryNames = useMemo(() => {
     const map = new Map<string, string>();

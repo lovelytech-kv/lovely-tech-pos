@@ -101,6 +101,11 @@ def _read_credentials() -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def stored_credentials() -> dict:
+    """Read the installer-written credentials file without side effects."""
+    return _read_credentials()
+
+
 def _random_secret(nbytes: int = 32) -> str:
     return secrets.token_urlsafe(nbytes)
 

@@ -173,7 +173,6 @@ export function DashboardLayout({ user, activeKey, onNavigate, onLogout, childre
 
       <section className="v0-main">
         <AppHeader title={activeLabel} user={user} onLogout={onLogout}>
-          <span className={`header-status header-${serverState}`} aria-live="polite"><i className="online-dot" /> {serverState === 'online' ? 'Online' : serverState === 'offline' ? 'Offline' : 'Checking…'}</span>
           <ThemeToggle />
           {headerActions}
         </AppHeader>

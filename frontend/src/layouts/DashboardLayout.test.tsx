@@ -1,0 +1,62 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { ThemeProvider } from '../theme/ThemeProvider';
+import { ShopProvider } from '../features/settings/ShopContext';
+
+vi.mock('../api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/client')>();
+  return {
+    ...actual,
+    api: vi.fn(async (path: string) => {
+      if (path === '/branch/public') return { name: 'Lovely Tech', developer_phone: null };
+      if (path === '/day/status') return {};
+      return {};
+    }),
+    checkServerHealth: vi.fn(async () => ({ status: 'ok' })),
+  };
+});
+
+import { checkServerHealth } from '../api/client';
+import { DashboardLayout } from './DashboardLayout';
+
+const apiHealthMock = vi.mocked(checkServerHealth);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  apiHealthMock.mockResolvedValue({ status: 'ok' });
+});
+
+afterEach(() => cleanup());
+
+describe('Chunk 13c — DashboardLayout top bar', () => {
+  it('removes the top-bar Online status element but keeps header controls and sidebar status', async () => {
+    const onLogout = vi.fn();
+    const onNavigate = vi.fn();
+    render(
+      <ThemeProvider>
+        <ShopProvider>
+          <DashboardLayout
+            user={{ display_name: 'Admin User', role: 'ADMIN', branch_id: 'MAIN' }}
+            activeKey="Dashboard"
+            onNavigate={onNavigate}
+            onLogout={onLogout}
+            serverPermissions={[]}
+            headerActions={<button type="button">Extra action</button>}
+          >
+            <div>Workspace content</div>
+          </DashboardLayout>
+        </ShopProvider>
+      </ThemeProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByText('LAN connected')).toBeInTheDocument());
+    expect(document.querySelector('.header-status')).toBeNull();
+    expect(screen.queryByText(/^(Online|Offline|Checking…)$/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Extra action' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Logout/ })).toBeInTheDocument();
+    expect(screen.getByText('Workspace content')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Logout/ }));
+    expect(onLogout).toHaveBeenCalledTimes(1);
+  });
+});

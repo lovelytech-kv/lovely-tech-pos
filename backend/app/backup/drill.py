@@ -43,7 +43,7 @@ from pathlib import Path
 from typing import Callable
 
 import psycopg
-from sqlalchemy.engine import make_url
+from sqlalchemy.engine import URL, make_url
 
 from app.backup import schema_drift
 from app.backup.service import MAGIC_V2, BackupError, decrypt_backup_file, libpq_url
@@ -132,6 +132,117 @@ def build_maintenance_url(source_url: str) -> str:
     return make_url(source_url).set(database="postgres").render_as_string(hide_password=False)
 
 
+def superuser_credentials() -> tuple[str, str | None]:
+    """Resolve the PostgreSQL superuser used for createdb/dropdb.
+
+    Resolution order for the user name: ``LTPOS_PG_SUPERUSER``/``PG_SUPERUSER``
+    settings, then the installer's ``db_credentials.json`` ``superuser`` key,
+    then ``postgres``. For the password: settings, then the installer's
+    ``superuser_password`` key, then ``None`` so local trust auth / pgpass can
+    authenticate without a password.
+    """
+    username = (getattr(settings, "pg_superuser", "") or "").strip()
+    password = (getattr(settings, "pg_superuser_password", "") or "").strip()
+    if not username or not password:
+        try:
+            from app.core.env_bootstrap import stored_credentials
+
+            credentials = stored_credentials()
+        except Exception:  # noqa: BLE001 - missing credentials file is normal in dev
+            credentials = {}
+        if not username:
+            stored_user = credentials.get("superuser")
+            if isinstance(stored_user, str) and stored_user.strip():
+                username = stored_user.strip()
+        if not password:
+            stored_password = credentials.get("superuser_password")
+            if isinstance(stored_password, str) and stored_password:
+                password = stored_password
+    return username or "postgres", password or None
+
+
+def build_superuser_maintenance_url(source_url: str) -> str:
+    """Maintenance URL that connects as the configured PostgreSQL superuser."""
+    url = make_url(source_url)
+    username, password = superuser_credentials()
+    superuser_url = URL.create(
+        drivername=url.drivername,
+        username=username,
+        password=password,
+        host=url.host,
+        port=url.port,
+        database="postgres",
+        query=url.query,
+    )
+    return superuser_url.render_as_string(hide_password=False)
+
+
+def _probe_maintenance_url(url: str) -> None:
+    with _connect(url, autocommit=True) as conn:
+        conn.execute("SELECT 1")
+
+
+def app_user_can_create_database(maintenance_url: str) -> bool:
+    """Whether the app role has CREATEDB/SUPERUSER for the restore drill."""
+    try:
+        with _connect(maintenance_url, autocommit=True) as conn:
+            row = conn.execute(
+                "SELECT rolsuper OR rolcreatedb FROM pg_roles WHERE rolname = current_user"
+            ).fetchone()
+        return bool(row and row[0])
+    except Exception:  # noqa: BLE001 - caller reports the actionable error
+        return False
+
+
+def createdb_permission_error(source_url: str) -> str:
+    """Actionable error for an app role that cannot create the drill DB."""
+    parsed = make_url(source_url)
+    app_user = parsed.username or "lovely_pos"
+    return (
+        f"Restore drill cannot create/drop {RESTORE_DB_NAME}: PostgreSQL role "
+        f"'{app_user}' does not have CREATEDB and the superuser connection is "
+        f"unavailable. Grant the privilege with: ALTER ROLE {app_user} CREATEDB; "
+        "or configure superuser access in backend/.env "
+        "(LTPOS_PG_SUPERUSER / LTPOS_PG_SUPERUSER_PASSWORD) or in "
+        r"C:\ProgramData\LovelyTechPOS\db_credentials.json"
+        " (superuser / superuser_password)."
+    )
+
+
+def resolve_maintenance_url(
+    source_url: str,
+    *,
+    probe: Callable[[str], None] | None = None,
+) -> tuple[str, bool]:
+    """Pick the maintenance connection for createdb/dropdb.
+
+    Prefer the ``postgres`` superuser (settings, installer credentials or local
+    trust auth); if that connection is unavailable, fall back to the
+    application role. Returns ``(maintenance_url, using_superuser)``.
+    """
+    probe = probe or _probe_maintenance_url
+    superuser_url = build_superuser_maintenance_url(source_url)
+    try:
+        probe(superuser_url)
+        return superuser_url, True
+    except Exception:  # noqa: BLE001 - fall back to the app role below
+        pass
+    return build_maintenance_url(source_url), False
+
+
+def _is_permission_failure(exc: BaseException) -> bool:
+    detail = str(exc).lower()
+    return any(
+        phrase in detail
+        for phrase in (
+            "permission denied",
+            "must be owner",
+            "insufficient privilege",
+            "not permitted",
+        )
+    )
+
+
 def _connect(url: str, *, read_only: bool = False, autocommit: bool = False):
     options = "-c default_transaction_read_only=on" if read_only else None
     try:
@@ -195,22 +306,25 @@ def record_drill_audit(
 def resolve_tools() -> dict[str, str]:
     tools: dict[str, str] = {}
     missing: list[str] = []
-    from app.core.pg_tools import BUNDLED_PG_BIN, find_pg_tool
+    from app.core.pg_tools import find_pg_tool, searched_pg_locations
 
     for name in REQUIRED_TOOLS:
-        # Chunk 42 — prefer the installer's bundled PostgreSQL binaries so a
-        # fresh desktop install never depends on a system PATH entry.
+        # Chunk 13c — prefer the installer's bundled PostgreSQL binaries
+        # (auto-detected relative to the EXE), then PATH, then a system
+        # PostgreSQL installation so a packaged install never depends on a
+        # manual PATH edit.
         path = find_pg_tool(name)
         if path:
             tools[name] = path
         else:
             missing.append(name)
     if missing:
+        checked = ", ".join(searched_pg_locations())
         raise DrillConfigError(
-            "PostgreSQL command-line tools not found: "
-            + ", ".join(missing)
-            + f". Checked {BUNDLED_PG_BIN} first, then PATH. Install the "
-            "PostgreSQL client tools (or add the install's pgsql\\bin folder to PATH) and retry."
+            "pg tools not found in bundled path or PATH. "
+            f"Checked: [{checked}]. Missing: {', '.join(missing)}. "
+            "Install the PostgreSQL client tools (or add the install's "
+            "pgsql\\bin folder to PATH) and retry."
         )
     return tools
 
@@ -294,13 +408,21 @@ def drop_restore_database(
     )
 
 
-def create_restore_database(tools: dict[str, str], maintenance_url: str) -> None:
+def create_restore_database(
+    tools: dict[str, str],
+    maintenance_url: str,
+    *,
+    owner: str | None = None,
+) -> None:
     assert_restore_target(RESTORE_DB_NAME)
-    _run(
-        [tools["createdb"], "--maintenance-db", libpq_url(maintenance_url), RESTORE_DB_NAME],
-        timeout=120,
-        label="create restore database",
-    )
+    cmd = [tools["createdb"], "--maintenance-db", libpq_url(maintenance_url)]
+    if owner:
+        # When createdb runs as the postgres superuser, hand the throw-away DB
+        # to the application role so pg_restore/validation can keep using the
+        # source credentials and own the restored objects.
+        cmd.append(f"--owner={owner}")
+    cmd.append(RESTORE_DB_NAME)
+    _run(cmd, timeout=120, label="create restore database")
 
 
 # ---------------------------------------------------------------------------
@@ -702,7 +824,9 @@ def run_restore_drill(
 
         restore_url = build_restore_url(source_url)
         assert_restore_target(database_name(restore_url))
-        maintenance_url = build_maintenance_url(source_url)
+        maintenance_url, using_superuser = resolve_maintenance_url(source_url)
+        if not using_superuser and not app_user_can_create_database(maintenance_url):
+            raise DrillConfigError(createdb_permission_error(source_url))
 
         if backup_file_path is not None:
             backup_path = Path(backup_file_path).expanduser()
@@ -750,14 +874,29 @@ def run_restore_drill(
                     "or inspect/drop it manually first."
                 )
             t0 = time.perf_counter()
-            drop_restore_database(tools, maintenance_url)
+            try:
+                drop_restore_database(tools, maintenance_url)
+            except DrillFailure as exc:
+                if not using_superuser and _is_permission_failure(exc):
+                    raise DrillConfigError(createdb_permission_error(source_url)) from exc
+                raise
             _elapsed(timings, "drop existing DB", t0)
             emit(f" Existing drill DB     : dropped (users={users})")
         else:
             emit(" Existing drill DB     : none")
 
         t0 = time.perf_counter()
-        create_restore_database(tools, maintenance_url)
+        app_db_user = make_url(source_url).username
+        try:
+            create_restore_database(
+                tools,
+                maintenance_url,
+                owner=(app_db_user if using_superuser and app_db_user else None),
+            )
+        except DrillFailure as exc:
+            if not using_superuser and _is_permission_failure(exc):
+                raise DrillConfigError(createdb_permission_error(source_url)) from exc
+            raise
         restore_created = True
         _elapsed(timings, "create DB", t0)
         emit(f" Created               : {RESTORE_DB_NAME}  ({timings['create DB']:.2f}s)")
@@ -819,7 +958,12 @@ def run_restore_drill(
             emit(f" Keeping               : {RESTORE_DB_NAME} (--keep)")
         else:
             t0 = time.perf_counter()
-            drop_restore_database(tools, maintenance_url)
+            try:
+                drop_restore_database(tools, maintenance_url)
+            except DrillFailure as exc:
+                if not using_superuser and _is_permission_failure(exc):
+                    raise DrillConfigError(createdb_permission_error(source_url)) from exc
+                raise
             restore_created = False
             _elapsed(timings, "cleanup", t0)
             emit(f" Cleanup               : dropped {RESTORE_DB_NAME}  ({timings['cleanup']:.2f}s)")

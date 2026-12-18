@@ -124,6 +124,19 @@ class Settings(BaseSettings):
     pg_dump_bin: str = "pg_dump"
     pg_restore_bin: str = "pg_restore"
     psql_bin: str = "psql"
+    # Chunk 13c — restore drill maintenance connection. The installer's app
+    # role does not have CREATEDB, so createdb/dropdb use a PostgreSQL
+    # superuser (credentials from db_credentials.json when these are unset).
+    pg_superuser: str = Field(
+        default="",
+        validation_alias=AliasChoices("LTPOS_PG_SUPERUSER", "PG_SUPERUSER"),
+    )
+    pg_superuser_password: str = Field(
+        default="",
+        validation_alias=AliasChoices(
+            "LTPOS_PG_SUPERUSER_PASSWORD", "PG_SUPERUSER_PASSWORD"
+        ),
+    )
     google_drive_rclone_remote: str = ""
     google_drive_backup_path: str = "Lovely-Tech-POS"
     pos_emergency_key: str = ""
