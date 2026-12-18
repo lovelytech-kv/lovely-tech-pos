@@ -86,6 +86,20 @@ describe('Chunk 13b-5 — category and item type manager', () => {
     expect(within(allPanel).getByText('Display Panel')).toBeInTheDocument();
   });
 
+  it('opens category editing in the shared Portal modal and retains prefix and kind fields', async () => {
+    renderManager();
+    await screen.findByRole('region', { name: 'All Categories — Item Types' });
+    const phoneRow = screen.getAllByText('Phones').find((element) => element.classList.contains('category-manager-name'))
+      ?.closest('.category-manager-row') as HTMLElement;
+    fireEvent.click(within(phoneRow).getByRole('button', { name: 'Edit' }));
+
+    const editDialog = screen.getByRole('dialog', { name: 'Edit Category' });
+    expect(within(editDialog).getByLabelText('Category name')).toHaveValue('Phones');
+    expect(within(editDialog).getByLabelText('Category kind')).toHaveValue('POS');
+    expect(within(editDialog).getByLabelText('Item Code Prefix')).toBeInTheDocument();
+    expect(within(editDialog).getByLabelText('Unit Code Prefix')).toBeInTheDocument();
+  });
+
   it('opens the add-type modal with the selected category prefilled and creates the scoped type', async () => {
     renderManager();
     await screen.findByRole('region', { name: 'All Categories — Item Types' });

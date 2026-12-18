@@ -119,12 +119,17 @@ export function CategoryTypeManager({
         setTypeModalOpen(false);
         return;
       }
+      if (event.key === 'Escape' && editCat) {
+        event.preventDefault();
+        setEditCat(null);
+        return;
+      }
       if (event.key === 'Escape') {
         event.preventDefault();
         closeRef.current();
         return;
       }
-      if (typeModalOpen) return;
+      if (typeModalOpen || editCat) return;
       if (event.key !== 'Tab' || !dialogRef.current) return;
       const focusable = Array.from(
         dialogRef.current.querySelectorAll<HTMLElement>(
@@ -144,7 +149,7 @@ export function CategoryTypeManager({
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [typeModalOpen]);
+  }, [typeModalOpen, editCat]);
 
   async function requestClose() {
     if (busyRef.current || confirmOpenRef.current) return;
@@ -590,8 +595,14 @@ export function CategoryTypeManager({
                     const codeError = prefixError(editCat.code_prefix, 'code_prefix', editCat.id);
                     const unitError = prefixError(editCat.unit_prefix, 'unit_prefix', editCat.id);
                     return (
-                    <div className="category-manager-row category-manager-edit-row" key={category.id}>
-                      <div className="category-manager-edit-fields">
+                    <Modal key={category.id} role="presentation" ariaModal={false} onBackdropClick={() => { if (!busyRef.current) setEditCat(null); }}>
+                      <div className="modal-card category-manager-edit-modal" role="dialog" aria-modal="true" aria-labelledby="category-manager-edit-title" onClick={(event) => event.stopPropagation()}>
+                        <div className="modal-header">
+                          <div><span className="eyebrow">ITEM MASTER</span><h3 id="category-manager-edit-title">Edit Category</h3></div>
+                          <button type="button" className="modal-close" onClick={() => setEditCat(null)} aria-label="Close category editor" disabled={!!busy}><Icon name="close-x" size={16} /></button>
+                        </div>
+                        <div className="modal-body category-manager-edit-modal-body">
+                          <div className="category-manager-edit-fields">
                         <div className="category-manager-edit-controls">
                           <input
                             value={editCat.name}
@@ -654,7 +665,9 @@ export function CategoryTypeManager({
                         </button>
                         <button type="button" className="btn-ghost btn-sm" disabled={busy === 'edit-category'} onClick={() => setEditCat(null)}>Cancel</button>
                       </span>
-                    </div>
+                        </div>
+                      </div>
+                    </Modal>
                     );
                   })() : (
                     <div className={`category-manager-row category-manager-category-row${selectedCategoryId === category.id ? ' is-selected' : ''}`} key={category.id}>
