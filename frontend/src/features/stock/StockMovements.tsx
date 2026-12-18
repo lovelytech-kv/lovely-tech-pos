@@ -5,8 +5,10 @@ import { todayLocal } from '../../utils/date';
 import { filterForExtension, saveBlob } from '../../lib/saveFile';
 import { printHtml } from '../../lib/printHtml';
 import { unitLabelHTML } from './unitLabel';
+import { DamageRestockPanel, StockAdjustPanel } from './StockControlPanels';
+import { useMyPermissions } from '../../hooks/useMyPermissions';
 
-type Props = { onError: (message: string) => void };
+type Props = { isAdmin?: boolean; onError: (message: string) => void };
 
 type MovementRow = {
   movement_id: string;
@@ -68,7 +70,9 @@ function signedQty(value: string | number) {
   return `${amount > 0 ? '+' : ''}${money(amount)}`;
 }
 
-export function StockMovements({ onError }: Props) {
+export function StockMovements({ isAdmin = false, onError }: Props) {
+  const permissions = useMyPermissions();
+  const canAdjustStock = isAdmin || (permissions ?? []).includes('STOCK_ADJUST');
   const [rows, setRows] = useState<MovementRow[]>([]);
   const [movementTypes, setMovementTypes] = useState<MovementType[]>([]);
   const [summary, setSummary] = useState<MovementPage['summary']>({ total_in: 0, total_out: 0, net: 0 });
@@ -380,6 +384,24 @@ export function StockMovements({ onError }: Props) {
         )}
         {!serialLoading && serialRows.length === 0 && <p className="muted">No serial search yet.</p>}
       </div>
+
+      {canAdjustStock && (
+        <>
+          <details className="glass panel">
+            <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Stock Adjustment</summary>
+            <div style={{ marginTop: 'var(--space-3)' }}>
+              <StockAdjustPanel onError={onError} />
+            </div>
+          </details>
+
+          <details className="glass panel">
+            <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Damage / Loss Records</summary>
+            <div style={{ marginTop: 'var(--space-3)' }}>
+              <DamageRestockPanel onError={onError} />
+            </div>
+          </details>
+        </>
+      )}
     </section>
   );
 }

@@ -11,11 +11,13 @@ import { WarrantyWorkspace } from '../warranty/WarrantyWorkspace';
 import { StockMovements } from '../stock/StockMovements';
 import { CustomReports } from '../reports/CustomReports';
 import { ProfitSeparationPanel } from '../reports/ProfitSeparationPanel';
+import { AuditLogPanel } from '../reports/AuditLogPanel';
 import { SettingsPanel } from '../settings/SettingsPanel';
+import { fetchPosPreferences, readCachedPosPreferences, type PaymentMethodPref, type PosPreferences } from '../settings/posPreferences';
 import { HomeDashboard } from '../home/HomeDashboard';
 import { SalesHistory } from '../sales/SalesHistory';
 import { UserManagement } from '../users/UserManagement';
-import { moneyInputProps, intInputProps, signedIntInputProps } from '../../utils/numberInput';
+import { moneyInputProps } from '../../utils/numberInput';
 import { todayLocal } from '../../utils/date';
 import { nowServer } from '../../lib/time';
 import { notifyCashChanged } from '../../lib/cashEvents';
@@ -35,7 +37,6 @@ import { HeldBillsPanel, type HeldBillOut, type HeldBillSummary } from '../../co
 import { NavIcon } from '../../components/NavIcon';
 import { Icon } from '../../components/Icon';
 import { ItemsWorkspace } from '../items/ItemsWorkspace';
-import { ItemCostReviewPanel } from '../items/ItemCostReviewPanel';
 import { ErrorLogPanel } from '../admin/ErrorLogPanel';
 import { ReloadSimWorkspace } from '../reload_sim/ReloadSimWorkspace';
 import { reloadSimAccess } from '../reload_sim/reloadSimShared';
@@ -170,7 +171,7 @@ export function POSHome({user,onLogout}:{user:User,onLogout:()=>void}) {
   }
   return <DashboardLayout user={user} activeKey={tab} onNavigate={navigate} onLogout={doLogout} serverPermissions={serverPermissions ?? []} headerActions={tab!=='Sales'&&<button type="button" className="app-header-action" onClick={()=>navigate('Sales')}>+ New Sale</button>}>
     {error&&<div className="error-banner" role="alert"><span>{error}</span><button className="error-dismiss" aria-label="Dismiss error" onClick={()=>setError('')}><Icon name="close-x" size={16} /></button></div>}
-    {tab==='Dashboard'&&<HomeDashboard user={user} onNavigate={navigate}/>} {tab==='Customers'&&<CustomersTab onError={setError}/>} {tab==='Items'&&<ItemsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Sales'&&<SalesTab isAdmin={isAdmin} onError={setError} onNavigate={setTab}/>} {tab==='SalesHistory'&&<SalesHistory isAdmin={isAdmin} onError={setError} onNavigate={setTab} user={user}/>} {tab==='Returns'&&<ReturnsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Repairs'&&<><RepairForm onError={setError} /><RepairWorkspace isAdmin={isAdmin} onError={setError}/></>} {tab==='Warranty'&&<WarrantyWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Stock'&&<StockMovements onError={setError}/>} {tab==='Purchases'&&<Purchases isAdmin={isAdmin} onError={setError} initialStatusFilter={purchasesNavStatus}/>} {tab==='Expenses'&&<ExpensesTab isAdmin={isAdmin} onError={setError}/>} {tab==='Cash/Day'&&<DayEnd isAdmin={isAdmin} onError={setError}/>} {tab==='ReloadSim'&&canViewReloadSim&&<ReloadSimWorkspace isAdmin={isAdmin} canEdit={canEditReloadSim} canManageBrands={canManageReloadBrands} onError={setError}/>} {tab==='Reports'&&<ReportsTab isAdmin={isAdmin} onError={setError}/>} {tab==='Documents'&&<DocumentsTab onError={setError}/>} {tab==='Settings'&&<SettingsPanel isAdmin={isAdmin} adminTools={isAdmin?<AdminTab onError={setError}/>:undefined}/>} {tab==='Users'&&isAdmin&&<UserManagement isAdmin={isAdmin} onError={setError}/>} {tab==='Backup'&&isAdmin&&<BackupTab isAdmin={isAdmin} onError={setError} onNavigate={navigate}/>} {tab==='ErrorLogs'&&isAdmin&&<ErrorLogPanel onError={setError}/>}
+    {tab==='Dashboard'&&<HomeDashboard user={user} onNavigate={navigate}/>} {tab==='Customers'&&<CustomersTab onError={setError}/>} {tab==='Items'&&<ItemsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Sales'&&<SalesTab isAdmin={isAdmin} onError={setError} onNavigate={setTab}/>} {tab==='SalesHistory'&&<SalesHistory isAdmin={isAdmin} onError={setError} onNavigate={setTab} user={user}/>} {tab==='Returns'&&<ReturnsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Repairs'&&<><RepairForm onError={setError} /><RepairWorkspace isAdmin={isAdmin} onError={setError}/></>} {tab==='Warranty'&&<WarrantyWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Stock'&&<StockMovements isAdmin={isAdmin} onError={setError}/>} {tab==='Purchases'&&<Purchases isAdmin={isAdmin} onError={setError} initialStatusFilter={purchasesNavStatus}/>} {tab==='Expenses'&&<ExpensesTab isAdmin={isAdmin} onError={setError}/>} {tab==='Cash/Day'&&<DayEnd isAdmin={isAdmin} onError={setError}/>} {tab==='ReloadSim'&&canViewReloadSim&&<ReloadSimWorkspace isAdmin={isAdmin} canEdit={canEditReloadSim} canManageBrands={canManageReloadBrands} onError={setError}/>} {tab==='Reports'&&<ReportsTab isAdmin={isAdmin} onError={setError}/>} {tab==='Documents'&&<DocumentsTab onError={setError}/>} {tab==='Settings'&&<SettingsPanel isAdmin={isAdmin} permissions={serverPermissions ?? []}/>} {tab==='Users'&&isAdmin&&<UserManagement isAdmin={isAdmin} onError={setError}/>} {tab==='Backup'&&isAdmin&&<BackupTab isAdmin={isAdmin} onError={setError} onNavigate={navigate}/>} {tab==='ErrorLogs'&&isAdmin&&<ErrorLogPanel onError={setError}/>}
   </DashboardLayout>;
 }
 
@@ -350,6 +351,36 @@ export function SalesTab({isAdmin,onError,onNavigate}:{isAdmin:boolean,onError:(
   const [recentItems,setRecentItems]=useState<Item[]>(()=>loadRecent());
   const searchInputRef = useRef<HTMLInputElement>(null);
   const cashInputRef = useRef<HTMLInputElement>(null);
+  const cardInputRef = useRef<HTMLInputElement>(null);
+  const onlineInputRef = useRef<HTMLInputElement>(null);
+  const [posPrefs, setPosPrefs] = useState<PosPreferences>(() => readCachedPosPreferences());
+  const [lineDiscModes, setLineDiscModes] = useState<Record<string, 'RS' | 'PERCENT'>>({});
+  const [lineDiscPercents, setLineDiscPercents] = useState<Record<string, string>>({});
+  const defaultPaymentMethod: PaymentMethodPref = posPrefs.default_payment_method;
+  const defaultPaymentMethodRef = useRef<PaymentMethodPref>(defaultPaymentMethod);
+  useEffect(() => { defaultPaymentMethodRef.current = defaultPaymentMethod; }, [defaultPaymentMethod]);
+  const focusPreferredPayment = () => {
+    const method = defaultPaymentMethodRef.current;
+    const ref = method === 'CARD'
+      ? cardInputRef
+      : method === 'ONLINE'
+      ? onlineInputRef
+      : cashInputRef;
+    ref.current?.focus();
+    ref.current?.select();
+  };
+  const effectiveLineDiscMode = (lineId: string): 'RS' | 'PERCENT' => {
+    if (posPrefs.default_discount_method === 'PERCENT') return 'PERCENT';
+    if (posPrefs.default_discount_method === 'BOTH') return lineDiscModes[lineId] || 'RS';
+    return 'RS';
+  };
+  useEffect(() => {
+    let alive = true;
+    fetchPosPreferences()
+      .then((next) => { if (alive) setPosPrefs(next); })
+      .catch(() => { /* fallback to cached/default prefs when unavailable */ });
+    return () => { alive = false; };
+  }, []);
   const cartRef = useRef<CartLine[]>(cart);
   const itemsRef = useRef<Item[]>(items);
   const pendingFocusRef = useRef<string | null>(null);
@@ -919,7 +950,7 @@ useEffect(() => {
         clearCustomer();
         setSaleKey(crypto.randomUUID());
         setDoc(getDefaultDocType());
-        if (saleDoc === 'SYSTEM_PRINTED' && !saleCredit) {
+        if (posPrefs.invoice_auto_print && saleDoc === 'SYSTEM_PRINTED' && !saleCredit) {
           // Fetch the current default 80mm template at print time so admin edits
           // apply without restarting the app. Falls back to cache/built-in.
           const printTemplate = await loadDefaultTemplate('80mm');
@@ -962,8 +993,7 @@ useEffect(() => {
       }
       if (e.key === 'F4') {
         e.preventDefault();
-        cashInputRef.current?.focus();
-        cashInputRef.current?.select();
+        focusPreferredPayment();
         return;
       }
       if (e.key === 'Escape') {
@@ -1037,8 +1067,7 @@ useEffect(() => {
                   return;
                 }
                 if (q.trim() === '') {
-                  cashInputRef.current?.focus();
-                  cashInputRef.current?.select();
+                  focusPreferredPayment();
                 } else {
                   void smartSearch();
                 }
@@ -1256,7 +1285,51 @@ useEffect(() => {
                       onWheel={e => e.currentTarget.blur()}
                     /></label>
                     <label>Unit price <input type="number" min="0" step=".01" value={x.price} onChange={e => edit(x.line_id, 'price', e.target.value)} onWheel={(e) => e.currentTarget.blur()} /></label>
-                    <label>Disc. <input type="number" min="0" step=".01" value={x.discount} onChange={e => edit(x.line_id, 'discount', e.target.value)} onWheel={(e) => e.currentTarget.blur()} /></label>
+                    <label>
+                      {posPrefs.default_discount_method === 'BOTH' ? (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          Disc.
+                          <select
+                            aria-label={`Discount mode for ${x.description}`}
+                            value={effectiveLineDiscMode(x.line_id)}
+                            onChange={e => {
+                              const mode = e.target.value as 'RS' | 'PERCENT';
+                              setLineDiscModes(prev => ({ ...prev, [x.line_id]: mode }));
+                            }}
+                            style={{ padding: '1px 4px', fontSize: 'var(--text-xs)' }}
+                          >
+                            <option value="RS">Rs</option>
+                            <option value="PERCENT">%</option>
+                          </select>
+                        </span>
+                      ) : effectiveLineDiscMode(x.line_id) === 'PERCENT' ? 'Disc. (%)' : 'Disc.'}
+                      {effectiveLineDiscMode(x.line_id) === 'PERCENT' ? (
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          step=".1"
+                          value={lineDiscPercents[x.line_id] ?? ''}
+                          onChange={e => {
+                            const raw = e.target.value;
+                            setLineDiscPercents(prev => ({ ...prev, [x.line_id]: raw }));
+                            const pct = Math.min(100, Math.max(0, Number(raw || 0)));
+                            const base = Number(x.price || 0) * Number(x.quantity || 0);
+                            edit(x.line_id, 'discount', ((base * pct) / 100).toFixed(2));
+                          }}
+                          onWheel={(e) => e.currentTarget.blur()}
+                        />
+                      ) : (
+                        <input
+                          type="number"
+                          min="0"
+                          step=".01"
+                          value={x.discount}
+                          onChange={e => edit(x.line_id, 'discount', e.target.value)}
+                          onWheel={(e) => e.currentTarget.blur()}
+                        />
+                      )}
+                    </label>
                     <label>Warranty <select value={x.warranty_override?.warranty_type || 'DEFAULT'} onChange={e => setWarrantyOverride(x.line_id, e.target.value)}>
                       <option value="DEFAULT">Default</option>
                       <option value="NONE">None</option>
@@ -1288,7 +1361,7 @@ useEffect(() => {
         <div className="sales-panel">
           <div className="sales-panel-header"><h3>Payment</h3></div>
 
-          <div className={`payment-method ${Number(cash) > 0 ? 'active' : ''}`}>
+          <div className={`payment-method ${Number(cash) > 0 ? 'active' : ''}${defaultPaymentMethod === 'CASH' ? ' is-default' : ''}`}>
             <label><Icon name="cash" size={15} /> Cash (customer gives) <span>Rs.</span></label>
             <input
               ref={cashInputRef}
@@ -1300,13 +1373,13 @@ useEffect(() => {
               placeholder="0.00"
             />
           </div>
-          <div className={`payment-method ${Number(card) > 0 ? 'active' : ''}`}>
+          <div className={`payment-method ${Number(card) > 0 ? 'active' : ''}${defaultPaymentMethod === 'CARD' ? ' is-default' : ''}`}>
             <label><Icon name="card" size={15} /> Card <span>Rs.</span></label>
-            <input type="text" inputMode="decimal" value={card} onChange={e => { const v = e.target.value; if (v === '' || moneyInputPattern.test(v)) setCard(v); }} placeholder="0.00" />
+            <input ref={cardInputRef} type="text" inputMode="decimal" value={card} onChange={e => { const v = e.target.value; if (v === '' || moneyInputPattern.test(v)) setCard(v); }} placeholder="0.00" />
           </div>
-          <div className={`payment-method ${Number(online) > 0 ? 'active' : ''}`}>
+          <div className={`payment-method ${Number(online) > 0 ? 'active' : ''}${defaultPaymentMethod === 'ONLINE' ? ' is-default' : ''}`}>
             <label><Icon name="bank" size={15} /> Online <span>Rs.</span></label>
-            <input type="text" inputMode="decimal" value={online} onChange={e => { const v = e.target.value; if (v === '' || moneyInputPattern.test(v)) setOnline(v); }} placeholder="0.00" />
+            <input ref={onlineInputRef} type="text" inputMode="decimal" value={online} onChange={e => { const v = e.target.value; if (v === '' || moneyInputPattern.test(v)) setOnline(v); }} placeholder="0.00" />
           </div>
 
           {changeDue > 0 && (
@@ -1472,9 +1545,12 @@ useEffect(() => {
 
 function ExpensesTab({isAdmin,onError}:{isAdmin:boolean;onError:(x:string)=>void}){
   const [mode,setMode]=useState<'EXPENSE'|'INCOME'>('EXPENSE'),[cats,setCats]=useState<any[]>([]),[category,setCategory]=useState(''),[date,setDate]=useState(today()),[amount,setAmount]=useState(''),[method,setMethod]=useState('CASH'),[description,setDescription]=useState(''),[deductFromDrawer,setDeductFromDrawer]=useState(false),[busy,setBusy]=useState(false),[last,setLast]=useState<any>();
+  const [pendingExpenses,setPendingExpenses]=useState<any[]>([]),[pendingIncome,setPendingIncome]=useState<any[]>([]);
   const modal=useModal();
-  async function load(){try{const c=await api<any[]>('/admin/expense-categories');setCats(c);if(!category&&c[0])setCategory(c[0].id)}catch(e){onError((e as Error).message)}}
+  async function load(){try{const c=await api<any[]>('/admin/expense-categories');setCats(c);if(!category&&c[0])setCategory(c[0].id);if(isAdmin){const [pe,pi]=await Promise.all([api<any[]>('/admin/pending-expenses'),api<any[]>('/admin/pending-other-income')]);setPendingExpenses(pe);setPendingIncome(pi)}}catch(e){onError((e as Error).message)}}
   useEffect(()=>{load()},[]);
+  async function reviewExpense(x:any,approve:boolean){try{await api(`/admin/expenses/${x.expense_id}/decision?approve=${approve}&version=${encodeURIComponent(String(x.version??''))}&reason=${encodeURIComponent(approve?'Approved by Admin':'Rejected by Admin')}`,{method:'POST'});await load()}catch(e){onError((e as Error).message)}}
+  async function reviewOtherIncome(x:any,approve:boolean){try{await api(`/admin/other-income/${x.other_income_id}/decision?approve=${approve}&version=${encodeURIComponent(String(x.version??''))}&reason=${encodeURIComponent(approve?'Approved by Admin':'Rejected by Admin')}`,{method:'POST'});await load()}catch(e){onError((e as Error).message)}}
   async function addCategory(){
     const name=await modal.prompt({title:'New expense category',message:'Enter a name for the new expense category:',placeholder:'e.g. Rent, Transport, Utilities',confirmText:'Create'});
     if(!name||!name.trim())return;
@@ -1504,13 +1580,28 @@ function ExpensesTab({isAdmin,onError}:{isAdmin:boolean;onError:(x:string)=>void
     </div>
     {last&&<div className="success-banner">{last.mode==='EXPENSE'?'Expense':'Other income'} saved · {last.status==='PENDING_APPROVAL'?'Pending Admin approval':'Approved'}</div>}
     <p className="muted">Cashier entries remain pending until Admin approval. Expenses reduce Cash In Hands and Other Income increases it; tick “Deduct from Cash Drawer” when the physical cash drawer should also be updated.</p>
+    {isAdmin&&(
+      <details style={{marginTop:'var(--space-4)',paddingTop:'var(--space-3)',borderTop:'1px solid var(--line)'}}>
+        <summary style={{cursor:'pointer',fontWeight:600}}>Pending Approvals ({pendingExpenses.length+pendingIncome.length})</summary>
+        <div style={{marginTop:'var(--space-3)',display:'grid',gap:'var(--space-3)'}}>
+          <div>
+            <h4>Pending Expense Approvals</h4>
+            {pendingExpenses.length===0?<p className="muted">No pending expenses.</p>:pendingExpenses.map(x=><div className="claim-row" key={x.expense_id}><span>{x.expense_date} · Rs. {money(x.amount)} · {x.description||'Expense'}</span><button type="button" onClick={()=>void reviewExpense(x,true)}>Approve</button><button type="button" className="btn-danger btn-md" onClick={()=>void reviewExpense(x,false)}>Reject</button></div>)}
+          </div>
+          <div>
+            <h4>Pending Other Income Approvals</h4>
+            {pendingIncome.length===0?<p className="muted">No pending other income.</p>:pendingIncome.map(x=><div className="claim-row" key={x.other_income_id}><span>{x.income_date} · Rs. {money(x.amount)} · {x.description||'Other income'}</span><button type="button" onClick={()=>void reviewOtherIncome(x,true)}>Approve</button><button type="button" className="btn-danger btn-md" onClick={()=>void reviewOtherIncome(x,false)}>Reject</button></div>)}
+          </div>
+        </div>
+      </details>
+    )}
   </section>;
 }
 
 function daySpan(start:string,end:string){const a=Date.parse(start),b=Date.parse(end);if(Number.isNaN(a)||Number.isNaN(b))return 0;return Math.floor((b-a)/86400000)+1}
 
 export function ReportsTab({isAdmin,onError}:{isAdmin:boolean,onError:(x:string)=>void}){
- const [d,setD]=useState<any>(),[comparison,setComparison]=useState<any>(),[summary,setSummary]=useState<any>(),[drawerDays,setDrawerDays]=useState<any[]>([]),[cashiers,setCashiers]=useState<any[]>([]),[rows,setRows]=useState<any[]>([]),[start,setStart]=useState(()=>today().slice(0,7)+'-01'),[end,setEnd]=useState(today()),[reportType,setReportType]=useState('sales'),[loading,setLoading]=useState(false),[reportView,setReportView]=useState<'standard'|'custom'>('standard');
+ const [d,setD]=useState<any>(),[comparison,setComparison]=useState<any>(),[summary,setSummary]=useState<any>(),[drawerDays,setDrawerDays]=useState<any[]>([]),[cashiers,setCashiers]=useState<any[]>([]),[rows,setRows]=useState<any[]>([]),[start,setStart]=useState(()=>today().slice(0,7)+'-01'),[end,setEnd]=useState(today()),[reportType,setReportType]=useState('sales'),[loading,setLoading]=useState(false),[reportView,setReportView]=useState<'standard'|'custom'|'audit'>('standard');
  const ledgerType=reportType==='profit'||reportType==='cash-flow'||reportType==='cash-in-hands'||reportType==='cash-drawer';
  const span=daySpan(start,end);
  // G1/G2 — the picker and the server agree: both dates required, start first, max 366 days.
@@ -1555,8 +1646,9 @@ export function ReportsTab({isAdmin,onError}:{isAdmin:boolean,onError:(x:string)
   return [dateStr,session?`Rs. ${money(session.opening_cash)}`:'—',`Rs. ${money(line?.inflow)}`,`Rs. ${money(line?.outflow)}`,`Rs. ${money(line?.reload)}`,`Rs. ${money(line?.amount)}`,session?`Rs. ${money(session.actual_cash)}`:'—',session?`Rs. ${money(session.difference)}`:'—'];
  });
  return <section className="report-page">
-  <div className="glass panel report-view-tabs"><div className="button-row"><button className={reportView==='standard'?'':'ghost'} onClick={()=>setReportView('standard')}>Standard Reports</button>{isAdmin&&<button className={reportView==='custom'?'':'ghost'} onClick={()=>setReportView('custom')}>Custom Reports</button>}</div></div>
+  <div className="glass panel report-view-tabs"><div className="button-row"><button className={reportView==='standard'?'':'ghost'} onClick={()=>setReportView('standard')}>Standard Reports</button>{isAdmin&&<button className={reportView==='custom'?'':'ghost'} onClick={()=>setReportView('custom')}>Custom Reports</button>}{isAdmin&&<button className={reportView==='audit'?'':'ghost'} onClick={()=>setReportView('audit')}>Audit Report</button>}</div></div>
   {reportView==='custom'&&<CustomReports isAdmin={isAdmin} onError={onError}/>}
+  {reportView==='audit'&&isAdmin&&<AuditLogPanel onError={onError}/>}
   {reportView==='standard'&&<>
   <div className="glass panel">
    <div className="section-head"><div><h2>Reports</h2><p className="muted">Daily, monthly, yearly/custom-range operational reports with PDF/Excel export.</p></div><div className="button-row"><button disabled={loading||!!rangeError} onClick={load}>{loading?'Loading…':'Load'}</button><select value={reportType} onChange={e=>changeType(e.target.value)}><option value="sales">Sales</option>{isAdmin&&<option value="profit">Profit (Admin)</option>}{isAdmin&&<option value="cash-flow">Cash Flow (Admin)</option>}{isAdmin&&<option value="cash-in-hands">Cash In Hands (Admin)</option>}{isAdmin&&<option value="cash-drawer">Cash Drawer (Admin)</option>}{isAdmin&&<option value="purchases">Purchases (Admin)</option>}<option value="repairs">Repairs</option><option value="warranty">Warranty</option><option value="stock">Stock</option></select><button disabled={loading||!!rangeError} onClick={()=>exportReport('xlsx')}>Excel</button><button disabled={loading||!!rangeError} onClick={()=>exportReport('pdf')}>PDF</button></div></div>
@@ -1875,70 +1967,3 @@ function DocumentsTab({onError}:{onError:(x:string)=>void}){
 }
 
 const Metric=({t,v}:{t:string,v:any})=><div className="metric metric-animated"><span><i><Icon name="dot" size={14} /></i>{t}</span><b>{v}</b></div>;
-function AdminTab({onError}:{onError:(x:string)=>void}){
- const [approvals,setApprovals]=useState<any[]>([]),[expenses,setExpenses]=useState<any[]>([]),[otherIncome,setOtherIncome]=useState<any[]>([]),[audit,setAudit]=useState<any[]>([]),[suppliers,setSuppliers]=useState<any[]>([]),[supplierName,setSupplierName]=useState(''),[supplierContact,setSupplierContact]=useState(''),[supplierAddress,setSupplierAddress]=useState(''),[expenseCats,setExpenseCats]=useState<any[]>([]),[expenseCatName,setExpenseCatName]=useState('');
- const [adminLoading,setAdminLoading]=useState(false);
- async function load(){try{setAdminLoading(true);const [a,e,au,sp,ec,oi]=await Promise.all([api<any[]>('/admin/approvals'),api<any[]>('/admin/pending-expenses'),api<any[]>('/admin/audit'),api<any[]>('/admin/suppliers'),api<any[]>('/admin/expense-categories'),api<any[]>('/admin/pending-other-income')]);setOtherIncome(oi);setApprovals(a);setExpenses(e);setAudit(au);setSuppliers(sp);setExpenseCats(ec)}catch(e){onError((e as Error).message)}finally{setAdminLoading(false)}}
- useEffect(()=>{load()},[]);
- async function addExpenseCategory(){if(!expenseCatName.trim())return onError('Expense category name is required.');try{await api('/admin/expense-categories',{method:'POST',body:JSON.stringify({name:expenseCatName.trim()})});setExpenseCatName('');load()}catch(e){onError((e as Error).message)}}
- async function addSupplier(){if(!supplierName.trim())return onError('Supplier name is required.');try{await api('/admin/suppliers',{method:'POST',body:JSON.stringify({name:supplierName.trim(),contact_no:supplierContact.trim()||null,address:supplierAddress.trim()||null})});setSupplierName('');setSupplierContact('');setSupplierAddress('');load()}catch(e){onError((e as Error).message)}}
- async function reviewExpense(x:any,approve:boolean){try{await api(`/admin/expenses/${x.expense_id}/decision?approve=${approve}&version=${encodeURIComponent(String(x.version??''))}&reason=${encodeURIComponent(approve?'Approved by Admin':'Rejected by Admin')}`,{method:'POST'});load()}catch(e){onError((e as Error).message)}}
- async function reviewOtherIncome(x:any,approve:boolean){try{await api(`/admin/other-income/${x.other_income_id}/decision?approve=${approve}&version=${encodeURIComponent(String(x.version??''))}&reason=${encodeURIComponent(approve?'Approved by Admin':'Rejected by Admin')}`,{method:'POST'});load()}catch(e){onError((e as Error).message)}}
- async function reviewApproval(a:any,approve:boolean){try{await api(`/approvals/${a.approval_id}/review`,{method:'POST',body:JSON.stringify({approve,version:a.version??null,reject_reason:approve?null:'Rejected by Admin'})});load()}catch(e){onError((e as Error).message)}}
- return <section className="admin-page" style={{ position: 'relative' }}>
-  {adminLoading && (
-    <div className="loading-overlay" aria-live="polite">
-      <div style={{ display: 'grid', placeItems: 'center', gap: 8 }}>
-        <span className="spinner spinner-lg" />
-        <span style={{ fontSize: 'var(--text-sm)', color: 'var(--muted)' }}>Loading admin data…</span>
-      </div>
-    </div>
-  )}
-  <div className="glass panel"><div className="section-head"><div><h2>Approvals &amp; controls</h2><p className="muted">Suppliers, expense categories, approvals, stock corrections, void sales and audit history. Users and targets live in the Users tab.</p></div><button onClick={load}>Refresh</button></div></div>
-  <ItemCostReviewPanel onError={onError}/>
-  <div className="glass panel"><h3>Expense Categories</h3><p className="muted">Admin can add categories beyond the locked defaults.</p><div className="form-grid compact"><input placeholder="New expense category" value={expenseCatName} onChange={e=>setExpenseCatName(e.target.value)}/><button disabled={!expenseCatName.trim()} onClick={addExpenseCategory}>Add Expense Category</button></div>{expenseCats.map(c=><span key={c.id} className="feature-badge" style={{display:'inline-block',margin:'4px'}}>{c.name}</span>)}</div>
-  <div className="glass panel"><h3>Suppliers</h3><p className="muted">Admin-only supplier master. Supplier payment is not part of purchase entry.</p><div className="form-grid compact"><input placeholder="Supplier name" value={supplierName} onChange={e=>setSupplierName(e.target.value)}/><input placeholder="Contact no." value={supplierContact} onChange={e=>setSupplierContact(e.target.value)}/><input placeholder="Address (optional)" value={supplierAddress} onChange={e=>setSupplierAddress(e.target.value)}/><button disabled={!supplierName.trim()} onClick={addSupplier}>Add Supplier</button></div>{suppliers.map(s=><div className="stock-row" key={s.supplier_id}><span><b>{s.name}</b> · {s.contact_no||'No contact'} · {s.address||'No address'}</span></div>)}</div>
-  <div className="glass panel"><h3>Pending Expense Approvals</h3>{expenses.length===0?<p className="muted">No pending expenses.</p>:expenses.map(x=><div className="claim-row" key={x.expense_id}><span>{x.expense_date} · Rs. {money(x.amount)} · {x.description||'Expense'}</span><button onClick={()=>reviewExpense(x,true)}>Approve</button><button className="btn-danger btn-md" onClick={()=>reviewExpense(x,false)}>Reject</button></div>)}</div>
-  <div className="glass panel"><h3>Pending Other Income Approvals</h3>{otherIncome.length===0?<p className="muted">No pending other income.</p>:otherIncome.map(x=><div className="claim-row" key={x.other_income_id}><span>{x.income_date} · Rs. {money(x.amount)} · {x.description||'Other income'}</span><button onClick={()=>reviewOtherIncome(x,true)}>Approve</button><button className="btn-danger btn-md" onClick={()=>reviewOtherIncome(x,false)}>Reject</button></div>)}</div>
-  <div className="glass panel"><h3>Approval Requests</h3>{approvals.filter(x=>x.status==='PENDING').length===0?<p className="muted">No pending approval requests.</p>:approvals.filter(x=>x.status==='PENDING').map(x=><div className="claim-row" key={x.approval_id}><span><b>{x.approval_action_id||x.action_type}</b> · {String(x.action_type).replaceAll('_',' ')}{x.payload?.discount_percent!=null&&<> · discount {money(x.payload.discount_percent)}%</>}{Array.isArray(x.payload?.sale?.lines)&&<> · {x.payload.sale.lines.length} line(s), Rs. {money(x.payload.sale.payments?.reduce((t:string,p:any)=>moneyAdd(t,p.amount),'0')||'0')} to pay</>}<small> requested {x.requested_at?new Date(x.requested_at).toLocaleString():''}</small></span><button onClick={()=>reviewApproval(x,true)}>Approve</button><button className="btn-danger btn-md" onClick={()=>reviewApproval(x,false)}>Reject</button></div>)}</div>
-  <div className="glass panel"><h3>Stock Adjustment</h3><StockAdjustPanel onError={onError}/></div>
-  <div className="glass panel"><h3>Damage / Loss Records</h3><DamageRestockPanel onError={onError}/></div>
-  <div className="glass panel"><h3>Void Sale</h3><VoidSalePanel onError={onError}/></div>
-  <div className="glass panel"><h3>Recent Audit</h3>{audit.slice(0,20).map(x=><div className="audit-row" key={x.audit_id}><span>{new Date(x.timestamp).toLocaleString()} · {x.action_type} · {x.entity_type}</span><small>{x.reason||''}</small></div>)}</div>
- </section>}
-
-function StockAdjustPanel({onError}:{onError:(x:string)=>void}){const [item,setItem]=useState(''),[search,setSearch]=useState(''),[items,setItems]=useState<any[]>([]),[qty,setQty]=useState(''),[reason,setReason]=useState(''),[units,setUnits]=useState<any[]>([]),[picked,setPicked]=useState<string[]>([]);const chosen=items.find((x:any)=>x.item_id===item);const serialized=!!chosen?.is_serialized;const modal = useModal();async function find(){try{setItems(await api<any[]>(`/inventory/items/search?q=${encodeURIComponent(search.trim())}`))}catch(e){onError((e as Error).message)}}async function pickItem(id:string){setItem(id);setPicked([]);setUnits([]);const it=items.find((x:any)=>x.item_id===id);if(it?.is_serialized){try{setUnits(await api<any[]>(`/inventory/serialized/search?q=&item_id=${id}&status=IN_STOCK`))}catch(e){onError((e as Error).message)}}}async function save(){try{const admin_password=(await modal.prompt({title:'Admin re-authentication',message:'Enter admin password to adjust stock',placeholder:'Password',confirmText:'Adjust',type:'password'}))||'';if(!admin_password)return; await api(`/stock-control/adjust?admin_password=${encodeURIComponent(admin_password)}`,{method:'POST',body:JSON.stringify(serialized?{item_id:item,quantity_delta:String(-picked.length),reason:reason.trim(),serialized_unit_ids:picked}:{item_id:item,quantity_delta:String(qty),reason:reason.trim()})});setQty('');setReason('');setPicked([]);if(serialized)pickItem(item);toast.success('Stock adjustment saved')}catch(e){onError((e as Error).message)}}return <div className="form-grid compact"><input placeholder="Search item / code" value={search} onChange={e=>setSearch(e.target.value)} onKeyDown={e=>e.key==='Enter'&&find()}/><button onClick={find}>Find Item</button><select value={item} onChange={e=>pickItem(e.target.value)}><option value="">Select item</option>{items.map((x:any)=><option key={x.item_id} value={x.item_id}>{x.item_code} · {x.description} · Stock {x.stock}</option>)}</select>{serialized?<div className="wide-field"><p className="muted">IMEI-tracked phone: tick the phones to WRITE OFF (stock goes down by the number ticked). To add phones use Purchases with their IMEI.</p>{units.length===0?<p className="muted">No in-stock units.</p>:units.map((u:any)=><label className="check" key={u.serialized_unit_id}><input type="checkbox" checked={picked.includes(u.serialized_unit_id)} onChange={e=>setPicked(p=>e.target.checked?[...p,u.serialized_unit_id]:p.filter(x=>x!==u.serialized_unit_id))}/> {u.serial_number}</label>)}</div>:<input {...signedIntInputProps(qty, setQty)} placeholder="+/- Quantity"/>}<input placeholder="Required reason" value={reason} onChange={e=>setReason(e.target.value)}/><button disabled={serialized&&picked.length===0} onClick={save}>Adjust Stock</button></div>}
-function VoidSalePanel({onError}:{onError:(x:string)=>void}){const [inv,setInv]=useState(''),[sale,setSale]=useState<any>(null),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[done,setDone]=useState('');const modal=useModal();async function find(){try{setDone('');setSale(await api<any>(`/sales/${encodeURIComponent(inv.trim())}`))}catch(e){setSale(null);onError((e as Error).message)}}async function voidIt(){if(busy||!sale)return;if(!reason.trim())return onError('Void reason is required.');if(!window.confirm(`Void ${sale.invoice_no}? Stock, IMEI, warranty, drawer and reports are reversed. The invoice number is never reused.`))return;const admin_password=(await modal.prompt({title:'Admin re-authentication',message:'Enter admin password to void this sale',placeholder:'Password',confirmText:'Void Sale',type:'password'}))||'';if(!admin_password)return;try{setBusy(true);await api(`/sales/${sale.sale_id}/void?reason=${encodeURIComponent(reason.trim())}&version=${encodeURIComponent(String(sale.version??''))}&admin_password=${encodeURIComponent(admin_password)}`,{method:'POST'});setDone(`${sale.invoice_no} voided.`);setSale(null);setInv('');setReason('')}catch(e){onError((e as Error).message)}finally{setBusy(false)}}return <div><p className="muted">Admin only. Use for a wrong sale rung up today. After Day End, or once a return/settlement/warranty claim exists, use Returns instead.</p><div className="form-grid compact"><input placeholder="Invoice no. (e.g. INV-000123)" value={inv} onChange={e=>setInv(e.target.value)}/><button disabled={!inv.trim()} onClick={find}>Find Sale</button></div>{done&&<p className="success-banner">{done}</p>}{sale&&<div><p><b>{sale.invoice_no}</b> · Rs. {money(sale.grand_total)} · {new Date(sale.sale_datetime).toLocaleString()}</p>{sale.lines.map((l:any)=><div className="stock-row" key={l.sale_line_id}><span>{l.item_code} · {l.description} × {money(l.quantity)}</span><span>Rs. {money(l.final_total)}</span></div>)}<div className="form-grid compact"><input placeholder="Required void reason" value={reason} onChange={e=>setReason(e.target.value)}/><button className="btn-danger btn-md" disabled={busy||!reason.trim()} onClick={voidIt}>{busy?'Voiding…':'Void This Sale'}</button></div></div>}</div>}
-
-
-function DamageRestockPanel({onError}:{onError:(x:string)=>void}){
-  const [rows,setRows]=useState<any[]>([]),[search,setSearch]=useState(''),[items,setItems]=useState<any[]>([]),[item,setItem]=useState(''),[qty,setQty]=useState('1'),[kind,setKind]=useState('DAMAGE'),[reason,setReason]=useState(''),[units,setUnits]=useState<any[]>([]),[picked,setPicked]=useState<string[]>([]),[busy,setBusy]=useState(false);
-  const chosen=items.find((x:any)=>x.item_id===item); const serialized=!!chosen?.is_serialized;
-  const modal = useModal();
-  async function load(){try{setRows(await api<any[]>('/stock-control/damage-loss?limit=50'))}catch(e){onError((e as Error).message)}}
-  useEffect(()=>{load()},[]);
-  async function find(){try{setItems(await api<any[]>(`/inventory/items/search?q=${encodeURIComponent(search.trim())}`))}catch(e){onError((e as Error).message)}}
-  async function pickItem(id:string){setItem(id);setPicked([]);setUnits([]);const it=items.find((x:any)=>x.item_id===id);if(it?.is_serialized){try{setUnits(await api<any[]>(`/inventory/serialized/search?q=&item_id=${id}&status=IN_STOCK`))}catch(e){onError((e as Error).message)}}}
-  async function record(){
-    if(busy) return; if(!item||!reason.trim()) return onError('Select an item and enter a reason.');
-    const admin_password=(await modal.prompt({title:'Admin re-authentication',message:'Enter admin password to record damage/loss',placeholder:'Password',confirmText:'Record',type:'password'}))||'';if(!admin_password)return;
-    try{setBusy(true);await api(`/stock-control/damage-loss?admin_password=${encodeURIComponent(admin_password)}`,{method:'POST',body:JSON.stringify({item_id:item,quantity:String(serialized?picked.length:qty),reason:reason.trim(),loss_type:kind,serialized_unit_ids:serialized?picked:undefined,idempotency_key:crypto.randomUUID()})});setReason('');setPicked([]);await load();if(serialized)pickItem(item);toast.success('Recorded')}catch(e){onError((e as Error).message)}finally{setBusy(false)}
-  }
-  async function restock(r:any){
-    const reason=window.prompt('Reason: why is this item resellable? (required)')?.trim(); if(!reason) return;
-    const admin_password=(await modal.prompt({title:'Admin re-authentication',message:'Enter admin password to restock this item',placeholder:'Password',confirmText:'Restock',type:'password'}))||'';if(!admin_password)return;
-    try{await api(`/stock-control/damage-loss/${r.damage_loss_id}/restock?reason=${encodeURIComponent(reason)}&admin_password=${encodeURIComponent(admin_password)}`,{method:'POST'});await load();toast.success('Item restocked (audited)')}catch(e){onError((e as Error).message)}
-  }
-  async function finalize(r:any){
-        const admin_password=(await modal.prompt({title:'Admin re-authentication',message:'Enter admin password to finalize this damage/loss record',placeholder:'Password',confirmText:'Finalize',type:'password'}))||'';
-    if(!admin_password)return;
-    try{await api(`/stock-control/damage-loss/${r.damage_loss_id}/finalize?admin_password=${encodeURIComponent(admin_password)}`,{method:'POST'});await load()}catch(e){onError((e as Error).message)}
-  }
-  return <div><p className="muted">Record damage, loss or internal use. Cashier-marked damage (returns/exchanges) waits here for Admin to finalize. Resellable items can be restocked: the damage stays in history and the loss is given back in profit.</p>
-    <div className="form-grid compact"><input placeholder="Item code / description" value={search} onChange={e=>setSearch(e.target.value)}/><button onClick={find}>Find Item</button>
-      <select value={item} onChange={e=>pickItem(e.target.value)}><option value="">Select item</option>{items.map((x:any)=><option key={x.item_id} value={x.item_id}>{x.item_code} · {x.description}</option>)}</select>
-      <select value={kind} onChange={e=>setKind(e.target.value)}><option value="DAMAGE">Damage</option><option value="LOSS">Loss</option><option value="INTERNAL_USE">Internal use</option></select>
-      {serialized?<div className="wide-field">{units.length===0?<p className="muted">No in-stock units.</p>:units.map((u:any)=><label className="check" key={u.serialized_unit_id}><input type="checkbox" checked={picked.includes(u.serialized_unit_id)} onChange={e=>setPicked(p=>e.target.checked?[...p,u.serialized_unit_id]:p.filter(x=>x!==u.serialized_unit_id))}/> {u.serial_number}</label>)}</div>:<input {...intInputProps(qty, setQty, 1)} placeholder="Quantity"/>}
-      <input placeholder="Required reason" value={reason} onChange={e=>setReason(e.target.value)}/><button disabled={busy||!item||!reason.trim()||(serialized&&picked.length===0)} onClick={record}>Record</button></div>
-    {rows.length===0?<p className="muted">No damage/loss records.</p>:rows.map(r=><div className="stock-row" key={r.damage_loss_id}><span><b>{r.item_code}</b> · {r.description} · qty {String(r.quantity)} · {String(r.loss_type||'DAMAGE').replace('_',' ')} · {r.reason} · <small>{r.source_type||'MANUAL'} · {r.review_status}</small></span>{r.review_status==='PENDING'&&<button onClick={()=>finalize(r)}>Finalize</button>}{(r.review_status==='APPROVED'||r.review_status==='PENDING')&&<button onClick={()=>restock(r)}>Restock</button>}</div>)}
-  </div>}

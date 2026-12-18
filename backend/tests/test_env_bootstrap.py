@@ -57,3 +57,28 @@ def test_explicit_server_mode_false_disables_provisioning(monkeypatch, tmp_path)
     monkeypatch.setenv("LTPOS_SERVER_MODE", "0")
 
     assert env_bootstrap.server_provisioning_enabled() is False
+
+
+def test_ensure_default_env_upgrades_only_app_version(monkeypatch, tmp_path):
+    _isolate(monkeypatch, tmp_path)
+    target = tmp_path / ".env"
+    original = (
+        "# existing install\n"
+        "DATABASE_URL=postgresql+psycopg://lovely_pos:secret@127.0.0.1:5432/lovely_tech_pos\n"
+        "SECRET_KEY=keep-this-secret-value\n"
+        "POS_EMERGENCY_KEY=keep-this-emergency-key\n"
+        "APP_VERSION=1.0.0\n"
+        "BRANCH_CODE=MAIN\n"
+    )
+    target.write_text(original, encoding="utf-8")
+
+    path = env_bootstrap.ensure_default_env()
+
+    assert path == target
+    updated = target.read_text(encoding="utf-8")
+    assert f"APP_VERSION={env_bootstrap.RELEASE_APP_VERSION}" in updated
+    assert "APP_VERSION=1.0.0" not in updated
+    assert "DATABASE_URL=postgresql+psycopg://lovely_pos:secret@127.0.0.1:5432/lovely_tech_pos" in updated
+    assert "SECRET_KEY=keep-this-secret-value" in updated
+    assert "POS_EMERGENCY_KEY=keep-this-emergency-key" in updated
+    assert "BRANCH_CODE=MAIN" in updated

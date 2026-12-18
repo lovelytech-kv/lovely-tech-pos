@@ -97,3 +97,72 @@ def test_dashboard_widgets_default_on_persist_and_reject_cashier(prefs_ctx):
         headers=cashier,
         json={"widgets": {"today_sales": False}},
     ).status_code == 403
+
+
+def test_pos_preferences_per_user_persist_and_validate(prefs_ctx):
+    client, admin, cashier = prefs_ctx
+
+    # Defaults for cashier
+    res = client.get("/api/v1/preferences/pos", headers=cashier)
+    assert res.status_code == 200, res.text
+    assert res.json() == {
+        "default_discount_method": "RS",
+        "invoice_auto_print": True,
+        "default_payment_method": "CASH",
+    }
+
+    # Cashier updates preferences
+    res = client.put(
+        "/api/v1/preferences/pos",
+        headers=cashier,
+        json={
+            "default_discount_method": "PERCENT",
+            "invoice_auto_print": False,
+            "default_payment_method": "CARD",
+        },
+    )
+    assert res.status_code == 200, res.text
+    assert res.json() == {
+        "default_discount_method": "PERCENT",
+        "invoice_auto_print": False,
+        "default_payment_method": "CARD",
+    }
+
+    # Reload persists for cashier
+    assert client.get("/api/v1/preferences/pos", headers=cashier).json() == {
+        "default_discount_method": "PERCENT",
+        "invoice_auto_print": False,
+        "default_payment_method": "CARD",
+    }
+
+    # Admin still sees their own independent defaults (per-user, not global)
+    assert client.get("/api/v1/preferences/pos", headers=admin).json() == {
+        "default_discount_method": "RS",
+        "invoice_auto_print": True,
+        "default_payment_method": "CASH",
+    }
+
+    # Partial update preserves other keys
+    res = client.put(
+        "/api/v1/preferences/pos",
+        headers=cashier,
+        json={"default_payment_method": "ONLINE"},
+    )
+    assert res.status_code == 200, res.text
+    assert res.json() == {
+        "default_discount_method": "PERCENT",
+        "invoice_auto_print": False,
+        "default_payment_method": "ONLINE",
+    }
+
+    # Invalid values rejected
+    assert client.put(
+        "/api/v1/preferences/pos",
+        headers=cashier,
+        json={"default_discount_method": "INVALID"},
+    ).status_code == 422
+    assert client.put(
+        "/api/v1/preferences/pos",
+        headers=cashier,
+        json={"default_payment_method": "CRYPTO"},
+    ).status_code == 422

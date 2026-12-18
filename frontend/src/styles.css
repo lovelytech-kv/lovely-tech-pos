@@ -5155,3 +5155,172 @@ button.danger-button .spinner,
 .v0-sidebar.is-collapsed .v0-connection {
   padding: 0;
 }
+
+/* ============ CHUNK 13b-6 — SETTINGS CLEANUP, COMPACT, HOVER & PREFERENCES ============ */
+
+/* Part D — Reduce excessive hover effects on Settings static containers. */
+.settings-page .glass-panel,
+.settings-page .surface-card,
+.settings-page .settings-card {
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+.settings-page .glass-panel:hover,
+.settings-page .surface-card:hover,
+.settings-page .settings-card:hover,
+[data-theme="dark"] .settings-page .glass-panel:hover,
+[data-theme="dark"] .settings-page .surface-card:hover,
+[data-theme="dark"] .settings-page .settings-card:hover {
+  transform: none;
+  box-shadow: var(--shadow);
+}
+.settings-section-head {
+  transition: background-color 140ms ease;
+}
+.settings-section-head:hover {
+  background: color-mix(in srgb, var(--surface-hover) 60%, transparent);
+}
+.settings-page .segmented-control button:hover {
+  background: var(--surface-hover);
+  border-color: var(--line);
+}
+.settings-page .accent-choice:hover {
+  background: var(--surface-hover);
+}
+.settings-page .toggle-row:hover {
+  border-color: var(--line);
+}
+
+/* Part C — Make Workspace Density (compact mode) clearly noticeable across views. */
+:root[data-density="compact"] .v0-shell {
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+:root[data-density="compact"] .v0-header,
+:root[data-density="compact"] .app-header {
+  height: 52px;
+  min-height: 52px;
+  margin-bottom: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+}
+:root[data-density="compact"] .v0-sidebar {
+  padding: var(--space-2);
+}
+:root[data-density="compact"] .v0-nav button {
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-xs);
+}
+:root[data-density="compact"] .panel,
+:root[data-density="compact"] .glass.panel {
+  padding: var(--space-3);
+}
+:root[data-density="compact"] .form-grid {
+  gap: var(--space-1);
+  margin: var(--space-2) 0;
+}
+:root[data-density="compact"] .report-grid {
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+:root[data-density="compact"] .metric {
+  padding: var(--space-2);
+  gap: var(--space-1);
+}
+:root[data-density="compact"] .settings-page,
+:root[data-density="compact"] .settings-sections {
+  gap: var(--space-2);
+}
+:root[data-density="compact"] .settings-hero {
+  padding: var(--space-3) var(--space-4);
+}
+:root[data-density="compact"] .settings-section-head {
+  padding: var(--space-3) var(--space-4);
+}
+:root[data-density="compact"] .settings-section-body {
+  padding: var(--space-3) var(--space-4);
+  gap: var(--space-3);
+}
+:root[data-density="compact"] .settings-card-title {
+  margin-bottom: var(--space-2);
+}
+:root[data-density="compact"] .settings-symbol {
+  width: 34px;
+  height: 34px;
+}
+:root[data-density="compact"] .segmented-control,
+:root[data-density="compact"] .accent-grid,
+:root[data-density="compact"] .toggle-row {
+  margin-top: var(--space-2);
+}
+:root[data-density="compact"] .segmented-control button,
+:root[data-density="compact"] .accent-choice,
+:root[data-density="compact"] .toggle-row {
+  padding: var(--space-2) var(--space-3);
+}
+:root[data-density="compact"] .data-table thead th,
+:root[data-density="compact"] .data-table tbody td {
+  padding: var(--space-1) var(--space-2);
+}
+:root[data-density="compact"] .stock-row,
+:root[data-density="compact"] .claim-row,
+:root[data-density="compact"] .audit-row,
+:root[data-density="compact"] .sales-cart-line {
+  padding: var(--space-2) 0;
+}
+:root[data-density="compact"] .sales-panel {
+  padding: var(--space-3);
+}
+
+/* Part E — Per-user POS Preferences controls. */
+.settings-prefs-grid {
+  display: grid;
+  gap: var(--space-4);
+}
+.settings-radio-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: var(--space-2);
+}
+.settings-radio-option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+.settings-radio-option:hover {
+  background: var(--surface-hover);
+}
+.settings-radio-option.selected {
+  border-color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.08);
+}
+.settings-radio-option input {
+  margin-top: 2px;
+  accent-color: var(--accent);
+}
+.settings-radio-option span {
+  display: grid;
+  gap: 2px;
+}
+.settings-radio-option small {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.settings-pref-check {
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  margin: 0;
+}
+.payment-method.is-default label::after {
+  content: "Default";
+  margin-left: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--accent);
+  font-weight: var(--fw-semibold);
+}

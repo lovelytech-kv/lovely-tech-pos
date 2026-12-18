@@ -31,6 +31,8 @@ from pathlib import Path
 from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.core.env_bootstrap import RELEASE_APP_VERSION
+
 BACKEND_DIR = Path(__file__).resolve().parents[2]  # .../backend
 ENV_FILE_VAR = "LTPOS_ENV_FILE"
 ALLOW_MISSING_ENV_VAR = "LTPOS_ALLOW_MISSING_ENV"
@@ -156,7 +158,7 @@ class Settings(BaseSettings):
     ltpos_ntp_servers: str = "pool.ntp.org,time.google.com"
     ltpos_ntp_interval_minutes: int = 60
     ltpos_clock_drift_warn_seconds: int = 300
-    app_version: str = "1.1.0"
+    app_version: str = RELEASE_APP_VERSION
     protocol_version: str = "1.0.0"
     api_version: str = "1"
     branch_code: str = "MAIN"

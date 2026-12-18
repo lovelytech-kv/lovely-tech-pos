@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { Icon } from '../../components/Icon';
+import { ApprovalRequestsPanel } from './ApprovalRequestsPanel';
 import { money } from '../../services/money';
 import { useModal } from '../../ui/modals';
 import { toast } from '../../ui/toast';
@@ -750,6 +751,8 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
           </div>
         </Modal>
       )}
+
+      {isAdmin && <ApprovalRequestsPanel onError={onError} />}
     </section>
   );
 }

@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.api.deps import db_session, current_user
 from app.core.config import settings
+from app.core.env_bootstrap import RELEASE_APP_VERSION
 from app.core.instance import get_instance_id, get_branch_code, save_branch_code
 from app.models.master import Branch, User
 from app.models.security import AuditLog
@@ -122,7 +123,7 @@ def provision_shop(
         branch_code=branch.code,
         branch_name=branch.name,
         branch_id=branch.id,
-        app_version=settings.app_version,
+        app_version=RELEASE_APP_VERSION,
         protocol_version=settings.protocol_version,
         api_version=settings.api_version,
         setup_state=setup_state,

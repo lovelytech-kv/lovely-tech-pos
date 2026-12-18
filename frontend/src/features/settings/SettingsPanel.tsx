@@ -7,11 +7,8 @@ import { MachineSettings } from './MachineSettings';
 import { AccentPicker } from './AccentPicker';
 import { SessionTimeoutSettings } from './SessionTimeoutSettings';
 import { RecoveryCodesPanel } from '../users/RecoveryCodesPanel';
-import { BackupSettings } from '../backup/BackupSettings';
 import { AboutCard } from './AboutCard';
-import { CategoryTypeManager } from '../items/CategoryTypeManager';
-import { BrandManager, PhoneModelManager } from '../items/BrandModelManager';
-import { toast } from '../../ui/toast';
+import { PreferencesCard } from './PreferencesCard';
 import { useTheme, type Theme } from '../../theme/ThemeProvider';
 import { Icon, type IconName } from '../../components/Icon';
 
@@ -66,12 +63,18 @@ function SettingsSection({
   );
 }
 
-export function SettingsPanel({ isAdmin, adminTools }: { isAdmin: boolean; adminTools?: ReactNode }) {
+export function SettingsPanel({
+  isAdmin,
+  permissions,
+}: {
+  isAdmin: boolean;
+  permissions?: readonly string[];
+}) {
+  const canManageShop = isAdmin || (permissions ?? []).includes('ADMIN_PANEL');
   const { theme, density, setTheme, setDensity } = useTheme();
   const compact = density === 'compact';
   const [showManualConfig, setShowManualConfig] = useState(false);
   const [defaultDoc, setDefaultDoc] = useState<DocType>(() => getDefaultDocType());
-  const [masterManagerOpen, setMasterManagerOpen] = useState(false);
 
   if (showManualConfig) {
     return <AdminManualServerPanel
@@ -86,125 +89,110 @@ export function SettingsPanel({ isAdmin, adminTools }: { isAdmin: boolean; admin
       <div>
         <span className="eyebrow">PREFERENCES</span>
         <h2>Settings &amp; appearance</h2>
-        <p className="muted">Customize the POS workspace on this computer. These preferences stay local to this device.</p>
+        <p className="muted">
+          {canManageShop
+            ? 'Manage shop, device, security and personal workspace preferences.'
+            : 'Customize your personal POS preferences and appearance.'}
+        </p>
       </div>
-      <span className="feature-badge">{isAdmin ? 'ADMIN + DEVICE' : 'DEVICE'}</span>
+      <span className="feature-badge">{canManageShop ? 'ADMIN + DEVICE' : 'USER'}</span>
     </div>
 
     <div className="settings-sections">
-      <SettingsSection
-        title="Shop Profile"
-        description="Shop name, address, logos and receipt appearance."
-        icon="store"
-        defaultOpen
-      >
-        <div className="settings-embedded-profile">
-          <ShopProfile isAdmin={isAdmin} />
-        </div>
-        {isAdmin && <InvoiceTemplatesCard isAdmin={isAdmin} />}
-        <div className="settings-card">
-          <div className="settings-card-title">
-            <div>
-              <h3>Default invoice type</h3>
-              <p className="muted">Applied to every new sale. You can still change it per sale.</p>
-            </div>
-            <span className="settings-symbol"><Icon name="print" size={20} /></span>
-          </div>
-          <div className="segmented-control" role="group" aria-label="Default invoice type">
-            {(['SYSTEM_PRINTED', 'MANUAL', 'NO_PRINT'] as DocType[]).map((x) => (
-              <button
-                key={x}
-                type="button"
-                className={defaultDoc === x ? 'selected' : ''}
-                onClick={() => {
-                  setDefaultDoc(x);
-                  try { localStorage.setItem(DEFAULT_DOC_KEY, x); } catch { /* ignore */ }
-                }}
-              >
-                {x === 'SYSTEM_PRINTED' ? <><Icon name="print" size={14} /> Thermal</> : x === 'MANUAL' ? <><Icon name="edit-pencil" size={14} /> Manual</> : <><Icon name="close-x" size={14} /> None</>}
-              </button>
-            ))}
-          </div>
-          <p className="muted" style={{ marginTop: '0.5rem', fontSize: 'var(--text-xs)' }}>
-            {defaultDoc === 'SYSTEM_PRINTED'
-              ? 'Receipt dialog will open automatically after every sale.'
-              : defaultDoc === 'MANUAL'
-              ? 'You must enter a handwritten invoice number for every sale.'
-              : 'No receipt will be printed.'}
-          </p>
-        </div>
-      </SettingsSection>
-
-      <SettingsSection
-        title="Machine & Server"
-        description="This machine's role, server discovery and Windows autostart."
-        icon="monitor"
-        defaultOpen
-      >
-        <MachineSettings isAdmin={isAdmin} onConfigureServer={() => setShowManualConfig(true)} />
-        <StartupSettings isAdmin={isAdmin} />
-      </SettingsSection>
-
-      <SettingsSection
-        title="Security & Users"
-        description="Session timeouts, recovery codes and account access."
-        icon="shield-check"
-      >
-        <SessionTimeoutSettings isAdmin={isAdmin} />
-        {isAdmin && <RecoveryCodesPanel isAdmin={isAdmin} />}
-        <p className="muted" style={{ margin: 0, fontSize: 'var(--text-xs)' }}>
-          Create users and manage role permissions from the <b>Users</b> page in the sidebar.
-        </p>
-      </SettingsSection>
-
-      {isAdmin && (
+      {canManageShop && (
         <SettingsSection
-          title="Categories & Item Types"
-          description="Item categories, item types, dynamic brands and phone models used by the item master."
-          icon="boxes"
+          title="Shop Profile"
+          description="Shop name, address, logos and contact details."
+          icon="store"
           defaultOpen
         >
-          <div className="button-row" style={{ marginBottom: 'var(--space-3)' }}>
-            <button type="button" className="ghost btn-sm" onClick={() => setMasterManagerOpen(true)}>
-              Manage Categories &amp; Item Types
-            </button>
+          <div className="settings-embedded-profile">
+            <ShopProfile isAdmin={canManageShop} />
           </div>
-          <div className="category-manager-grid">
-            <BrandManager />
-            <PhoneModelManager />
-          </div>
-          {masterManagerOpen && (
-            <CategoryTypeManager
-              onClose={() => setMasterManagerOpen(false)}
-              onError={(message) => toast.error(message)}
-            />
-          )}
         </SettingsSection>
       )}
 
-      {isAdmin && adminTools && (
+      {canManageShop && (
         <SettingsSection
-          title="Administration & Controls"
-          description="Suppliers, approvals, stock corrections, void sales and audit history."
+          title="Invoice Templates"
+          description="Thermal receipt templates and default invoice type."
+          icon="print"
+        >
+          <InvoiceTemplatesCard isAdmin={canManageShop} />
+          <div className="settings-card">
+            <div className="settings-card-title">
+              <div>
+                <h3>Default invoice type</h3>
+                <p className="muted">Applied to every new sale. You can still change it per sale.</p>
+              </div>
+              <span className="settings-symbol"><Icon name="print" size={20} /></span>
+            </div>
+            <div className="segmented-control" role="group" aria-label="Default invoice type">
+              {(['SYSTEM_PRINTED', 'MANUAL', 'NO_PRINT'] as DocType[]).map((x) => (
+                <button
+                  key={x}
+                  type="button"
+                  className={defaultDoc === x ? 'selected' : ''}
+                  onClick={() => {
+                    setDefaultDoc(x);
+                    try { localStorage.setItem(DEFAULT_DOC_KEY, x); } catch { /* ignore */ }
+                  }}
+                >
+                  {x === 'SYSTEM_PRINTED' ? <><Icon name="print" size={14} /> Thermal</> : x === 'MANUAL' ? <><Icon name="edit-pencil" size={14} /> Manual</> : <><Icon name="close-x" size={14} /> None</>}
+                </button>
+              ))}
+            </div>
+            <p className="muted" style={{ marginTop: '0.5rem', fontSize: 'var(--text-xs)' }}>
+              {defaultDoc === 'SYSTEM_PRINTED'
+                ? 'Receipt dialog will open automatically after every sale (when auto-print is enabled).'
+                : defaultDoc === 'MANUAL'
+                ? 'You must enter a handwritten invoice number for every sale.'
+                : 'No receipt will be printed.'}
+            </p>
+          </div>
+        </SettingsSection>
+      )}
+
+      {canManageShop && (
+        <SettingsSection
+          title="Machine & Server"
+          description="This machine's role, server discovery and Windows autostart."
+          icon="monitor"
+          defaultOpen
+        >
+          <MachineSettings isAdmin={canManageShop} onConfigureServer={() => setShowManualConfig(true)} />
+          <StartupSettings isAdmin={canManageShop} />
+        </SettingsSection>
+      )}
+
+      {canManageShop && (
+        <SettingsSection
+          title="Security"
+          description="Session timeouts, recovery codes and account access."
           icon="shield-check"
         >
-          <div className="settings-admin-tools">{adminTools}</div>
+          <SessionTimeoutSettings isAdmin={canManageShop} />
+          <RecoveryCodesPanel isAdmin={canManageShop} />
+          <p className="muted" style={{ margin: 0, fontSize: 'var(--text-xs)' }}>
+            Create users and manage role permissions from the <b>Users</b> page in the sidebar.
+          </p>
         </SettingsSection>
       )}
 
       <SettingsSection
-        title="Backup & Integrations"
-        description="Google Drive, backup schedule, update checker and software information."
-        icon="database-upload"
+        title="Preferences"
+        description="Your personal POS defaults for discount, auto-print and payment method."
+        icon="sliders"
+        defaultOpen={!canManageShop}
       >
-        {isAdmin && <BackupSettings />}
-        <AboutCard isAdmin={isAdmin} />
+        <PreferencesCard />
       </SettingsSection>
 
       <SettingsSection
         title="Appearance"
         description="Theme, accent color and workspace density."
-        icon="sliders"
+        icon="sun-moon"
+        defaultOpen={!canManageShop}
       >
         <AccentPicker />
         <div className="settings-card">
@@ -226,11 +214,19 @@ export function SettingsPanel({ isAdmin, adminTools }: { isAdmin: boolean; admin
             <span className="settings-symbol"><Icon name="dashboard" size={20} /></span>
           </div>
           <label className="toggle-row">
-            <span><b>{compact ? 'Compact' : 'Comfortable'}</b><small>Card and control spacing</small></span>
+            <span><b>{compact ? 'Compact' : 'Comfortable'}</b><small>Card, table, form and control spacing</small></span>
             <input type="checkbox" checked={compact} onChange={(e) => setDensity(e.target.checked ? 'compact' : 'comfortable')} />
             <i />
           </label>
         </div>
+      </SettingsSection>
+
+      <SettingsSection
+        title="About"
+        description="Software version, installation ID and update status."
+        icon="info-circle"
+      >
+        <AboutCard isAdmin={canManageShop} />
       </SettingsSection>
     </div>
   </section>;

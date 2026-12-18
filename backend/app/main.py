@@ -10,6 +10,7 @@ from psycopg import errors as psycopg_errors
 from sqlalchemy.exc import DataError
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
+from app.core.env_bootstrap import RELEASE_APP_VERSION
 from app.api.router import api_router
 from app.api.routes.discovery import router as discovery_router
 from app.core.config import log_resolved_settings, validate_production_settings
@@ -169,7 +170,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title=settings.app_name,
-    version=settings.app_version,
+    version=RELEASE_APP_VERSION,
     lifespan=lifespan,
 )
 app.state.build_sha = BUILD_SHA

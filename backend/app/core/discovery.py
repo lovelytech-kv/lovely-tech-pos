@@ -30,6 +30,7 @@ import threading
 from typing import Any
 
 from app.core.config import settings
+from app.core.env_bootstrap import RELEASE_APP_VERSION
 from app.core.instance import get_branch_code, get_instance_id
 
 logger = logging.getLogger("uvicorn.error")
@@ -93,7 +94,7 @@ def build_discovery_identity() -> dict[str, Any]:
         "product": settings.app_name,
         "protocol_version": settings.protocol_version,
         "api_version": settings.api_version,
-        "app_version": settings.app_version,
+        "app_version": RELEASE_APP_VERSION,
         "instance_id": get_instance_id(),
         "branch_code": get_branch_code(),
         "port": int(settings.api_port),

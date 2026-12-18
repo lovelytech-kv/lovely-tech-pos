@@ -34,6 +34,10 @@ DB_USER = "lovely_pos"
 # Written by the installer into the portable PostgreSQL folder.
 DEFAULT_APP_DIR = Path(r"C:\Program Files\Lovely Tech POS")
 
+# Single code-level source of truth for the release version (stdlib-only so
+# env_bootstrap can stay independent of app.core.config).
+RELEASE_APP_VERSION = "1.1.0"
+
 
 def install_dir() -> Path:
     """ProgramData root used by the installer, service and desktop shell."""
@@ -213,7 +217,7 @@ def build_env_text(password: str) -> str:
         "LTPOS_NTP_SERVERS=pool.ntp.org,time.google.com",
         "LTPOS_NTP_INTERVAL_MINUTES=60",
         "LTPOS_CLOCK_DRIFT_WARN_SECONDS=300",
-        "APP_VERSION=1.1.0",
+        f"APP_VERSION={RELEASE_APP_VERSION}",
         "PROTOCOL_VERSION=1.0.0",
         "API_VERSION=1",
         "BRANCH_CODE=MAIN",
@@ -223,8 +227,52 @@ def build_env_text(password: str) -> str:
     return "\n".join(lines)
 
 
+def update_env_app_version(path: Path, version: str = RELEASE_APP_VERSION) -> bool:
+    """Update only ``APP_VERSION=`` in an existing ``.env`` file.
+
+    Preserves every other line (``DATABASE_URL``, secrets, comments, blank
+    lines). When no ``APP_VERSION=`` line is present, the file is left
+    untouched so minimal/custom env files stay intact.
+    """
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        log.error("could not read deployment .env at %s: %s", path, exc)
+        return False
+
+    lines = raw.splitlines()
+    changed = False
+    new_lines: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("APP_VERSION="):
+            current = stripped.split("=", 1)[1].strip()
+            if current != version:
+                new_lines.append(f"APP_VERSION={version}")
+                changed = True
+            else:
+                new_lines.append(line)
+        else:
+            new_lines.append(line)
+
+    if not changed:
+        return False
+
+    trailing_newline = "\n" if raw.endswith(("\n", "\r\n")) else ""
+    try:
+        _atomic_write(path, "\n".join(new_lines) + trailing_newline)
+    except OSError as exc:
+        log.error("could not update APP_VERSION in %s: %s", path, exc)
+        return False
+    return True
+
+
 def ensure_default_env(force: bool = False) -> Path | None:
     """Create the deployment ``.env`` if it does not exist.
+
+    When an existing ``.env`` contains an older ``APP_VERSION=`` line, only
+    that key is updated to ``RELEASE_APP_VERSION`` while all other values
+    (``DATABASE_URL``, secrets, etc.) are preserved verbatim.
 
     Returns the file path when it exists (created or already present), or
     ``None`` when creation was not possible. Errors are logged, never raised:
@@ -233,6 +281,7 @@ def ensure_default_env(force: bool = False) -> Path | None:
     """
     path = env_file_path()
     if path.is_file() and not force:
+        update_env_app_version(path)
         return path
 
     try:

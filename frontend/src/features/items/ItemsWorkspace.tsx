@@ -6,6 +6,8 @@ import { toast } from '../../ui/toast';
 import { useModal } from '../../ui/modals';
 import { Icon } from '../../components/Icon';
 import { CategoryTypeManager } from './CategoryTypeManager';
+import { BrandModelManagerModal } from './BrandModelManagerModal';
+import { ItemCostReviewPanel } from './ItemCostReviewPanel';
 import { useMyPermissions } from '../../hooks/useMyPermissions';
 
 type ItemKind = 'POS' | 'REPAIR' | 'CONSUMABLE';
@@ -135,6 +137,8 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
   const [showInactive, setShowInactive] = useState(false);
   const [modalItem, setModalItem] = useState<ItemRow | 'new' | null>(null);
   const [masterManagerOpen, setMasterManagerOpen] = useState(false);
+  const [brandManagerOpen, setBrandManagerOpen] = useState(false);
+  const [costReviewOpen, setCostReviewOpen] = useState(false);
   const [reactivatingId, setReactivatingId] = useState<string | null>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
   const masterManagerTriggerRef = useRef<HTMLElement | null>(null);
@@ -359,6 +363,7 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
           </div>
           <div className="button-row">
             {canEditItem && <button className="ghost btn-sm" onClick={openMasterManager}>Manage Categories &amp; Types</button>}
+            {isAdmin && <button className="ghost btn-sm" onClick={() => setBrandManagerOpen(true)}>Manage Brands &amp; Models</button>}
             {canAddItem && <button className="btn-primary btn-md" onClick={() => addItem()}><Icon name="plus" size={15} /> Add Item</button>}
             <span className="feature-badge">FIFO • IMEI • BARCODE</span>
           </div>
@@ -654,6 +659,28 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
           onError={onError}
           onChanged={async () => { await refreshMasters(); }}
         />
+      )}
+
+      {brandManagerOpen && (
+        <BrandModelManagerModal
+          onClose={() => setBrandManagerOpen(false)}
+          onChanged={async () => { await refreshCatalog(); }}
+        />
+      )}
+
+      {isAdmin && (
+        <details
+          className="glass panel"
+          open={costReviewOpen}
+          onToggle={(e) => setCostReviewOpen(e.currentTarget.open)}
+        >
+          <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Item Cost Review</summary>
+          {costReviewOpen && (
+            <div style={{ marginTop: 'var(--space-3)' }}>
+              <ItemCostReviewPanel onError={onError} />
+            </div>
+          )}
+        </details>
       )}
     </section>
   );

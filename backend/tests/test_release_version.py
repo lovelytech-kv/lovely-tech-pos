@@ -47,3 +47,16 @@ def test_discovery_info_reports_release_version():
     response = TestClient(app).get("/discovery/info")
     assert response.status_code == 200
     assert response.json()["app_version"] == EXPECTED_VERSION
+
+
+def test_health_and_discovery_ignore_stale_env_app_version(monkeypatch):
+    monkeypatch.setattr(settings, "app_version", "1.0.0")
+    client = TestClient(app)
+
+    health = client.get("/health")
+    assert health.status_code == 200
+    assert health.json()["version"] == EXPECTED_VERSION
+
+    discovery = client.get("/discovery/info")
+    assert discovery.status_code == 200
+    assert discovery.json()["app_version"] == EXPECTED_VERSION

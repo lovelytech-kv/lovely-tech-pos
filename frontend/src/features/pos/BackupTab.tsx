@@ -4,6 +4,7 @@ import { Icon } from '../../components/Icon';
 import { useModal } from '../../ui/modals';
 import { toast } from '../../ui/toast';
 import { PitrRestoreDialog } from './PitrRestoreDialog';
+import { BackupSettings } from '../backup/BackupSettings';
 import {
   formatZonedDateTime,
   gdriveBadge,
@@ -534,11 +535,7 @@ export function BackupTab({ onError, onNavigate, isAdmin = false }: {
           <p className="muted">{gdriveError || 'Google Drive status is unavailable.'}</p>
         ) : !gdrive.configured ? (
           <p>
-            Not configured. {onNavigate && (
-              <button type="button" className="btn-ghost btn-sm" onClick={() => onNavigate('Settings')}>
-                Open Settings
-              </button>
-            )}
+            Not configured. Configure Google Drive below in Backup Settings.
           </p>
         ) : (
           <>
@@ -826,6 +823,12 @@ export function BackupTab({ onError, onNavigate, isAdmin = false }: {
           )}
         </div>
       </details>
+    )}
+
+    {isAdmin && (
+      <div style={{ marginTop: 'var(--space-4)' }}>
+        <BackupSettings />
+      </div>
     )}
 
     {showPitr && <PitrRestoreDialog onClose={() => setShowPitr(false)} />}
