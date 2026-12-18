@@ -61,6 +61,11 @@ export function CategoryTypeManager({
   const [typeCodeOpen, setTypeCodeOpen] = useState(false);
   const [typeCategory, setTypeCategory] = useState('');
   const [serialized, setSerialized] = useState(false);
+  const [typeModalOpen, setTypeModalOpen] = useState(false);
+  const [selectedCategoryId, setSelectedCategoryId] = useState('all');
+  const [categoryKindFilter, setCategoryKindFilter] = useState<'ALL' | CategoryKind>('ALL');
+  const [categorySearch, setCategorySearch] = useState('');
+  const [typeSearch, setTypeSearch] = useState('');
   const [editCat, setEditCat] = useState<CategoryDraft | null>(null);
   const [editType, setEditType] = useState<TypeDraft | null>(null);
   const [editTypeCodeOpen, setEditTypeCodeOpen] = useState(false);
@@ -76,7 +81,6 @@ export function CategoryTypeManager({
   const dirty = categoryName.trim() !== ''
     || typeName.trim() !== ''
     || effectiveTypeCode.trim() !== ''
-    || typeCategory !== ''
     || editCat !== null
     || editType !== null;
   busyRef.current = !!busy;
@@ -110,11 +114,17 @@ export function CategoryTypeManager({
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape' && typeModalOpen) {
+        event.preventDefault();
+        setTypeModalOpen(false);
+        return;
+      }
       if (event.key === 'Escape') {
         event.preventDefault();
         closeRef.current();
         return;
       }
+      if (typeModalOpen) return;
       if (event.key !== 'Tab' || !dialogRef.current) return;
       const focusable = Array.from(
         dialogRef.current.querySelectorAll<HTMLElement>(
@@ -134,7 +144,7 @@ export function CategoryTypeManager({
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [typeModalOpen]);
 
   async function requestClose() {
     if (busyRef.current || confirmOpenRef.current) return;
@@ -228,6 +238,9 @@ export function CategoryTypeManager({
         }),
       });
       setEditCat(null);
+      if (selectedCategoryId === editCat.id && categoryKindFilter !== 'ALL' && categoryKindFilter !== editCat.category_kind) {
+        setCategoryKindFilter('ALL');
+      }
       await load();
       await notifyChanged();
       toast.success('Category updated');
@@ -250,6 +263,7 @@ export function CategoryTypeManager({
     setBusy(`delete-category-${category.id}`);
     try {
       await api(`/items/categories/${category.id}`, { method: 'DELETE' });
+      if (selectedCategoryId === category.id) setSelectedCategoryId('all');
       await load();
       await notifyChanged();
       toast.success('Category deleted');
@@ -280,6 +294,7 @@ export function CategoryTypeManager({
       setTypeCodeOpen(false);
       setTypeCategory('');
       setSerialized(false);
+      setTypeModalOpen(false);
       await load();
       await notifyChanged();
       toast.success('Item type added');
@@ -360,8 +375,27 @@ export function CategoryTypeManager({
   // Chunk 46 — item types created before Chunk 42 have category_id = NULL.
   // They stay usable by the Add Item form but are surfaced here so an Admin can
   // assign a category without deleting/recreating the legacy type.
-  const uncategorizedTypes = types.filter((type) => !type.category_id);
-  const categorizedTypes = types.filter((type) => type.category_id);
+  const selectedCategory = categories.find((category) => category.id === selectedCategoryId) ?? null;
+  const filteredCategories = categories.filter((category) => {
+    const kind = category.category_kind || 'POS';
+    return (categoryKindFilter === 'ALL' || kind === categoryKindFilter)
+      && category.name.toLowerCase().includes(categorySearch.trim().toLowerCase());
+  });
+  const visibleTypes = types.filter((type) => {
+    if (selectedCategoryId !== 'all' && type.category_id !== selectedCategoryId) return false;
+    const query = typeSearch.trim().toLowerCase();
+    return !query || type.name.toLowerCase().includes(query) || type.code.toLowerCase().includes(query);
+  });
+
+  function openAddType() {
+    setTypeCategory(selectedCategoryId === 'all' ? '' : selectedCategoryId);
+    setTypeName('');
+    setTypeCode('');
+    setTypeCodeTouched(false);
+    setTypeCodeOpen(false);
+    setSerialized(false);
+    setTypeModalOpen(true);
+  }
 
   function renderTypeRow(type: ItemTypeRow) {
     return editType && editType.id === type.id ? (
@@ -427,7 +461,8 @@ export function CategoryTypeManager({
             </span>
           )}
           {!type.category_id && <span className="category-manager-tag category-manager-tag--warning">Uncategorized</span>}
-          {type.is_serialized ? <span className="category-manager-tag">IMEI</span> : null}
+          <span className="category-manager-tag">{type.is_serialized ? 'IMEI' : 'Standard'}</span>
+          <span className="category-manager-tag category-manager-tag--success">Active</span>
         </span>
         <span className="category-manager-actions">
           <button type="button" className="ghost btn-sm" disabled={!!busy} onClick={() => startEditType(type)}>Edit</button>
@@ -479,12 +514,37 @@ export function CategoryTypeManager({
               <span>Loading categories and item types…</span>
             </div>
           ) : (
+            <>
+            <div className="category-kind-tabs" role="group" aria-label="Filter categories by kind">
+              {(['ALL', 'POS', 'REPAIR', 'CONSUMABLE'] as const).map((kind) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className={`category-kind-filter btn-sm ${categoryKindFilter === kind ? 'btn-primary is-active' : 'btn-ghost'}`}
+                  aria-pressed={categoryKindFilter === kind}
+                  onClick={() => {
+                    setCategoryKindFilter(kind);
+                    if (selectedCategoryId !== 'all') {
+                      const selected = categories.find((category) => category.id === selectedCategoryId);
+                      if (!selected || (kind !== 'ALL' && (selected.category_kind || 'POS') !== kind)) setSelectedCategoryId('all');
+                    }
+                  }}
+                >{kind === 'ALL' ? 'All' : kind}</button>
+              ))}
+            </div>
             <div className="category-manager-grid">
               <section className="category-manager-section" aria-labelledby="category-manager-categories">
                 <div>
                   <h4 id="category-manager-categories">Categories</h4>
-                  <p className="item-hint">Group items for filtering and colour tiles. Deletion is blocked while items still use a category.</p>
+                  <p className="item-hint">Choose a category to see only its item types.</p>
                 </div>
+                <input
+                  className="category-manager-search"
+                  value={categorySearch}
+                  onChange={(event) => setCategorySearch(event.target.value)}
+                  placeholder="Search categories"
+                  aria-label="Search categories"
+                />
 
                 <div className="category-manager-form">
                   <input
@@ -505,14 +565,28 @@ export function CategoryTypeManager({
                     <option value="REPAIR">REPAIR</option>
                     <option value="CONSUMABLE">CONSUMABLE</option>
                   </select>
-                  <button type="button" className="primary" disabled={!!busy || !categoryName.trim()} onClick={() => void addCategory()}>
+                  <button type="button" className="btn-primary btn-sm" disabled={!!busy || !categoryName.trim()} onClick={() => void addCategory()}>
                     {busy === 'add-category' ? 'Saving…' : 'Add Category'}
                   </button>
                 </div>
 
-                <div className="category-manager-list">
+                <div className="category-manager-list category-manager-category-list">
                   {categories.length === 0 && <p className="muted">No active categories.</p>}
-                  {categories.map((category) => editCat && editCat.id === category.id ? (() => {
+                  {categories.length > 0 && (
+                    <div className="category-manager-row category-manager-category-row">
+                      <button
+                        type="button"
+                        className={`category-manager-category-select${selectedCategoryId === 'all' ? ' is-selected' : ''}`}
+                        aria-pressed={selectedCategoryId === 'all'}
+                        onClick={() => setSelectedCategoryId('all')}
+                      >
+                        <span className="category-manager-name"><b>All Categories</b></span>
+                        <small>{types.length} types</small>
+                      </button>
+                    </div>
+                  )}
+                  {filteredCategories.length === 0 && categories.length > 0 && <p className="muted">No categories match this search and kind.</p>}
+                  {filteredCategories.map((category) => editCat && editCat.id === category.id ? (() => {
                     const codeError = prefixError(editCat.code_prefix, 'code_prefix', editCat.id);
                     const unitError = prefixError(editCat.unit_prefix, 'unit_prefix', editCat.id);
                     return (
@@ -583,11 +657,17 @@ export function CategoryTypeManager({
                     </div>
                     );
                   })() : (
-                    <div className="category-manager-row" key={category.id}>
-                      <span className="category-manager-name">
-                        {category.name}
-                        <span className="category-manager-tag">{category.category_kind || 'POS'}</span>
-                      </span>
+                    <div className={`category-manager-row category-manager-category-row${selectedCategoryId === category.id ? ' is-selected' : ''}`} key={category.id}>
+                      <button
+                        type="button"
+                        className={`category-manager-category-select${selectedCategoryId === category.id ? ' is-selected' : ''}`}
+                        aria-pressed={selectedCategoryId === category.id}
+                        onClick={() => setSelectedCategoryId(category.id)}
+                      >
+                        <span className="category-manager-name">{category.name}</span>
+                        <span className={`category-kind-badge category-kind-${(category.category_kind || 'POS').toLowerCase()}`}>{category.category_kind || 'POS'}</span>
+                        <small>{Number(category.item_count || 0)} items</small>
+                      </button>
                       <span className="category-manager-actions">
                         <button
                           type="button"
@@ -615,13 +695,65 @@ export function CategoryTypeManager({
                 </div>
               </section>
 
-              <section className="category-manager-section" aria-labelledby="category-manager-types">
-                <div>
-                  <h4 id="category-manager-types">Item Types</h4>
-                  <p className="item-hint">Codes are generated from the name. Open Advanced only when a specific code is required.</p>
+              <section className="category-manager-section category-manager-types-section" aria-labelledby="category-manager-types">
+                <div className="category-manager-types-heading">
+                  <div>
+                    <h4 id="category-manager-types">
+                      {selectedCategory ? `${selectedCategory.name} — Item Types` : 'All Categories — Item Types'}
+                    </h4>
+                    <p className="item-hint">
+                      {selectedCategory ? `Types assigned to ${selectedCategory.name}.` : 'All active types, including legacy uncategorized types.'}
+                    </p>
+                  </div>
+                  <button type="button" className="btn-primary btn-sm" disabled={!!busy || categories.length === 0} onClick={openAddType}>
+                    Add Item Type
+                  </button>
+                </div>
+                <div className="category-manager-type-toolbar">
+                  <input
+                    className="category-manager-search"
+                    value={typeSearch}
+                    onChange={(event) => setTypeSearch(event.target.value)}
+                    placeholder="Search item types"
+                    aria-label="Search item types"
+                  />
+                  {selectedCategory && <span className={`category-kind-badge category-kind-${(selectedCategory.category_kind || 'POS').toLowerCase()}`}>{selectedCategory.category_kind || 'POS'}</span>}
                 </div>
 
-                <div className="category-manager-form category-manager-type-form">
+                <div className="category-manager-list category-manager-type-list">
+                  {visibleTypes.length === 0 && (
+                    <div className="category-manager-empty">
+                      <b>{typeSearch.trim() ? 'No item types match this search.' : selectedCategory ? 'No item types yet. Click “Add Item Type”.' : 'No active item types.'}</b>
+                      {!typeSearch.trim() && selectedCategory && <span className="muted">Add a type to organize items in this category.</span>}
+                    </div>
+                  )}
+                  {selectedCategoryId === 'all' && visibleTypes.some((type) => !type.category_id) && (
+                    <div className="category-manager-group-head" role="group" aria-label="Uncategorized item types">
+                      <span className="category-manager-tag category-manager-tag--warning">Uncategorized</span>
+                      <small className="item-hint">Legacy types created before categories. Edit one to assign a category.</small>
+                    </div>
+                  )}
+                  {visibleTypes.map(renderTypeRow)}
+                </div>
+              </section>
+            </div>
+            </>
+          )}
+        </div>
+
+        {typeModalOpen && (
+          <Modal role="presentation" ariaModal={false} onBackdropClick={() => setTypeModalOpen(false)}>
+            <div className="modal-card category-manager-type-modal" role="dialog" aria-modal="true" aria-labelledby="category-manager-type-modal-title" onClick={(event) => event.stopPropagation()}>
+              <div className="modal-header">
+                <div>
+                  <span className="eyebrow">ITEM MASTER</span>
+                  <h3 id="category-manager-type-modal-title">Add Item Type</h3>
+                </div>
+                <button type="button" className="modal-close" onClick={() => setTypeModalOpen(false)} aria-label="Close add item type"><Icon name="close-x" size={16} /></button>
+              </div>
+              <div className="modal-body category-manager-type-modal-body">
+                <label className="item-field">
+                  <span>Item type name</span>
                   <input
                     value={typeName}
                     maxLength={120}
@@ -630,70 +762,47 @@ export function CategoryTypeManager({
                     onChange={(event) => setTypeName(event.target.value)}
                     onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void addType(); } }}
                   />
-                  <select
-                    value={typeCategory}
-                    aria-label="Item type category"
-                    onChange={(event) => setTypeCategory(event.target.value)}
-                  >
+                </label>
+                <label className="item-field">
+                  <span>Category</span>
+                  <select value={typeCategory} aria-label="Item type category" onChange={(event) => setTypeCategory(event.target.value)}>
                     <option value="">Select category</option>
-                    {categories.map((category) => (
-                      <option key={category.id} value={category.id}>{category.name}</option>
-                    ))}
+                    {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
                   </select>
-                  <label className="check">
-                    <input type="checkbox" checked={serialized} onChange={(event) => setSerialized(event.target.checked)} />
-                    Serialized / IMEI
-                  </label>
-                  <button
-                    type="button"
-                    className="ghost category-manager-advanced-toggle"
-                    aria-expanded={typeCodeOpen}
-                    onClick={() => setTypeCodeOpen((value) => !value)}
-                  >{typeCodeOpen ? 'Hide advanced' : 'Advanced'}</button>
-                  <button type="button" className="primary" disabled={!!busy || !typeName.trim() || !typeCategory} onClick={() => void addType()}>
-                    {busy === 'add-type' ? 'Saving…' : 'Add Item Type'}
-                  </button>
-                  {typeCodeOpen && (
-                    <div className="category-manager-advanced wide-field">
-                      <label htmlFor="new-type-code">Code (auto from name)</label>
-                      <input
-                        id="new-type-code"
-                        value={typeCodeTouched ? typeCode : slugifyTypeCode(typeName)}
-                        maxLength={50}
-                        placeholder="e.g. screen"
-                        onChange={(event) => { setTypeCode(event.target.value); setTypeCodeTouched(true); }}
-                      />
-                      <small className="item-hint">Lowercase letters, numbers and underscores. Leave blank to keep the auto code.</small>
-                    </div>
-                  )}
-                </div>
-
-                <div className="category-manager-list">
-                  {types.length === 0 && <p className="muted">No active item types.</p>}
-                  {uncategorizedTypes.length > 0 && (
-                    <>
-                      <div className="category-manager-group-head" role="group" aria-label="Uncategorized item types">
-                        <span className="category-manager-tag category-manager-tag--warning">Uncategorized</span>
-                        <small className="item-hint">Legacy types created before categories. Edit one to assign a category.</small>
-                      </div>
-                      {uncategorizedTypes.map(renderTypeRow)}
-                    </>
-                  )}
-                  {categorizedTypes.length > 0 && (
-                    <>
-                      {uncategorizedTypes.length > 0 && (
-                        <div className="category-manager-group-head">
-                          <span className="category-manager-group-title">Categorized</span>
-                        </div>
-                      )}
-                      {categorizedTypes.map(renderTypeRow)}
-                    </>
-                  )}
-                </div>
-              </section>
+                </label>
+                <label className="check">
+                  <input type="checkbox" checked={serialized} onChange={(event) => setSerialized(event.target.checked)} />
+                  Serialized / IMEI
+                </label>
+                <button
+                  type="button"
+                  className="btn-ghost btn-sm category-manager-advanced-toggle"
+                  aria-expanded={typeCodeOpen}
+                  onClick={() => setTypeCodeOpen((value) => !value)}
+                >{typeCodeOpen ? 'Hide advanced' : 'Advanced code'}</button>
+                {typeCodeOpen && (
+                  <div className="category-manager-advanced wide-field">
+                    <label htmlFor="new-type-code">Code (auto from name)</label>
+                    <input
+                      id="new-type-code"
+                      value={typeCodeTouched ? typeCode : slugifyTypeCode(typeName)}
+                      maxLength={50}
+                      placeholder="e.g. screen"
+                      onChange={(event) => { setTypeCode(event.target.value); setTypeCodeTouched(true); }}
+                    />
+                    <small className="item-hint">Lowercase letters, numbers and underscores. Leave blank to keep the auto code.</small>
+                  </div>
+                )}
+              </div>
+              <div className="modal-actions">
+                <button type="button" className="btn-ghost btn-md" disabled={busy === 'add-type'} onClick={() => setTypeModalOpen(false)}>Cancel</button>
+                <button type="button" className="btn-primary btn-md" disabled={!!busy || !typeName.trim() || !typeCategory} onClick={() => void addType()}>
+                  {busy === 'add-type' ? 'Saving…' : 'Add Item Type'}
+                </button>
+              </div>
             </div>
-          )}
-        </div>
+          </Modal>
+        )}
 
         <div className="modal-actions">
           <button type="button" className="btn-ghost" onClick={() => closeRef.current()} disabled={!!busy}>Close</button>
