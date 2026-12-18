@@ -735,22 +735,40 @@ input:focus:not(:focus-visible) {
 /* ============ CHUNK 8 — SALES HISTORY ============ */
 .sales-history-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(360px, 420px);
-  gap: var(--space-4, 1rem);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
   align-items: start;
 }
-@media (max-width: 1100px) {
-  .sales-history-layout {
-    grid-template-columns: 1fr;
-  }
-}
 .sales-history-table-wrap {
+  width: 100%;
+  min-width: 0;
   overflow: hidden;
 }
-.sales-history-detail {
-  position: sticky;
-  top: 1rem;
-  padding: var(--space-3, 0.75rem) var(--space-4, 1rem);
+.sales-history-full-width { grid-column: 1 / -1; }
+.sales-history-row { cursor: pointer; }
+.sales-history-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sales-item-description { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sales-history-actions { flex-wrap: nowrap; }
+.sales-history-pagination { display: flex; justify-content: space-between; align-items: center; padding: var(--space-2) var(--space-3); border-top: 1px solid var(--line); }
+.sales-detail-modal { width: min(1000px, calc(100vw - 2 * var(--space-4))); max-height: calc(100vh - 2 * var(--space-4)); display: flex; flex-direction: column; }
+.sales-detail-modal .modal-header { flex: 0 0 auto; align-items: center; }
+.sales-detail-modal .modal-body { min-height: 0; overflow: auto; }
+.sales-detail-facts { display: grid; grid-template-columns: minmax(100px, auto) 1fr; gap: var(--space-2) var(--space-4); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-2); font-size: var(--text-sm); }
+.sales-detail-facts span { color: var(--muted); }
+.sales-detail-body h4 { margin: var(--space-4) 0 var(--space-2); }
+.sales-detail-body .data-table { min-width: 700px; }
+.sales-detail-body .data-table td small { display: block; margin-top: 2px; }
+.sales-detail-totals, .sales-payment-breakdown { display: grid; gap: var(--space-2); max-width: 420px; margin: var(--space-3) 0 0 auto; }
+.sales-detail-totals > div, .sales-payment-breakdown > div { display: flex; justify-content: space-between; gap: var(--space-4); font-size: var(--text-sm); }
+.sales-detail-grand-total { padding-top: var(--space-2); border-top: 1px solid var(--line); font-size: var(--text-base); font-weight: var(--fw-bold); }
+.sales-detail-actions { flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+.sales-paper-select { display: flex; align-items: center; gap: var(--space-2); margin-right: auto; font-size: var(--text-sm); }
+.sales-paper-select select { max-width: 140px; }
+@media (max-width: 760px) {
+  .sales-detail-modal { width: calc(100vw - 2 * var(--space-2)); max-height: calc(100vh - 2 * var(--space-2)); }
+  .sales-detail-facts { grid-template-columns: 1fr; gap: var(--space-1); }
+  .sales-detail-actions { justify-content: flex-start; }
+  .sales-paper-select { width: 100%; margin-right: 0; }
 }
 .sh-status {
   display: inline-block;
@@ -777,6 +795,14 @@ input:focus:not(:focus-visible) {
 [data-theme="dark"] .sh-status-void {
   background: rgba(220, 38, 38, 0.18);
   color: #f87171;
+}
+.sh-status-partial {
+  background: rgba(202, 138, 4, 0.14);
+  color: var(--color-warning);
+}
+.sh-status-returned, .sh-payment {
+  background: var(--surface-2);
+  color: var(--muted);
 }
 /* ============ CHUNK 9a — SHOP PROFILE ============ */
 .shop-logo-preview {

@@ -10,6 +10,7 @@ import { nowServer } from '../../lib/time';
 import { useShopProfile } from '../settings/ShopContext';
 import { buildReceiptHTML, loadDefaultTemplate, type PaperSize } from '../receipt/receiptTemplate';
 import { useMyPermissions } from '../../hooks/useMyPermissions';
+import { Modal } from '../../ui/Modal';
 
 type Props = {
   isAdmin: boolean;
@@ -27,6 +28,7 @@ type SaleListItem = {
   item_count: number;
   grand_total: string;
   payment_summary: string;
+  item_description?: string;
   cashier_name: string;
   cashier_id: string;
   status: string;
@@ -43,6 +45,14 @@ type SaleLine = {
   discount: string | number;
   final_total: string | number;
   serialized_unit_id?: string | null;
+  serial_number?: string | null;
+  warranty_type?: string | null;
+  warranty_duration_value?: string | number | null;
+  warranty_days?: number | null;
+  warranty_expiry_date?: string | null;
+  warranty_no?: string | null;
+  warranty_status?: string | null;
+  warranty_custom_rule?: string | null;
 };
 
 type SaleDetail = {
@@ -50,6 +60,15 @@ type SaleDetail = {
   invoice_no: string;
   sale_datetime: string;
   grand_total: string | number;
+  subtotal?: string | number;
+  discount_total?: string | number;
+  amount_paid?: string | number;
+  cash_amount?: string | number;
+  card_amount?: string | number;
+  online_amount?: string | number;
+  balance_amount?: string | number;
+  void_reason?: string | null;
+  return_info?: string | null;
   version: number;
   customer_name?: string | null;
   customer_contact?: string | null;
@@ -82,7 +101,27 @@ function customerText(name?: string | null, contact?: string | null): string {
   const fullName = (name || '').trim();
   const phone = (contact || '').trim();
   if (fullName && phone) return `${fullName} · ${phone}`;
-  return fullName || phone || 'Walk-in';
+  return fullName || phone || '—';
+}
+
+function itemSummary(lines: SaleLine[]): string {
+  if (!lines.length) return '—';
+  const first = lines[0].description.trim();
+  if (lines.length === 1) return first.length > 60 ? `${first.slice(0, 57)}…` : first;
+  return `${first.length > 48 ? `${first.slice(0, 47)}…` : first} +${lines.length - 1} more`;
+}
+
+function saleStatus(status: string) {
+  const normalized = status.toUpperCase();
+  if (normalized.includes('VOID')) return { label: 'Voided', className: 'sh-status-void' };
+  if (normalized.includes('PARTIAL')) return { label: 'Partially Returned', className: 'sh-status-partial' };
+  if (normalized.includes('RETURN')) return { label: 'Fully Returned', className: 'sh-status-returned' };
+  return { label: 'Active', className: 'sh-status-ok' };
+}
+
+function paymentLabel(summary: string): string {
+  const methods = summary.split(/\s*\+\s*/).filter(Boolean).map((part) => part.trim().toUpperCase());
+  return new Set(methods).size > 1 ? 'MIXED' : methods[0] || 'CREDIT';
 }
 
 export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
@@ -239,6 +278,9 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
       const detail = await api<SaleDetail>(`/sales/${encodeURIComponent(item.invoice_no)}`);
       if (seq !== detailRequestSeq.current) return;
       setSelectedDetail(detail);
+      setSales((current) => current.map((sale) => sale.sale_id === item.sale_id
+        ? { ...sale, item_description: itemSummary(detail.lines) }
+        : sale));
     } catch (e) {
       if (seq !== detailRequestSeq.current) return;
       onError((e as Error).message);
@@ -310,6 +352,15 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
     }
   }
 
+  async function reprintSale(item: SaleListItem) {
+    try {
+      const detail = await api<SaleDetail>(`/sales/${encodeURIComponent(item.invoice_no)}`);
+      await printReceipt(detail);
+    } catch (e) {
+      onError((e as Error).message);
+    }
+  }
+
   async function voidSale() {
     if (!selectedItem || !selectedDetail) return;
     if (selectedItem.is_voided) {
@@ -351,14 +402,18 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
     }
   }
 
-  function goToReturn() {
-    if (!selectedItem) return;
+  function startReturn(item: SaleListItem) {
     try {
-      localStorage.setItem('ltpos_return_prefill', selectedItem.invoice_no);
+      localStorage.setItem('ltpos_return_prefill', item.invoice_no);
     } catch {
       // ignore storage errors
     }
+    closeDetail();
     onNavigate('Returns');
+  }
+
+  function goToReturn() {
+    if (selectedItem) startReturn(selectedItem);
   }
 
     return (
@@ -479,187 +534,182 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
         </div>
       </div>
 
-      {/* TABLE + DETAIL */}
-      <div className="sales-history-layout">
-        <div className="glass panel sales-history-table-wrap">
-          {loading && sales.length === 0 ? (
-            <div style={{ padding: '2rem', textAlign: 'center' }}>
-              <span className="spinner spinner-lg" />
-              <p className="muted" style={{ marginTop: '0.5rem' }}>Loading sales…</p>
-            </div>
-          ) : sales.length === 0 ? (
-            <div className="empty-state" style={{ padding: '2rem', textAlign: 'center' }}>
-              <b>No sales found for this period</b>
-              <span className="muted">Adjust the date range, filters or search term.</span>
-            </div>
-          ) : (
-            <>
-              <div className="data-table-wrap">
-                <table className="data-table data-table--interactive">
-                  <thead>
-                    <tr>
-                      <th>Invoice</th>
-                      <th>Time</th>
-                      <th>Customer</th>
-                      <th className="num">Items</th>
-                      <th className="num">Total</th>
-                      <th>Payment</th>
-                      {isAdmin && <th>Cashier</th>}
-                      <th>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sales.map((s) => (
+      {/* FULL-WIDTH SALES TABLE */}
+      <div className="glass panel sales-history-table-wrap sales-history-full-width">
+        {loading && sales.length === 0 ? (
+          <div style={{ padding: '2rem', textAlign: 'center' }}>
+            <span className="spinner spinner-lg" />
+            <p className="muted" style={{ marginTop: '0.5rem' }}>Loading sales…</p>
+          </div>
+        ) : sales.length === 0 ? (
+          <div className="empty-state" style={{ padding: '2rem', textAlign: 'center' }}>
+            <b>No sales for selected range</b>
+            <span className="muted">Adjust the date range, filters or search term.</span>
+          </div>
+        ) : (
+          <>
+            <div className="data-table-wrap">
+              <table className="data-table data-table--interactive">
+                <thead>
+                  <tr>
+                    <th>Invoice No</th>
+                    <th>Date / Time</th>
+                    <th>Customer</th>
+                    <th>Item Description</th>
+                    <th className="num">Total</th>
+                    <th>Status</th>
+                    <th>Payment Method</th>
+                    <th className="actions">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sales.map((s) => {
+                    const status = saleStatus(s.status);
+                    return (
                       <tr
                         key={s.sale_id}
-                        className={selectedItem?.sale_id === s.sale_id ? 'is-selected' : undefined}
+                        className={selectedItem?.sale_id === s.sale_id ? 'is-selected sales-history-row' : 'sales-history-row'}
                         onClick={() => void openSale(s)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            void openSale(s);
+                          }
+                        }}
+                        tabIndex={0}
+                        aria-label={`View sale ${s.invoice_no}`}
                       >
                         <td><b>{s.invoice_no}</b></td>
-                        <td>{new Date(s.sale_datetime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td>
+                        <td>{new Date(s.sale_datetime).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</td>
                         <td>{customerText(s.customer_name, s.customer_contact)}</td>
-                        <td className="num">{s.item_count}</td>
-                        <td className="num">
-                          Rs. {money(s.grand_total)}
+                        <td className="sales-item-description" title={s.item_description || `${s.item_count} items`}>
+                          {s.item_description || (s.item_count ? `${s.item_count} ${s.item_count === 1 ? 'item' : 'items'}` : '—')}
                         </td>
-                        <td>{s.payment_summary}</td>
-                        {isAdmin && <td>{s.cashier_name}</td>}
-                        <td>
-                          <span className={`sh-status ${s.is_voided ? 'sh-status-void' : 'sh-status-ok'}`}>
-                            {s.status}
-                          </span>
+                        <td className="num">Rs. {money(s.grand_total)}</td>
+                        <td><span className={`sh-status ${status.className}`}>{status.label}</span></td>
+                        <td><span className="sh-status sh-payment">{paymentLabel(s.payment_summary)}</span></td>
+                        <td className="actions" onClick={(event) => event.stopPropagation()}>
+                          <div className="button-row sales-history-actions">
+                            <button type="button" className="btn-ghost btn-sm" onClick={() => void openSale(s)}>View</button>
+                            <button type="button" className="btn-ghost btn-sm" onClick={() => void reprintSale(s)}>Reprint</button>
+                            {canCreateReturn && !s.is_voided && <button type="button" className="btn-secondary btn-sm" onClick={() => startReturn(s)}>Return</button>}
+                            {isAdmin && !s.is_voided && <button type="button" className="btn-danger btn-sm" onClick={() => void openSale(s)}>Void</button>}
+                          </div>
                         </td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  padding: '0.5rem 0.75rem',
-                  borderTop: '1px solid var(--line)',
-                }}
-              >
-                <span className="muted" style={{ fontSize: 'var(--text-xs)' }}>
-                  Showing {sales.length} of {total}
-                </span>
-                {hasMore && (
-                  <button className="ghost" onClick={() => void fetchSales(true)} disabled={loadingMore}>
-                    {loadingMore ? 'Loading…' : 'Load more'}
-                  </button>
-                )}
-              </div>
-            </>
-          )}
-        </div>
-
-        {/* DETAIL PANEL */}
-        <div className="glass panel sales-history-detail">
-          {!selectedItem ? (
-            <div className="empty-state">
-              <b>Select a sale</b>
-              <span className="muted">Click any row to see items, totals and actions.</span>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
-          ) : (
-            <>
-              <div className="section-head">
-                <div>
-                  <span className="eyebrow">SALE DETAIL</span>
-                  <h3>{selectedItem.invoice_no}</h3>
-                  <p className="muted" style={{ fontSize: 'var(--text-sm)', margin: '2px 0 0' }}>
-                    {new Date(selectedItem.sale_datetime).toLocaleString()}
-                  </p>
-                </div>
-                <button className="icon-button" onClick={closeDetail} aria-label="Close detail"><Icon name="close-x" size={16} /></button>
+            <div className="sales-history-pagination">
+              <span className="muted" style={{ fontSize: 'var(--text-xs)' }}>Showing {sales.length} of {total}</span>
+              {hasMore && (
+                <button className="btn-ghost btn-sm" onClick={() => void fetchSales(true)} disabled={loadingMore}>
+                  {loadingMore ? 'Loading…' : 'Load more'}
+                </button>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+
+      {selectedItem && (
+        <Modal onBackdropClick={closeDetail} ariaLabel={`Sale details for ${selectedItem.invoice_no}`}>
+          <div className="modal-card sales-detail-modal" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <span className="eyebrow">SALE DETAIL</span>
+                <h3>{selectedItem.invoice_no}</h3>
+                <p className="muted" style={{ fontSize: 'var(--text-sm)', margin: '2px 0 0' }}>
+                  {new Date(selectedItem.sale_datetime).toLocaleString()}
+                </p>
+              </div>
+              <span className={`sh-status ${saleStatus(selectedItem.status).className}`}>
+                {saleStatus(selectedItem.status).label}
+              </span>
+              <button type="button" className="modal-close" onClick={closeDetail} aria-label="Close sale details">
+                <Icon name="close-x" size={18} />
+              </button>
+            </div>
+            <div className="modal-body sales-detail-body">
+              <div className="sales-detail-facts">
+                <span>Customer</span><b>{customerText(selectedItem.customer_name, selectedItem.customer_contact)}</b>
+                <span>Cashier</span><b>{selectedItem.cashier_name || '—'}</b>
+                <span>Payment Method</span><b>{selectedItem.payment_summary || 'Credit'}</b>
+                <span>Sale Status</span><b>{saleStatus(selectedItem.status).label}</b>
               </div>
 
-              <div className="day-card" style={{ marginTop: '0.5rem', fontSize: 'var(--text-sm)' }}>
-                <span>Customer</span>
-                <b>{customerText(selectedItem.customer_name, selectedItem.customer_contact)}</b>
-                <span>Cashier</span>
-                <b>{selectedItem.cashier_name}</b>
-                <span>Payment</span>
-                <b>{selectedItem.payment_summary}</b>
-                <span>Status</span>
-                <b>{selectedItem.status}</b>
-              </div>
-
-              <h4 style={{ marginTop: '0.75rem' }}>Items</h4>
+              <h4>Items</h4>
               {detailLoading ? (
-                <div style={{ padding: '1rem', textAlign: 'center' }}>
-                  <span className="spinner" />
-                </div>
+                <div style={{ padding: '1rem', textAlign: 'center' }}><span className="spinner" /></div>
               ) : selectedDetail ? (
-                <div className="list-stack">
-                  {selectedDetail.lines.length === 0 && <p className="muted">No lines.</p>}
-                  {selectedDetail.lines.map((line) => (
-                    <div className="stock-row" key={line.sale_line_id}>
-                      <span>
-                        <b>{line.description}</b>
-                        <small> · {line.item_code}{line.serialized_unit_id ? ' · IMEI' : ''}</small>
-                      </span>
-                      <span style={{ whiteSpace: 'nowrap' }}>
-                        {line.quantity} × Rs. {money(line.unit_price)} = <b>Rs. {money(line.final_total)}</b>
-                      </span>
-                    </div>
-                  ))}
+                <div className="data-table-wrap">
+                  <table className="data-table data-table--compact">
+                    <thead><tr><th>Description</th><th>Qty</th><th className="num">Unit Price</th><th className="num">Discount</th><th className="num">Final Total</th><th>Unit / Warranty</th></tr></thead>
+                    <tbody>
+                      {selectedDetail.lines.map((line) => (
+                        <tr key={line.sale_line_id}>
+                          <td><b>{line.description}</b><small className="muted">{line.item_code}</small></td>
+                          <td>{line.quantity}</td>
+                          <td className="num">Rs. {money(line.unit_price)}</td>
+                          <td className="num">Rs. {money(line.discount)}</td>
+                          <td className="num">Rs. {money(line.final_total)}</td>
+                          <td>
+                            {line.serial_number || line.serialized_unit_id || '—'}
+                            {(line.warranty_type || line.warranty_duration_value || line.warranty_custom_rule) && (
+                              <small className="muted">
+                                Warranty: {line.warranty_custom_rule || `${line.warranty_duration_value ?? line.warranty_days ?? ''} ${line.warranty_type ?? ''}`}
+                                {line.warranty_expiry_date ? ` · Expires ${line.warranty_expiry_date}` : ''}
+                                {line.warranty_status ? ` · ${line.warranty_status}` : ''}
+                              </small>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                      {selectedDetail.lines.length === 0 && <tr><td colSpan={6} className="muted">No line items.</td></tr>}
+                    </tbody>
+                  </table>
                 </div>
               ) : (
-                <p className="muted">
-                  {selectedItem.is_voided
-                    ? 'Voided sales do not expose line items for viewing.'
-                    : 'Could not load lines for this sale.'}
-                </p>
+                <p className="muted">{selectedItem.is_voided ? 'Voided sales do not expose line items for viewing.' : 'Could not load lines for this sale.'}</p>
               )}
 
-              <div className="sales-totals" style={{ marginTop: '0.75rem' }}>
-                <div className="total-row">
-                  <span>TOTAL</span>
-                  <span className="amount">Rs. {money(selectedItem.grand_total)}</span>
-                </div>
+              <div className="sales-detail-totals">
+                <div><span>Subtotal</span><b>Rs. {money(selectedDetail?.subtotal ?? Number(selectedDetail?.grand_total ?? selectedItem.grand_total) + Number(selectedDetail?.discount_total ?? 0))}</b></div>
+                <div><span>Discount</span><b>Rs. {money(selectedDetail?.discount_total ?? selectedDetail?.lines.reduce((sum, line) => sum + Number(line.discount || 0), 0) ?? 0)}</b></div>
+                <div className="sales-detail-grand-total"><span>Total</span><b>Rs. {money(selectedDetail?.grand_total ?? selectedItem.grand_total)}</b></div>
               </div>
 
-              <div className="button-row" style={{ marginTop: '1rem', flexWrap: 'wrap' }}>
-                <label className="muted" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: 'var(--text-sm)' }}>
-                  Paper
-                  <select value={paperSize} onChange={(e) => setPaperSize(e.target.value as PaperSize)}>
-                    <option value="80mm">80mm thermal</option>
-                    <option value="A4">A4</option>
-                    <option value="A5">A5</option>
-                    <option value="A6">A6</option>
-                  </select>
-                </label>
-                <button
-                  type="button"
-                  className="btn-sm"
-                  onClick={() => selectedDetail && printReceipt(selectedDetail)}
-                  disabled={!selectedDetail}
-                >
-                  <Icon name="print" size={15} /> Print
-                </button>
-                {canCreateReturn && (
-                  <button type="button" className="btn-sm" onClick={goToReturn}>
-                    <Icon name="return-undo" size={15} /> Return
-                  </button>
-                )}
-                {isAdmin && !selectedItem.is_voided && (
-                  <button
-                    type="button"
-                    className="btn-danger btn-md"
-                    onClick={() => void voidSale()}
-                    disabled={!selectedDetail}
-                  >
-                    <Icon name="ban" size={15} /> Void
-                  </button>
-                )}
-              </div>
-            </>
-          )}
-        </div>
-      </div>
+              <h4>Payments</h4>
+              {selectedDetail ? (
+                <div className="sales-payment-breakdown">
+                  {([['CASH', selectedDetail.cash_amount], ['CARD', selectedDetail.card_amount], ['ONLINE', selectedDetail.online_amount], ['CREDIT', selectedDetail.balance_amount]] as const)
+                    .filter(([, amount]) => Number(amount || 0) > 0)
+                    .map(([method, amount]) => <div key={method}><span>{method}</span><b>Rs. {money(amount)}</b></div>)}
+                  {!selectedDetail.cash_amount && !selectedDetail.card_amount && !selectedDetail.online_amount && !selectedDetail.balance_amount && (
+                    <div><span>{selectedDetail.payment_method_summary || selectedItem.payment_summary}</span><b>Rs. {money(selectedDetail.amount_paid ?? selectedDetail.grand_total)}</b></div>
+                  )}
+                </div>
+              ) : <p className="muted">Payment breakdown unavailable.</p>}
+              {selectedDetail?.void_reason && <p className="error-banner">Void reason: {selectedDetail.void_reason}</p>}
+              {selectedDetail?.return_info && <p className="muted">Return information: {selectedDetail.return_info}</p>}
+            </div>
+            <div className="modal-actions sales-detail-actions">
+              <label className="muted sales-paper-select">
+                Paper
+                <select value={paperSize} onChange={(e) => setPaperSize(e.target.value as PaperSize)}>
+                  <option value="80mm">80mm thermal</option><option value="A4">A4</option><option value="A5">A5</option><option value="A6">A6</option>
+                </select>
+              </label>
+              <button type="button" className="btn-ghost btn-sm" onClick={() => selectedDetail && void printReceipt(selectedDetail)} disabled={!selectedDetail}>Reprint</button>
+              {canCreateReturn && !selectedItem.is_voided && <button type="button" className="btn-secondary btn-sm" onClick={goToReturn}>Return</button>}
+              {isAdmin && !selectedItem.is_voided && <button type="button" className="btn-danger btn-sm" onClick={() => void voidSale()} disabled={!selectedDetail}>Void</button>}
+              <button type="button" className="btn-ghost btn-md" onClick={closeDetail}>Close</button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </section>
   );
 }
