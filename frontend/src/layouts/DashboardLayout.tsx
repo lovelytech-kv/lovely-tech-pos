@@ -76,6 +76,11 @@ export function DashboardLayout({ user, activeKey, onNavigate, onLogout, childre
   }, [collapsed]);
 
   const activeLabel = NAV_ITEMS.find((item) => item.key === activeKey)?.label ?? shopName;
+  const serverStatusLabel = serverState === 'online'
+    ? 'LAN connected'
+    : serverState === 'offline'
+      ? 'LAN offline'
+      : 'Checking LAN…';
 
   return (
     <main className={`v0-shell${collapsed ? ' sidebar-collapsed' : ''}`}>
@@ -167,7 +172,15 @@ export function DashboardLayout({ user, activeKey, onNavigate, onLogout, childre
           >
             <Icon name="refresh" size={14} /> <span>Refresh permissions</span>
           </button>
-          <div className={`v0-connection connection-${serverState}`} aria-live="polite" title={serverState === 'online' ? 'LAN connected' : serverState === 'offline' ? 'LAN offline' : 'Checking LAN…'}><span className="online-dot" /><span><b>{serverState === 'online' ? 'LAN connected' : serverState === 'offline' ? 'LAN offline' : 'Checking LAN…'}</b><small>Branch {user.branch_id}</small></span></div>
+          <div
+            className={`v0-connection connection-${serverState}`}
+            role="status"
+            aria-live="polite"
+            aria-label={serverStatusLabel}
+            title={serverStatusLabel}
+          >
+            <span className="online-dot" aria-hidden="true" />
+          </div>
         </div>
       </aside>
 

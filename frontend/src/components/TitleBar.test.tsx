@@ -60,6 +60,18 @@ describe('Chunk 10b — TitleBar', () => {
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('window_is_maximized'));
   });
 
+  it('marks every non-button title-bar target as draggable while keeping controls clickable', () => {
+    const { container } = render(<TitleBar />);
+    const titlebar = container.querySelector('.titlebar');
+
+    expect(titlebar).toHaveAttribute('data-tauri-drag-region');
+    expect(titlebar?.querySelector('.titlebar-brand')).toHaveAttribute('data-tauri-drag-region');
+    expect(titlebar?.querySelector('.titlebar-logo-fallback')).toHaveAttribute('data-tauri-drag-region');
+    expect(titlebar?.querySelector('.titlebar-title')).toHaveAttribute('data-tauri-drag-region');
+    expect(titlebar?.querySelector('.titlebar-drag-region')).toHaveAttribute('data-tauri-drag-region');
+    expect(titlebar?.querySelectorAll('button[data-tauri-drag-region]')).toHaveLength(0);
+  });
+
   it('falls back to Lovely Tech POS when the shop identity is not loaded', async () => {
     mockShopName = null;
     render(<TitleBar />);
@@ -122,6 +134,22 @@ describe('Chunk 10b — TitleBar', () => {
     expect(screen.getByRole('button', { name: 'Maximize' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('window_is_maximized'));
+  });
+
+  it('offsets app content and fixed alerts below the title bar', () => {
+    const cwd = process.cwd().replace(/\\/g, '/');
+    const cssPath = cwd.endsWith('/frontend') ? `${cwd}/src/styles.css` : `${cwd}/frontend/src/styles.css`;
+    const css = readFileSync(cssPath, 'utf8');
+    const shell = /\.app-shell\s*\{([^}]*)\}/.exec(css)?.[1] || '';
+    const titlebar = /\.titlebar\s*\{([^}]*)\}/.exec(css)?.[1] || '';
+    const offlineBanner = /\.server-offline-banner\s*\{([^}]*)\}/.exec(css)?.[1] || '';
+    const toastStack = /\.toast-stack\s*\{([^}]*)\}/.exec(css)?.[1] || '';
+
+    expect(shell).toMatch(/padding-top:\s*var\(--titlebar-height\)/);
+    expect(titlebar).toMatch(/position:\s*fixed/);
+    expect(titlebar).toMatch(/height:\s*var\(--titlebar-height\)/);
+    expect(offlineBanner).toMatch(/top:\s*calc\(var\(--titlebar-height,\s*32px\)\s*\+/);
+    expect(toastStack).toMatch(/top:\s*calc\(var\(--titlebar-height,\s*32px\)\s*\+/);
   });
 
   it('stays below portal modals in the stacking order', () => {

@@ -49,7 +49,12 @@ describe('Chunk 13c — DashboardLayout top bar', () => {
       </ThemeProvider>,
     );
 
-    await waitFor(() => expect(screen.getByText('LAN connected')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('status', { name: 'LAN connected' })).toBeInTheDocument());
+    const connectionStatus = screen.getByRole('status', { name: 'LAN connected' });
+    expect(connectionStatus).toHaveAttribute('title', 'LAN connected');
+    expect(connectionStatus).toHaveClass('connection-online');
+    expect(connectionStatus.querySelector('.online-dot')).toBeInTheDocument();
+    expect(screen.queryByText('LAN connected')).not.toBeInTheDocument();
     expect(document.querySelector('.header-status')).toBeNull();
     expect(screen.queryByText(/^(Online|Offline|Checking…)$/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Extra action' })).toBeInTheDocument();
@@ -58,5 +63,30 @@ describe('Chunk 13c — DashboardLayout top bar', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Logout/ }));
     expect(onLogout).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a compact red offline status with an accessible label when the server is unreachable', async () => {
+    apiHealthMock.mockRejectedValueOnce(new Error('offline'));
+    render(
+      <ThemeProvider>
+        <ShopProvider>
+          <DashboardLayout
+            user={{ display_name: 'Admin User', role: 'ADMIN', branch_id: 'MAIN' }}
+            activeKey="Dashboard"
+            onNavigate={vi.fn()}
+            onLogout={vi.fn()}
+            serverPermissions={[]}
+          >
+            <div>Workspace content</div>
+          </DashboardLayout>
+        </ShopProvider>
+      </ThemeProvider>,
+    );
+
+    const offlineStatus = await screen.findByRole('status', { name: 'LAN offline' });
+    expect(offlineStatus).toHaveClass('connection-offline');
+    expect(offlineStatus).toHaveAttribute('title', 'LAN offline');
+    expect(offlineStatus.querySelector('.online-dot')).toBeInTheDocument();
+    expect(screen.queryByText('LAN offline')).not.toBeInTheDocument();
   });
 });

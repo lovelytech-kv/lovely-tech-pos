@@ -827,7 +827,7 @@ input:focus:not(:focus-visible) {
 /* ── Toast stack ── */
 .toast-stack {
   position: fixed;
-  top: 20px;
+  top: calc(var(--titlebar-height, 32px) + 20px);
   right: 20px;
   z-index: 9999;
   display: flex;
@@ -3962,7 +3962,7 @@ button[aria-label*="close" i]:hover svg,
 /* Phase 16: server-offline banner (fixed overlay, does not shift layout). */
 .server-offline-banner {
   position: fixed;
-  top: 12px;
+  top: calc(var(--titlebar-height, 32px) + 12px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 1300;
@@ -5095,4 +5095,27 @@ button.danger-button .spinner,
   width: 10px;
   height: 10px;
   display: block;
+}
+.titlebar,
+.titlebar [data-tauri-drag-region] {
+  cursor: move;
+}
+
+/* Compact sidebar connectivity status; state and tooltip remain live. */
+.v0-connection {
+  width: 32px;
+  height: 32px;
+  align-self: center;
+  justify-content: center;
+  padding: 0;
+  margin: var(--space-2) 0 0;
+  border: 0;
+  cursor: help;
+}
+.online-dot {
+  width: 9px;
+  height: 9px;
+}
+.v0-sidebar.is-collapsed .v0-connection {
+  padding: 0;
 }

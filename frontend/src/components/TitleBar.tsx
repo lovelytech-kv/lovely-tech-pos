@@ -75,7 +75,7 @@ export function TitleBar() {
         {logoUrl ? (
           <img className="titlebar-logo" src={logoUrl} alt="" data-tauri-drag-region />
         ) : (
-          <span className="titlebar-logo titlebar-logo-fallback" aria-hidden="true">LT</span>
+          <span className="titlebar-logo titlebar-logo-fallback" aria-hidden="true" data-tauri-drag-region>LT</span>
         )}
         <span className="titlebar-title" data-tauri-drag-region>{brandName}</span>
       </div>
