@@ -50,6 +50,8 @@ const detail = {
 const sale = {
   sale_id: 'sale-1', invoice_no: 'INV-000123', sale_datetime: '2026-12-17T10:30:00Z',
   customer_name: 'Alex Customer', customer_contact: '0770000000', item_count: 1,
+  items_summary: 'Samsung M02 Display Sunlong', return_status: 'NONE',
+  payment_methods: ['CASH'], void_reason: null,
   grand_total: '950.00', payment_summary: 'Cash', cashier_name: 'Jamie Cashier',
   cashier_id: 'cashier-1', status: 'COMPLETED', is_voided: false,
 };

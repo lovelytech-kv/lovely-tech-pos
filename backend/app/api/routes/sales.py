@@ -9,10 +9,10 @@ from sqlalchemy.orm import Session
 from app.api.deps import db_session, require_permission
 from app.core.time import local_date, local_day_bounds, today_local
 from app.models.master import Item, User
-from app.models.sales import Customer, Payment, Sale, SaleLine
+from app.models.sales import Customer, Payment, Return, ReturnLine, Sale, SaleLine
 from app.models.security import ApprovalRequest, AuditLog
 from app.models.warranty import ProductWarranty
-from app.schemas.api import SaleIn, SaleLineOut, SaleOut
+from app.schemas.api import SaleIn, SaleLineOut, SaleListOut, SaleOut
 from app.services.sales import (
     PaymentInput,
     SaleIdempotencyConflictError,
@@ -20,8 +20,11 @@ from app.services.sales import (
     SaleRequest,
     SaleService,
     SaleValidationError,
+    build_items_summary,
     calculate_payment_breakdown,
+    calculate_return_status,
     calculate_tendered_amount,
+    order_payment_methods,
 )
 from app.services.approvals import ApprovalService
 from fastapi.encoders import jsonable_encoder
@@ -85,7 +88,7 @@ def _warranty_fields(warranty: ProductWarranty | None) -> dict:
     }
 
 
-@router.get("")
+@router.get("", response_model=SaleListOut)
 def list_sales(
     date_from: date | None = None,
     date_to: date | None = None,
@@ -201,15 +204,32 @@ def list_sales(
     else:
         customer_map = {}
 
-    # Item count per sale (sum of quantities)
-    qty_rows = db.execute(
-        select(SaleLine.sale_id, func.sum(SaleLine.quantity))
+    # Items per sale in one batch: sale line descriptions (for the summary) plus
+    # line quantities (for the return-status calculation). item_count is the
+    # number of DISTINCT sale_lines, not the summed quantity.
+    line_rows = db.execute(
+        select(SaleLine.sale_id, SaleLine.id, SaleLine.quantity, Item.description)
+        .join(Item, Item.id == SaleLine.item_id)
         .where(SaleLine.sale_id.in_(sale_ids))
-        .group_by(SaleLine.sale_id)
+        .order_by(SaleLine.sale_id, SaleLine.created_at, SaleLine.id)
     ).all()
-    item_count_map = {sid: qty for sid, qty in qty_rows}
+    sale_lines_map: dict[uuid.UUID, list[tuple[uuid.UUID, str, Decimal]]] = {}
+    for sid, line_id, quantity, description in line_rows:
+        sale_lines_map.setdefault(sid, []).append((line_id, description, quantity))
 
-    # Payment methods per sale
+    # Returned quantity per original sale line (completed returns only), one batch.
+    returned_rows = db.execute(
+        select(ReturnLine.original_sale_line_id, func.sum(ReturnLine.quantity))
+        .join(Return, Return.id == ReturnLine.return_id)
+        .where(
+            Return.original_sale_id.in_(sale_ids),
+            Return.status == "COMPLETED",
+        )
+        .group_by(ReturnLine.original_sale_line_id)
+    ).all()
+    returned_quantity_map = {line_id: qty or Decimal("0") for line_id, qty in returned_rows}
+
+    # Payment methods per sale (unique, canonical order CASH -> CARD -> ONLINE -> others).
     pay_rows = db.execute(
         select(Payment.sale_id, Payment.payment_method)
         .where(Payment.sale_id.in_(sale_ids))
@@ -223,13 +243,19 @@ def list_sales(
     for s in rows:
         methods = payment_methods_map.get(s.id, set())
         payment_summary = _payment_method_summary(methods)
+        payment_methods = order_payment_methods(methods)
 
-        raw_count = item_count_map.get(s.id)
-        if raw_count is None:
-            item_count: int | float = 0
-        else:
-            as_int = int(raw_count) if Decimal(raw_count) == Decimal(raw_count).to_integral_value() else None
-            item_count = as_int if as_int is not None else float(raw_count)
+        sale_lines = sale_lines_map.get(s.id, [])
+        line_quantities = {
+            line_id: quantity for line_id, _description, quantity in sale_lines
+        }
+        items_summary = build_items_summary(
+            description for _line_id, description, _quantity in sale_lines
+        )
+        item_count = len(sale_lines)
+        return_status = "NONE" if s.status == "VOIDED" else calculate_return_status(
+            line_quantities, returned_quantity_map
+        )
 
         customer = customer_map.get(s.customer_id) if s.customer_id else None
         cashier = cashier_map.get(s.cashier_id)
@@ -242,12 +268,16 @@ def list_sales(
                 "customer_name": customer.name if customer else None,
                 "customer_contact": customer.contact_no if customer else None,
                 "item_count": item_count,
+                "items_summary": items_summary,
                 "grand_total": str(s.grand_total),
                 "payment_summary": payment_summary,
+                "payment_methods": payment_methods,
                 "cashier_name": cashier.display_name if cashier else "—",
                 "cashier_id": str(s.cashier_id),
                 "status": s.status,
                 "is_voided": s.status == "VOIDED",
+                "return_status": return_status,
+                "void_reason": s.void_reason if s.status == "VOIDED" else None,
             }
         )
 

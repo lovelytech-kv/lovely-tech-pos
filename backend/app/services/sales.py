@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
@@ -24,6 +25,66 @@ from app.services.ledger import build_sale_movements, post_ledger_entries
 CENT = Decimal("0.01")
 QTY_PLACES = Decimal("0.001")
 ZERO = Decimal("0")
+
+ITEM_SUMMARY_MAX_LENGTH = 60
+PAYMENT_METHOD_ORDER = ("CASH", "CARD", "ONLINE")
+
+
+def truncate_item_description(
+    description: str, max_length: int = ITEM_SUMMARY_MAX_LENGTH
+) -> str:
+    """Truncate an item description to ``max_length`` chars including the "..." ellipsis."""
+    text = (description or "").strip()
+    if len(text) <= max_length:
+        return text
+    if max_length <= 3:
+        return text[:max_length]
+    return text[: max_length - 3].rstrip() + "..."
+
+
+def build_items_summary(descriptions: Iterable[str]) -> str:
+    """List-row item summary.
+
+    Single line: "<item description>".
+    Multiple lines: "<first item description> +<N-1> more".
+    The first description is capped at 60 characters (including ellipsis).
+    """
+    cleaned = [(description or "").strip() for description in descriptions]
+    if not cleaned:
+        return ""
+    first = truncate_item_description(cleaned[0])
+    if len(cleaned) == 1:
+        return first
+    return f"{first} +{len(cleaned) - 1} more"
+
+
+def calculate_return_status(
+    line_quantities: dict[uuid.UUID, Decimal],
+    returned_quantities: dict[uuid.UUID, Decimal],
+) -> str:
+    """Return status enum: NONE (no returns), PARTIAL, or FULL (all quantities returned)."""
+    if not line_quantities:
+        return "NONE"
+    returned_total = ZERO
+    fully_returned = True
+    for line_id, original_quantity in line_quantities.items():
+        original = Decimal(original_quantity or ZERO)
+        returned = Decimal(returned_quantities.get(line_id, ZERO) or ZERO)
+        if returned > ZERO:
+            returned_total += returned
+        if original > ZERO and returned < original:
+            fully_returned = False
+    if returned_total <= ZERO:
+        return "NONE"
+    return "FULL" if fully_returned else "PARTIAL"
+
+
+def order_payment_methods(methods: Iterable[str]) -> list[str]:
+    """Unique methods in canonical order (CASH, CARD, ONLINE, then others alphabetically)."""
+    unique = {str(method).strip().upper() for method in methods if str(method).strip()}
+    ordered = [method for method in PAYMENT_METHOD_ORDER if method in unique]
+    others = sorted(method for method in unique if method not in PAYMENT_METHOD_ORDER)
+    return ordered + others
 
 
 def calculate_tendered_amount(

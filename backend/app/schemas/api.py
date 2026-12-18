@@ -94,6 +94,34 @@ class SaleOut(BaseModel):
     payment_method_summary: str | None = None
     lines: list[SaleLineOut] = Field(default_factory=list)
 
+
+class SaleListItemOut(BaseModel):
+    """One row of GET /sales. Chunk 13b-3b fields are additive."""
+
+    sale_id: UUID
+    invoice_no: str
+    sale_datetime: datetime
+    customer_name: str | None = None
+    customer_contact: str | None = None
+    # Number of DISTINCT sale_lines (not summed quantity).
+    item_count: int
+    items_summary: str = ""
+    grand_total: str
+    payment_summary: str
+    payment_methods: list[str] = Field(default_factory=list)
+    cashier_name: str
+    cashier_id: UUID
+    status: str
+    is_voided: bool
+    return_status: Literal["NONE", "PARTIAL", "FULL"] = "NONE"
+    void_reason: str | None = None
+
+
+class SaleListOut(BaseModel):
+    items: list[SaleListItemOut] = Field(default_factory=list)
+    total: int
+    has_more: bool
+
 class DateRangeIn(BaseModel):
     start: date
     end: date

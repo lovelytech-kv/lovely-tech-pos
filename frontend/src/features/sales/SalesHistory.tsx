@@ -26,13 +26,16 @@ type SaleListItem = {
   customer_name: string | null;
   customer_contact: string | null;
   item_count: number;
+  items_summary?: string | null;
   grand_total: string;
   payment_summary: string;
-  item_description?: string;
+  payment_methods?: string[];
   cashier_name: string;
   cashier_id: string;
   status: string;
   is_voided: boolean;
+  return_status?: string | null;
+  void_reason?: string | null;
 };
 
 type SaleLine = {
@@ -104,24 +107,53 @@ function customerText(name?: string | null, contact?: string | null): string {
   return fullName || phone || '—';
 }
 
-function itemSummary(lines: SaleLine[]): string {
-  if (!lines.length) return '—';
-  const first = lines[0].description.trim();
-  if (lines.length === 1) return first.length > 60 ? `${first.slice(0, 57)}…` : first;
-  return `${first.length > 48 ? `${first.slice(0, 47)}…` : first} +${lines.length - 1} more`;
+const ITEM_SUMMARY_MAX_LENGTH = 60;
+
+function truncateSummary(text: string, maxLength = ITEM_SUMMARY_MAX_LENGTH): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= maxLength) return trimmed;
+  return `${trimmed.slice(0, maxLength - 3).trimEnd()}...`;
 }
 
-function saleStatus(status: string) {
-  const normalized = status.toUpperCase();
+function itemSummaryDisplay(sale: SaleListItem): { display: string; title: string } {
+  const summary = (sale.items_summary || '').trim();
+  if (summary) {
+    return { display: truncateSummary(summary), title: summary };
+  }
+  const count = Number(sale.item_count || 0);
+  if (count > 0) {
+    const fallback = `${count} ${count === 1 ? 'item' : 'items'}`;
+    return { display: fallback, title: fallback };
+  }
+  return { display: '—', title: '—' };
+}
+
+function returnStatusText(returnStatus?: string | null): string | null {
+  const normalized = (returnStatus || '').toUpperCase();
+  if (normalized === 'PARTIAL') return 'Partially Returned';
+  if (normalized === 'FULL') return 'Fully Returned';
+  return null;
+}
+
+function saleStatus(status: string, returnStatus?: string | null) {
+  const normalized = (status || '').toUpperCase();
+  const returned = (returnStatus || '').toUpperCase();
   if (normalized.includes('VOID')) return { label: 'Voided', className: 'sh-status-void' };
-  if (normalized.includes('PARTIAL')) return { label: 'Partially Returned', className: 'sh-status-partial' };
-  if (normalized.includes('RETURN')) return { label: 'Fully Returned', className: 'sh-status-returned' };
+  if (returned === 'PARTIAL' || normalized.includes('PARTIAL')) return { label: 'Partially Returned', className: 'sh-status-partial' };
+  if (returned === 'FULL' || normalized.includes('RETURN')) return { label: 'Fully Returned', className: 'sh-status-returned' };
   return { label: 'Active', className: 'sh-status-ok' };
 }
 
-function paymentLabel(summary: string): string {
-  const methods = summary.split(/\s*\+\s*/).filter(Boolean).map((part) => part.trim().toUpperCase());
-  return new Set(methods).size > 1 ? 'MIXED' : methods[0] || 'CREDIT';
+function paymentMethodBadge(sale: SaleListItem): string {
+  const methods = (sale.payment_methods || [])
+    .map((method) => String(method || '').trim().toUpperCase())
+    .filter(Boolean);
+  if (methods.length > 0) return Array.from(new Set(methods)).join(' + ');
+  const summary = (sale.payment_summary || '').trim();
+  if (!summary) return 'CREDIT';
+  const parts = summary.split(/\s*\+\s*/).map((part) => part.trim().toUpperCase()).filter(Boolean);
+  const unique = Array.from(new Set(parts));
+  return unique.length > 0 ? unique.join(' + ') : 'CREDIT';
 }
 
 export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
@@ -278,9 +310,6 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
       const detail = await api<SaleDetail>(`/sales/${encodeURIComponent(item.invoice_no)}`);
       if (seq !== detailRequestSeq.current) return;
       setSelectedDetail(detail);
-      setSales((current) => current.map((sale) => sale.sale_id === item.sale_id
-        ? { ...sale, item_description: itemSummary(detail.lines) }
-        : sale));
     } catch (e) {
       if (seq !== detailRequestSeq.current) return;
       onError((e as Error).message);
@@ -415,6 +444,11 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
   function goToReturn() {
     if (selectedItem) startReturn(selectedItem);
   }
+
+  const selectedReturnLabel = selectedItem ? returnStatusText(selectedItem.return_status) : null;
+  const selectedVoidReason = selectedItem
+    ? (selectedItem.void_reason || selectedDetail?.void_reason || null)
+    : null;
 
     return (
     <section style={{ display: 'grid', gap: '1rem', minWidth: 0 }}>
@@ -564,7 +598,8 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
                 </thead>
                 <tbody>
                   {sales.map((s) => {
-                    const status = saleStatus(s.status);
+                    const status = saleStatus(s.status, s.return_status);
+                    const summary = itemSummaryDisplay(s);
                     return (
                       <tr
                         key={s.sale_id}
@@ -582,12 +617,12 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
                         <td><b>{s.invoice_no}</b></td>
                         <td>{new Date(s.sale_datetime).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</td>
                         <td>{customerText(s.customer_name, s.customer_contact)}</td>
-                        <td className="sales-item-description" title={s.item_description || `${s.item_count} items`}>
-                          {s.item_description || (s.item_count ? `${s.item_count} ${s.item_count === 1 ? 'item' : 'items'}` : '—')}
+                        <td className="sales-item-description" title={summary.title}>
+                          {summary.display}
                         </td>
                         <td className="num">Rs. {money(s.grand_total)}</td>
                         <td><span className={`sh-status ${status.className}`}>{status.label}</span></td>
-                        <td><span className="sh-status sh-payment">{paymentLabel(s.payment_summary)}</span></td>
+                        <td><span className="sh-status sh-payment">{paymentMethodBadge(s)}</span></td>
                         <td className="actions" onClick={(event) => event.stopPropagation()}>
                           <div className="button-row sales-history-actions">
                             <button type="button" className="btn-ghost btn-sm" onClick={() => void openSale(s)}>View</button>
@@ -625,8 +660,8 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
                   {new Date(selectedItem.sale_datetime).toLocaleString()}
                 </p>
               </div>
-              <span className={`sh-status ${saleStatus(selectedItem.status).className}`}>
-                {saleStatus(selectedItem.status).label}
+              <span className={`sh-status ${saleStatus(selectedItem.status, selectedItem.return_status).className}`}>
+                {saleStatus(selectedItem.status, selectedItem.return_status).label}
               </span>
               <button type="button" className="modal-close" onClick={closeDetail} aria-label="Close sale details">
                 <Icon name="close-x" size={18} />
@@ -637,7 +672,12 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
                 <span>Customer</span><b>{customerText(selectedItem.customer_name, selectedItem.customer_contact)}</b>
                 <span>Cashier</span><b>{selectedItem.cashier_name || '—'}</b>
                 <span>Payment Method</span><b>{selectedItem.payment_summary || 'Credit'}</b>
-                <span>Sale Status</span><b>{saleStatus(selectedItem.status).label}</b>
+                <span>Sale Status</span><b>{saleStatus(selectedItem.status, selectedItem.return_status).label}</b>
+                {selectedReturnLabel && (
+                  <>
+                    <span>Return Status</span><b>{selectedReturnLabel}</b>
+                  </>
+                )}
               </div>
 
               <h4>Items</h4>
@@ -692,7 +732,7 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
                   )}
                 </div>
               ) : <p className="muted">Payment breakdown unavailable.</p>}
-              {selectedDetail?.void_reason && <p className="error-banner">Void reason: {selectedDetail.void_reason}</p>}
+              {selectedVoidReason && <p className="error-banner">Void reason: {selectedVoidReason}</p>}
               {selectedDetail?.return_info && <p className="muted">Return information: {selectedDetail.return_info}</p>}
             </div>
             <div className="modal-actions sales-detail-actions">
