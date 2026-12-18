@@ -136,7 +136,7 @@ export function BrandManager({ onChanged }: { onChanged?: () => Promise<void> | 
           onChange={(event) => setNewName(event.target.value)}
           onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void addBrand(); } }}
         />
-        <button type="button" className="primary" disabled={!!busy || !newName.trim()} onClick={() => void addBrand()}>
+        <button type="button" className="btn-primary btn-md" disabled={!!busy || !newName.trim()} onClick={() => void addBrand()}>
           {busy === 'add' ? 'Saving…' : 'Add Brand'}
         </button>
       </div>
@@ -346,7 +346,7 @@ export function PhoneModelManager({ onChanged }: { onChanged?: () => Promise<voi
           onChange={(event) => setNewName(event.target.value)}
           onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void addModel(); } }}
         />
-        <button type="button" className="primary" disabled={!!busy || !newBrandId || !newName.trim()} onClick={() => void addModel()}>
+        <button type="button" className="btn-primary btn-md" disabled={!!busy || !newBrandId || !newName.trim()} onClick={() => void addModel()}>
           {busy === 'add' ? 'Saving…' : 'Add Phone Model'}
         </button>
       </div>

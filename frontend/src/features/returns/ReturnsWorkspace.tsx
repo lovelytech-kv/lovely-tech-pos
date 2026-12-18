@@ -271,7 +271,7 @@ export function ReturnsWorkspace({ isAdmin, onError }: Props) {
               onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); handleSaleSearch(); } }}
               placeholder="Completed sale ID / invoice number"
             />
-            <button onClick={handleSaleSearch}>Find Sale</button>
+            <button className="btn-secondary btn-md" onClick={handleSaleSearch}>Find Sale</button>
           </div>
 
           {sale && (
@@ -857,7 +857,7 @@ function ExchangeWorkspacePanel({ onError }: { onError: (message: string) => voi
                     </div>
                   </div>
                   <div className="modal-actions">
-                    <button type="button" className="ghost" onClick={closeExchange}>Close</button>
+                    <button type="button" className="btn-ghost btn-md" onClick={closeExchange}>Close</button>
                     <button type="button" onClick={startExchange}>New exchange</button>
                   </div>
                 </div>
@@ -874,7 +874,7 @@ function ExchangeWorkspacePanel({ onError }: { onError: (message: string) => voi
                           onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void searchInvoices(); } }}
                           placeholder="Invoice no., customer name or phone"
                         />
-                        <button type="button" disabled={invoiceBusy} onClick={() => void searchInvoices()}>{invoiceBusy ? 'Searching…' : 'Search'}</button>
+                        <button type="button" className="btn-secondary btn-md" disabled={invoiceBusy} onClick={() => void searchInvoices()}>{invoiceBusy ? 'Searching…' : 'Search'}</button>
                       </div>
                       <div className="list-stack">
                         {invoiceResults.map((option) => (
@@ -947,7 +947,7 @@ function ExchangeWorkspacePanel({ onError }: { onError: (message: string) => voi
                           onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void searchCatalog(); } }}
                           placeholder="Item code, description or barcode"
                         />
-                        <button type="button" disabled={catalogBusy} onClick={() => void searchCatalog()}>{catalogBusy ? 'Searching…' : 'Search'}</button>
+                        <button type="button" className="btn-secondary btn-md" disabled={catalogBusy} onClick={() => void searchCatalog()}>{catalogBusy ? 'Searching…' : 'Search'}</button>
                       </div>
                       <div className="list-stack">
                         {catalogResults.map((item) => (
@@ -1063,8 +1063,8 @@ function ExchangeWorkspacePanel({ onError }: { onError: (message: string) => voi
                   )}
 
                   <div className="modal-actions">
-                    {step > 1 && <button type="button" className="ghost" disabled={busy} onClick={goBack}>Back</button>}
-                    <button type="button" className="ghost" disabled={busy} onClick={closeExchange}>Cancel</button>
+                    {step > 1 && <button type="button" className="btn-ghost btn-md" disabled={busy} onClick={goBack}>Back</button>}
+                    <button type="button" className="btn-ghost btn-md" disabled={busy} onClick={closeExchange}>Cancel</button>
                     {step < 4
                       ? <button type="button" onClick={goNext} disabled={busy}>{step === 1 ? 'Continue' : step === 2 ? 'Next: new items' : 'Review exchange'}</button>
                       : <button type="button" onClick={() => void submitExchange()} disabled={busy}>{busy ? 'Processing exchange…' : 'Complete Exchange'}</button>}

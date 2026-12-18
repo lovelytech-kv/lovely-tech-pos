@@ -215,9 +215,9 @@ export function UserPermissionsModal({ user, onClose, onSuccess }: Props) {
         </div>
 
         <div className="modal-actions">
-          <button className="btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
+          <button className="btn-ghost btn-md" onClick={onClose} disabled={busy}>Cancel</button>
           <button
-            className="primary"
+            className="btn-primary btn-lg"
             onClick={submit}
             disabled={busy || loading || isSelf}
           >

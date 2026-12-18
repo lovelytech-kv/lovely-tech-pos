@@ -453,7 +453,7 @@ export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boole
 
           {isAdmin && (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-              <button type="button" className="btn-primary" onClick={() => void saveName()} disabled={!canSaveName}>{savingName ? 'Saving…' : 'Save Machine Name'}</button>
+              <button type="button" className="btn-primary btn-lg" onClick={() => void saveName()} disabled={!canSaveName}>{savingName ? 'Saving…' : 'Save Machine Name'}</button>
               <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                 {!isServer && (
                   <>
@@ -521,8 +521,8 @@ export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boole
               </div>
             </div>
             <div className="modal-actions">
-              <button className="btn-ghost" onClick={closeRoleModal} disabled={savingRole}>Cancel</button>
-              <button className="btn-primary" onClick={() => void submitRoleChange()} disabled={!canSubmitRole}>{savingRole ? 'Saving…' : 'Change Role & Reload'}</button>
+              <button className="btn-ghost btn-md" onClick={closeRoleModal} disabled={savingRole}>Cancel</button>
+              <button className="btn-primary btn-lg" onClick={() => void submitRoleChange()} disabled={!canSubmitRole}>{savingRole ? 'Saving…' : 'Change Role & Reload'}</button>
             </div>
           </div>
         </Modal>
@@ -579,8 +579,8 @@ export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boole
               )}
             </div>
             <div className="modal-actions">
-              <button className="btn-ghost" onClick={closeReconnectModal} disabled={reconnectJoining}>Cancel</button>
-              <button className="btn-primary" onClick={() => void submitReconnect()} disabled={!canReconnectJoin || reconnectJoining}>{reconnectJoining ? 'Reconnecting…' : 'Reconnect'}</button>
+              <button className="btn-ghost btn-md" onClick={closeReconnectModal} disabled={reconnectJoining}>Cancel</button>
+              <button className="btn-primary btn-lg" onClick={() => void submitReconnect()} disabled={!canReconnectJoin || reconnectJoining}>{reconnectJoining ? 'Reconnecting…' : 'Reconnect'}</button>
             </div>
           </div>
         </Modal>

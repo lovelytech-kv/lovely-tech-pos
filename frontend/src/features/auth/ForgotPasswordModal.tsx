@@ -213,13 +213,13 @@ export function ForgotPasswordModal({ onClose, onSuccess }: Props) {
           )}
         </div>
         <div className="modal-actions">
-          <button className="btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
+          <button className="btn-ghost btn-md" onClick={onClose} disabled={busy}>Cancel</button>
           {step === 1 ? (
-            <button className="primary" onClick={verifyCode} disabled={busy || !username.trim() || !code.trim()}>
+            <button className="btn-primary btn-lg" onClick={verifyCode} disabled={busy || !username.trim() || !code.trim()}>
               {busy ? 'Verifying…' : 'Verify Code'}
             </button>
           ) : (
-            <button className="primary" onClick={resetPassword} disabled={busy || !canSubmitReset}>
+            <button className="btn-primary btn-lg" onClick={resetPassword} disabled={busy || !canSubmitReset}>
               {busy ? 'Resetting…' : 'Reset Password'}
             </button>
           )}

@@ -206,11 +206,12 @@ export function HeldBillsPanel({
                           <button
                             type="button"
                             onClick={() => void resume(row)}
+                            className="btn-ghost btn-sm"
                             disabled={busyId === row.id}
                           >Resume</button>
                           <button
                             type="button"
-                            className="danger-button"
+                            className="btn-danger btn-md"
                             onClick={() => void remove(row)}
                             disabled={busyId === row.id}
                           >Delete</button>
@@ -224,7 +225,7 @@ export function HeldBillsPanel({
           )}
         </div>
         <div className="modal-actions">
-          <button type="button" className="btn-ghost" onClick={onClose}>Close</button>
+          <button type="button" className="btn-ghost btn-md" onClick={onClose}>Close</button>
         </div>
       </div>
     </Modal>

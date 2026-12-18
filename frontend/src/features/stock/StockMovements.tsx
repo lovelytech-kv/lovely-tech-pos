@@ -214,9 +214,9 @@ export function StockMovements({ onError }: Props) {
             </p>
           </div>
           <div className="button-row">
-            <button className="btn-ghost" disabled={loading} onClick={() => void load(offset)}>{loading ? 'Refreshing…' : 'Refresh'}</button>
-            <button className="btn-secondary" disabled={!!exporting || !!rangeError} onClick={() => void exportMovements('xlsx')}>{exporting === 'xlsx' ? 'Exporting…' : 'Excel'}</button>
-            <button className="btn-secondary" disabled={!!exporting || !!rangeError} onClick={() => void exportMovements('pdf')}>{exporting === 'pdf' ? 'Exporting…' : 'PDF'}</button>
+            <button className="btn-ghost btn-md" disabled={loading} onClick={() => void load(offset)}>{loading ? 'Refreshing…' : 'Refresh'}</button>
+            <button className="btn-secondary btn-md" disabled={!!exporting || !!rangeError} onClick={() => void exportMovements('xlsx')}>{exporting === 'xlsx' ? 'Exporting…' : 'Excel'}</button>
+            <button className="btn-secondary btn-md" disabled={!!exporting || !!rangeError} onClick={() => void exportMovements('pdf')}>{exporting === 'pdf' ? 'Exporting…' : 'PDF'}</button>
           </div>
         </div>
 
@@ -253,8 +253,8 @@ export function StockMovements({ onError }: Props) {
             />
           </label>
           <div className="stock-movement-filter-actions">
-            <button disabled={loading || !!rangeError} onClick={applyFilters}>{loading ? 'Loading…' : 'Apply'}</button>
-            <button className="btn-secondary" disabled={loading} onClick={clearFilters}>Reset</button>
+            <button className="btn-secondary btn-md" disabled={loading || !!rangeError} onClick={applyFilters}>{loading ? 'Loading…' : 'Apply'}</button>
+            <button className="btn-secondary btn-md" disabled={loading} onClick={clearFilters}>Reset</button>
           </div>
         </div>
         {rangeError && <p className="field-error">{rangeError}</p>}
@@ -329,7 +329,7 @@ export function StockMovements({ onError }: Props) {
         </div>
         <div className="search-row">
           <input placeholder="Search IMEI / Serial / barcode" value={serial} onChange={(event) => setSerial(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void findSerial(); }} />
-          <button className="btn-primary" disabled={serialLoading} onClick={() => void findSerial()}>{serialLoading ? 'Searching…' : 'Find Serial / IMEI'}</button>
+          <button className="btn-secondary btn-md" disabled={serialLoading} onClick={() => void findSerial()}>{serialLoading ? 'Searching…' : 'Find Serial / IMEI'}</button>
         </div>
         {serialRows.length > 0 && (
           <div className="unit-print-toolbar">

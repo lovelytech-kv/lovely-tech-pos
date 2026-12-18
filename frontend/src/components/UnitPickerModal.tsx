@@ -168,7 +168,7 @@ export function UnitPickerModal({
           )}
         </div>
         <div className="modal-actions">
-          <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
+          <button type="button" className="btn-ghost btn-md" onClick={onClose}>Cancel</button>
         </div>
       </div>
     </Modal>

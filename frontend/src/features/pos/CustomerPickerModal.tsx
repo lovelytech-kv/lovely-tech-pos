@@ -272,7 +272,7 @@ export function CustomerPickerModal({ onSelect, onClose }: Props) {
               )}
 
               <div className="modal-actions">
-                <button type="button" className="btn-ghost" onClick={requestClose}>Cancel</button>
+                <button type="button" className="btn-ghost btn-md" onClick={requestClose}>Cancel</button>
               </div>
             </>
           ) : (
@@ -320,7 +320,7 @@ export function CustomerPickerModal({ onSelect, onClose }: Props) {
               {formError && <p className="field-error" role="alert">{formError}</p>}
 
               <div className="modal-actions">
-                <button type="button" className="btn-ghost" onClick={requestClose} disabled={saving}>Cancel</button>
+                <button type="button" className="btn-ghost btn-md" onClick={requestClose} disabled={saving}>Cancel</button>
                 <button type="button" className="btn-primary" onClick={() => void save()} disabled={saving}>
                   {saving ? 'Saving…' : 'Save Customer'}
                 </button>

@@ -577,12 +577,12 @@ export function BackupTab({ onError, onNavigate, isAdmin = false }: {
     )}
 
     <div className="button-row backup-toolbar">
-      <button className="btn-primary" disabled={busy || drillRunning} onClick={create}>
+      <button className="btn-primary btn-md" disabled={busy || drillRunning} onClick={create}>
         {busy ? 'Creating verified backup…' : 'Create Verified PostgreSQL Backup'}
       </button>
       <button
         type="button"
-        className="btn-secondary"
+        className="btn-secondary btn-md"
         disabled={drillRunning}
         onClick={runDrill}
       >
@@ -590,7 +590,7 @@ export function BackupTab({ onError, onNavigate, isAdmin = false }: {
           ? <><span className="spinner" /> {drillPhase === 'backup' ? 'Creating fresh backup…' : 'Running drill…'}</>
           : <><Icon name="shield-check" size={15} /> Run Restore Drill</>}
       </button>
-      <button className="btn-secondary" disabled={importBusy} onClick={() => fileRef.current?.click()}>
+      <button className="btn-secondary btn-md" disabled={importBusy} onClick={() => fileRef.current?.click()}>
         {importBusy ? 'Importing…' : <><Icon name="folder" size={15} /> Import .ltbak File</>}
       </button>
       <input ref={fileRef} type="file" accept=".ltbak" style={{ display: 'none' }} onChange={(event) => {
@@ -598,7 +598,7 @@ export function BackupTab({ onError, onNavigate, isAdmin = false }: {
         if (file) void importFile(file);
         event.target.value = '';
       }} />
-      <button className="btn-danger" onClick={() => setShowPitr(true)}>
+      <button className="btn-danger btn-md" onClick={() => setShowPitr(true)}>
         <Icon name="hourglass" size={15} /> Restore from Point-in-Time
       </button>
       {!!gdrive?.queue.abandoned && (
@@ -659,7 +659,7 @@ export function BackupTab({ onError, onNavigate, isAdmin = false }: {
             {isAdmin && (
               <button
                 type="button"
-                className="btn-ghost btn-sm backup-delete-btn"
+                className="btn-danger btn-md backup-delete-btn"
                 disabled={!!deleteBusyId || cleanupBusy}
                 onClick={() => deleteBackup(row)}
               >
@@ -776,7 +776,7 @@ export function BackupTab({ onError, onNavigate, isAdmin = false }: {
             {cleanupPreview && cleanupPreview.count > 0 && (
               <button
                 type="button"
-                className="btn-danger"
+                className="btn-danger btn-md"
                 disabled={cleanupBusy || cleanupPreviewing}
                 onClick={executeCleanup}
               >

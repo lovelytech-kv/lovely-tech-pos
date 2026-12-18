@@ -114,7 +114,7 @@ export function UserManagement({ isAdmin, onError }: Props) {
           <button className="ghost" onClick={() => setShowRoles(true)}>
             <Icon name="shield-check" size={15} /> Manage Roles
           </button>
-          <button className="primary" onClick={() => setShowCreate(true)}>+ Create User</button>
+          <button className="btn-primary btn-md" onClick={() => setShowCreate(true)}>+ Create User</button>
         </div>
       </div>
 
@@ -183,9 +183,9 @@ export function UserManagement({ isAdmin, onError }: Props) {
                       <td>{formatRelative(u.last_login_at)}</td>
                       <td className="actions">
                         <div className="button-row">
-                          <button onClick={() => setEditUser(u)}>Edit</button>
-                          <button onClick={() => setPermUser(u)}>Edit Permissions</button>
-                          <button onClick={() => setResetUser(u)}>Reset Pwd</button>
+                          <button className="btn-ghost btn-sm" onClick={() => setEditUser(u)}>Edit</button>
+                          <button className="btn-ghost btn-sm" onClick={() => setPermUser(u)}>Edit Permissions</button>
+                          <button className="btn-ghost btn-sm" onClick={() => setResetUser(u)}>Reset Pwd</button>
                         </div>
                       </td>
                     </tr>
@@ -199,8 +199,8 @@ export function UserManagement({ isAdmin, onError }: Props) {
               Showing {pageStart}-{pageEnd} of {total}
             </span>
             <div className="button-row">
-              <button className="ghost" disabled={offset === 0 || loading} onClick={() => void load(Math.max(0, offset - LIMIT))}><Icon name="arrow-left" size={15} /> Prev</button>
-              <button className="ghost" disabled={offset + LIMIT >= total || loading} onClick={() => void load(offset + LIMIT)}>Next <Icon name="arrow-right" size={15} /></button>
+              <button className="btn-ghost btn-sm" disabled={offset === 0 || loading} onClick={() => void load(Math.max(0, offset - LIMIT))}><Icon name="arrow-left" size={15} /> Prev</button>
+              <button className="btn-ghost btn-sm" disabled={offset + LIMIT >= total || loading} onClick={() => void load(offset + LIMIT)}>Next <Icon name="arrow-right" size={15} /></button>
             </div>
           </div>
         </>

@@ -845,8 +845,8 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
             {canHoldPurchase && (
               <button type="button" onClick={() => setHeldOpen(true)}>Held Purchases ({heldCount})</button>
             )}
-            <button type="button" className={view === 'entry' ? 'primary' : ''} onClick={() => void requestView('entry')}>New Purchase</button>
-            <button type="button" className={view === 'history' ? 'primary' : ''} onClick={() => void requestView('history')}>History</button>
+            <button type="button" className={view === 'entry' ? 'btn-primary btn-md' : 'btn-ghost btn-md'} onClick={() => void requestView('entry')}>New Purchase</button>
+            <button type="button" className={view === 'history' ? 'btn-primary btn-md' : 'btn-ghost btn-md'} onClick={() => void requestView('history')}>History</button>
           </div>
         </div>
       </div>
@@ -1049,18 +1049,18 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                 <p className="muted">Buy cost is entered by an Admin. Your purchase will be marked “Awaiting admin review”.</p>
               )}
               <div className="form-actions purchase-summary-actions">
-                <button type="button" className="btn-ghost" onClick={() => void cancelEntry()} disabled={busy}>Cancel</button>
+                <button type="button" className="btn-ghost btn-md" onClick={() => void cancelEntry()} disabled={busy}>Cancel</button>
                 {canHoldPurchase && lines.length > 0 && (
                   <button
                     type="button"
-                    className="btn-ghost"
+                    className="btn-secondary btn-md"
                     onClick={() => void holdPurchase()}
                     disabled={busy}
                   >Hold Purchase</button>
                 )}
                 <button
                   type="button"
-                  className="btn-primary"
+                  className="btn-primary btn-lg"
                   disabled={!canSavePurchase}
                   title={!canSavePurchase && !busy ? 'Complete the required fields to save' : undefined}
                   onClick={() => void save()}
@@ -1225,7 +1225,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                 </div>
               )}
               <div className="modal-actions">
-                <button type="button" className="btn-ghost" onClick={() => setDetail(null)}>Close</button>
+                <button type="button" className="btn-ghost btn-md" onClick={() => setDetail(null)}>Close</button>
               </div>
             </div>
           </div>
@@ -1287,9 +1287,9 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                 <p className="form-success" role="status">{correctionSuccess}</p>
               )}
               <div className="modal-actions">
-                <button type="button" className="btn-ghost" onClick={() => setCorrection(null)} disabled={savingCorrection}>{correctionSuccess ? 'Close' : 'Cancel'}</button>
+                <button type="button" className="btn-ghost btn-md" onClick={() => setCorrection(null)} disabled={savingCorrection}>{correctionSuccess ? 'Close' : 'Cancel'}</button>
                 {!correctionSuccess && (
-                  <button type="button" className="btn-primary" disabled={savingCorrection} onClick={() => void applyCorrection()}>{savingCorrection ? 'Applying…' : 'Apply audited correction'}</button>
+                  <button type="button" className="btn-primary btn-lg" disabled={savingCorrection} onClick={() => void applyCorrection()}>{savingCorrection ? 'Applying…' : 'Apply audited correction'}</button>
                 )}
               </div>
             </div>
@@ -1370,8 +1370,8 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
               </label>
               <p className="muted" style={{ margin: 0, fontSize: 'var(--text-xs)' }}>The new supplier is selected for this purchase. Supplier payment is not part of purchase entry.</p>
               <div className="modal-actions">
-                <button type="button" className="btn-ghost" onClick={() => setSupplierModalOpen(false)} disabled={supplierSaving}>Cancel</button>
-                <button type="button" className="btn-primary" disabled={supplierSaving || !supplierForm.name.trim()} onClick={() => void saveSupplier()}>
+                <button type="button" className="btn-ghost btn-md" onClick={() => setSupplierModalOpen(false)} disabled={supplierSaving}>Cancel</button>
+                <button type="button" className="btn-primary btn-md" disabled={supplierSaving || !supplierForm.name.trim()} onClick={() => void saveSupplier()}>
                   {supplierSaving ? 'Adding…' : 'Add supplier'}
                 </button>
               </div>

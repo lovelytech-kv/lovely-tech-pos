@@ -345,7 +345,7 @@ export function ShopProfile({ isAdmin }: { isAdmin: boolean }) {
 
         {isAdmin && (
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.25rem' }}>
-            <button type="button" className="primary" onClick={() => void save()} disabled={busy}>
+            <button type="button" className="btn-primary btn-lg" onClick={() => void save()} disabled={busy}>
               {busy ? 'Saving…' : 'Save Shop Profile'}
             </button>
           </div>

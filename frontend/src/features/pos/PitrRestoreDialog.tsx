@@ -166,7 +166,7 @@ export function PitrRestoreDialog({ onClose }: Props) {
               </div>
               <button
                 type="button"
-                className="btn-secondary"
+                className="btn-secondary btn-md"
                 style={{ marginTop: '0.4rem', width: '100%' }}
                 onClick={() => void loadRange()}
                 disabled={!adminPassword || loadingRange || busy || !!result}
@@ -235,7 +235,7 @@ export function PitrRestoreDialog({ onClose }: Props) {
             )}
           </div>
           <div className="modal-actions">
-            <button className="btn-ghost" onClick={requestClose} disabled={busy}>
+            <button className="btn-ghost btn-md" onClick={requestClose} disabled={busy}>
               {result ? 'Close' : 'Cancel'}
             </button>
                     {!result && (
@@ -277,9 +277,9 @@ export function PitrRestoreDialog({ onClose }: Props) {
               <p style={{ margin: 0 }}>You have unsaved input. Close without proceeding?</p>
             </div>
             <div className="modal-actions">
-              <button className="btn-ghost" onClick={() => setShowDiscard(false)}>Keep editing</button>
+              <button className="btn-ghost btn-md" onClick={() => setShowDiscard(false)}>Keep editing</button>
               <button
-                className="btn-danger"
+                className="btn-danger btn-md"
                 onClick={() => { setShowDiscard(false); onClose(); }}
               >
                 Discard

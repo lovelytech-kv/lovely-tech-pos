@@ -343,8 +343,8 @@ export function CustomReports({ isAdmin, onError }: Props) {
             </p>
           </div>
           <div className="button-row">
-            <button className="btn-ghost" disabled={loading} onClick={() => void loadTemplates()}>{loading ? 'Refreshing…' : 'Refresh'}</button>
-            <button className="btn-primary" onClick={openBuilder}>New Report</button>
+            <button className="btn-ghost btn-md" disabled={loading} onClick={() => void loadTemplates()}>{loading ? 'Refreshing…' : 'Refresh'}</button>
+            <button className="btn-primary btn-md" onClick={openBuilder}>New Report</button>
           </div>
         </div>
 
@@ -375,8 +375,8 @@ export function CustomReports({ isAdmin, onError }: Props) {
                 </span>
               </div>
               <div className="saved-report-actions">
-                <button className="btn-sm" onClick={() => openRun(template)}>Run</button>
-                <button className="btn-secondary btn-sm" onClick={() => void deleteTemplate(template)}>Delete</button>
+                <button className="btn-ghost btn-sm" onClick={() => openRun(template)}>Run</button>
+                <button className="btn-danger btn-md" onClick={() => void deleteTemplate(template)}>Delete</button>
               </div>
             </article>
           ))}
@@ -485,8 +485,8 @@ export function CustomReports({ isAdmin, onError }: Props) {
               </div>
 
               <div className="modal-actions">
-                <button className="btn-secondary" disabled={saving} onClick={() => setBuilderOpen(false)}>Cancel</button>
-                <button className="btn-primary" disabled={saving || selectedColumns.length === 0} onClick={() => void saveTemplate()}>{saving ? 'Saving…' : 'Save Report'}</button>
+                <button className="btn-ghost btn-md" disabled={saving} onClick={() => setBuilderOpen(false)}>Cancel</button>
+                <button className="btn-primary btn-lg" disabled={saving || selectedColumns.length === 0} onClick={() => void saveTemplate()}>{saving ? 'Saving…' : 'Save Report'}</button>
               </div>
             </div>
           </div>
@@ -511,7 +511,7 @@ export function CustomReports({ isAdmin, onError }: Props) {
                 <input type="date" value={runTo} min={runFrom || undefined} onChange={(event) => setRunTo(event.target.value)} aria-label="Report end date" />
               </div>
               <div className="modal-actions">
-                <button className="btn-secondary" disabled={running} onClick={() => setRunTarget(null)}>Cancel</button>
+                <button className="btn-ghost btn-md" disabled={running} onClick={() => setRunTarget(null)}>Cancel</button>
                 <button className="btn-primary" disabled={running} onClick={() => void runReport()}>{running ? 'Running…' : 'Run Report'}</button>
               </div>
             </div>

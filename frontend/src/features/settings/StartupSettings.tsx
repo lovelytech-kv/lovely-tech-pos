@@ -253,7 +253,7 @@ export function StartupSettings({ isAdmin }: { isAdmin: boolean }) {
             />
             {saveError && <p role="alert" style={{ margin: 0, color: 'var(--color-danger)', fontSize: 'var(--text-sm)' }}>{saveError}</p>}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
-              <button type="button" className="btn-ghost" onClick={cancelPrompt} disabled={saving}>Cancel</button>
+              <button type="button" className="btn-ghost btn-md" onClick={cancelPrompt} disabled={saving}>Cancel</button>
               <button type="button" className="btn-primary" onClick={() => void confirmToggle()} disabled={saving}>
                 {saving ? 'Saving…' : 'Confirm'}
               </button>

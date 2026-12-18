@@ -648,7 +648,7 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
                 {isAdmin && !selectedItem.is_voided && (
                   <button
                     type="button"
-                    className="btn-danger btn-sm"
+                    className="btn-danger btn-md"
                     onClick={() => void voidSale()}
                     disabled={!selectedDetail}
                   >

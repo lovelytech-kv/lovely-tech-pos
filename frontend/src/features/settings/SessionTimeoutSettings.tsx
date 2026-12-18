@@ -166,7 +166,7 @@ export function SessionTimeoutSettings({ isAdmin }: { isAdmin: boolean }) {
       </p>
 
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.75rem' }}>
-        <button className="primary" onClick={requestSave} disabled={saving}>{saving ? 'Saving…' : 'Save Session Settings'}</button>
+        <button className="btn-primary btn-lg" onClick={requestSave} disabled={saving}>{saving ? 'Saving…' : 'Save Session Settings'}</button>
       </div>
 
       {promptOpen && (
@@ -193,8 +193,8 @@ export function SessionTimeoutSettings({ isAdmin }: { isAdmin: boolean }) {
             />
             {saveError && <p role="alert" style={{ margin: 0, color: '#dc2626', fontSize: 'var(--text-sm)' }}>{saveError}</p>}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
-              <button type="button" className="btn-ghost" onClick={cancelSave} disabled={saving}>Cancel</button>
-              <button type="button" className="primary" onClick={() => void confirmSave()} disabled={saving}>{saving ? 'Saving…' : 'Confirm Save'}</button>
+              <button type="button" className="btn-ghost btn-md" onClick={cancelSave} disabled={saving}>Cancel</button>
+              <button type="button" className="btn-primary btn-lg" onClick={() => void confirmSave()} disabled={saving}>{saving ? 'Saving…' : 'Confirm Save'}</button>
             </div>
           </div>
         </div>

@@ -375,7 +375,7 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
             ))}
           </select>
           {(query || statusFilter !== 'ALL') && (
-            <button className="btn-secondary" onClick={() => { setQuery(''); setStatusFilter('ALL'); }}>Clear</button>
+            <button className="btn-secondary btn-md" onClick={() => { setQuery(''); setStatusFilter('ALL'); }}>Clear</button>
           )}
         </div>
 
@@ -458,7 +458,7 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
             <input {...intInputProps(manualClaimQuantity, setManualClaimQuantity, 1)} placeholder="Quantity" />
             <input value={warrantyId} onChange={(event) => setWarrantyId(event.target.value)} placeholder="Product warranty ID (optional)" />
             <input value={claimFormNotes} onChange={(event) => setClaimFormNotes(event.target.value)} placeholder="Reported issue / claim notes" />
-            <button className="btn-primary" disabled={!itemId} onClick={() => void createClaim()}>Create Warranty Claim</button>
+            <button className="btn-primary btn-md" disabled={!itemId} onClick={() => void createClaim()}>Create Warranty Claim</button>
           </div>
         </details>
 
@@ -505,11 +505,11 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
           </div>
           <div className="search-row">
             <input value={serial} onChange={(event) => setSerial(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void lookupSerial(); }} placeholder="Serial / IMEI" />
-            <button className="btn-secondary warranty-search-btn" onClick={() => void lookupSerial()}>Search Serial</button>
+            <button className="btn-secondary btn-md warranty-search-btn" onClick={() => void lookupSerial()}>Search Serial</button>
           </div>
           <div className="search-row">
             <input value={warrantyNo} onChange={(event) => setWarrantyNo(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void lookupWarranty(); }} placeholder="Warranty number" />
-            <button className="btn-secondary warranty-search-btn" onClick={() => void lookupWarranty()}>Search Warranty</button>
+            <button className="btn-secondary btn-md warranty-search-btn" onClick={() => void lookupWarranty()}>Search Warranty</button>
           </div>
           {lookup && (
             <div className="day-card">
@@ -601,14 +601,14 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
                   <span className="status-pill">Claim {detail.claim_no} already exists</span>
                 ) : (
                   <button
-                    className="btn-primary"
+                    className="btn-primary btn-md"
                     disabled={!detail.item_id}
                     onClick={() => { setClaimTarget(detail); setClaimQuantity('1'); setClaimNotes(''); setDetail(null); }}
                   >
                     Create Claim
                   </button>
                 )}
-                <button className="btn-secondary" onClick={() => setDetail(null)}>Close</button>
+                <button className="btn-secondary btn-md" onClick={() => setDetail(null)}>Close</button>
               </div>
             </div>
           </div>
@@ -638,8 +638,8 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
                 <input id="claim-notes" value={claimNotes} onChange={(event) => setClaimNotes(event.target.value)} placeholder="What is wrong with the item?" />
               </div>
               <div className="modal-actions">
-                <button className="btn-secondary" disabled={claimBusy} onClick={() => setClaimTarget(null)}>Cancel</button>
-                <button className="btn-primary" disabled={claimBusy} onClick={() => void submitCardClaim()}>{claimBusy ? 'Creating…' : 'Create Claim'}</button>
+                <button className="btn-ghost btn-md" disabled={claimBusy} onClick={() => setClaimTarget(null)}>Cancel</button>
+                <button className="btn-primary btn-md" disabled={claimBusy} onClick={() => void submitCardClaim()}>{claimBusy ? 'Creating…' : 'Create Claim'}</button>
               </div>
             </div>
           </div>

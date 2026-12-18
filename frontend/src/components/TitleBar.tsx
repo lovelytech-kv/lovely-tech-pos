@@ -83,7 +83,7 @@ export function TitleBar() {
       <div className="titlebar-controls">
         <button
           type="button"
-          className="titlebar-button"
+          className="titlebar-button btn-sm btn-icon"
           aria-label="Minimize"
           title="Minimize"
           onClick={handleMinimize}
@@ -94,7 +94,7 @@ export function TitleBar() {
         </button>
         <button
           type="button"
-          className="titlebar-button"
+          className="titlebar-button btn-sm btn-icon"
           aria-label={maximized ? 'Restore' : 'Maximize'}
           title={maximized ? 'Restore' : 'Maximize'}
           onClick={handleToggleMaximize}
@@ -112,7 +112,7 @@ export function TitleBar() {
         </button>
         <button
           type="button"
-          className="titlebar-button titlebar-close"
+          className="titlebar-button titlebar-close btn-sm btn-icon"
           aria-label="Close"
           title="Close"
           onClick={handleClose}

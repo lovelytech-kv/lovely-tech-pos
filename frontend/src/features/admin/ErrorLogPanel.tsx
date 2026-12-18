@@ -407,7 +407,7 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
             </button>
             <button
               type="button"
-              className="btn-danger"
+              className="btn-danger btn-md"
               disabled={busy}
               onClick={() => void cleanupResolved()}
             >
@@ -476,7 +476,7 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
                     </td>
                     <td>{row.user_display_name || '—'}</td>
                     <td onClick={(event) => event.stopPropagation()}>
-                      <button type="button" className="btn-ghost" onClick={() => void openDetail(row.id)}>
+                      <button type="button" className="btn-ghost btn-md" onClick={() => void openDetail(row.id)}>
                         View
                       </button>
                     </td>

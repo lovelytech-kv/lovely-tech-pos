@@ -132,8 +132,8 @@ export function UserEditModal({ user, onClose, onSuccess }: Props) {
           </div>
         </div>
         <div className="modal-actions">
-          <button className="btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
-          <button className="primary" onClick={submit} disabled={busy || !canSubmit}>{busy ? 'Saving…' : 'Save'}</button>
+          <button className="btn-ghost btn-md" onClick={onClose} disabled={busy}>Cancel</button>
+          <button className="btn-primary btn-lg" onClick={submit} disabled={busy || !canSubmit}>{busy ? 'Saving…' : 'Save'}</button>
         </div>
       </div>
     </Modal>

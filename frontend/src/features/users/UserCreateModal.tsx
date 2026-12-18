@@ -197,8 +197,8 @@ export function UserCreateModal({ onClose, onSuccess }: Props) {
           )}
         </div>
         <div className="modal-actions">
-          <button className="btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
-          <button className="primary" onClick={submit} disabled={busy || !canSubmit}>{busy ? <><span className="spinner" /> Creating…</> : 'Create User'}</button>
+          <button className="btn-ghost btn-md" onClick={onClose} disabled={busy}>Cancel</button>
+          <button className="btn-primary btn-md" onClick={submit} disabled={busy || !canSubmit}>{busy ? <><span className="spinner" /> Creating…</> : 'Create User'}</button>
         </div>
       </div>
     </Modal>

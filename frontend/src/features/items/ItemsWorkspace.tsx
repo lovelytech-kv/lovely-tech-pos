@@ -351,7 +351,7 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
           </div>
           <div className="button-row">
             {canEditItem && <button className="ghost btn-sm" onClick={openMasterManager}>Manage Categories &amp; Types</button>}
-            {canAddItem && <button className="btn-primary" onClick={() => addItem()}><Icon name="plus" size={15} /> Add Item</button>}
+            {canAddItem && <button className="btn-primary btn-md" onClick={() => addItem()}><Icon name="plus" size={15} /> Add Item</button>}
             <span className="feature-badge">FIFO • IMEI • BARCODE</span>
           </div>
         </div>
@@ -493,7 +493,7 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
           <span className="items-empty-icon" aria-hidden="true"><Icon name="empty-box" size={40} /></span>
           <b>No items yet</b>
           <span>{canAddItem ? 'Add your first item to start selling, tracking stock and scanning barcodes.' : 'Ask an Admin to add items to the shop.'}</span>
-          {canAddItem && <button className="btn-primary" onClick={() => addItem()}><Icon name="plus" size={15} /> Add First Item</button>}
+          {canAddItem && <button className="btn-primary btn-md" onClick={() => addItem()}><Icon name="plus" size={15} /> Add First Item</button>}
         </div>
       )}
 
@@ -1963,7 +1963,7 @@ function ItemFormModal({
 
         <div className="modal-actions">
           {item && !readOnly && item.is_active && (
-            <button type="button" className="btn-danger" onClick={() => void deactivate()} disabled={busy || deactivating}>
+            <button type="button" className="btn-danger btn-md" onClick={() => void deactivate()} disabled={busy || deactivating}>
               {deactivating ? 'Deactivating…' : 'Deactivate item'}
             </button>
           )}
@@ -1972,11 +1972,11 @@ function ItemFormModal({
               {reactivating ? 'Reactivating…' : 'Reactivate item'}
             </button>
           )}
-          <button type="button" className="btn-ghost" onClick={() => void requestClose()} disabled={busy}>
+          <button type="button" className="btn-ghost btn-md" onClick={() => void requestClose()} disabled={busy}>
             {readOnly ? 'Close' : 'Cancel'}
           </button>
           {!readOnly && (
-            <button type="button" className="btn-primary" onClick={() => void save()} disabled={!canSave}>
+            <button type="button" className="btn-primary btn-lg" onClick={() => void save()} disabled={!canSave}>
               {busy ? <><span className="spinner" aria-hidden="true" /> Saving…</> : item ? 'Save Item' : 'Create Item'}
             </button>
           )}
@@ -2081,7 +2081,7 @@ function ItemFormModal({
             )}
 
             <div className="modal-actions">
-              <button type="button" className="btn-ghost" onClick={() => void requestCloseMaster()} disabled={masterBusy}>Cancel</button>
+              <button type="button" className="btn-ghost btn-md" onClick={() => void requestCloseMaster()} disabled={masterBusy}>Cancel</button>
               <button
                 type="button"
                 className="btn-primary"
