@@ -5,12 +5,14 @@ import { toast } from '../../ui/toast';
 import { useModal } from '../../ui/modals';
 import { Modal } from '../../ui/Modal';
 
+type CategoryKind = 'POS' | 'REPAIR' | 'CONSUMABLE';
 type CategoryRow = {
   id: string;
   name: string;
   parent_id: string | null;
   code_prefix?: string | null;
   unit_prefix?: string | null;
+  category_kind?: CategoryKind | null;
   item_count?: number;
 };
 type ItemTypeRow = { id: string; code: string; name: string; is_serialized: boolean; category_id: string | null };
@@ -21,6 +23,7 @@ type CategoryDraft = {
   parent_id: string | null;
   code_prefix: string;
   unit_prefix: string;
+  category_kind: CategoryKind;
   item_count: number;
 };
 type TypeDraft = { id: string; code: string; name: string; is_serialized: boolean; category_id: string | null; original_serialized: boolean };
@@ -51,6 +54,7 @@ export function CategoryTypeManager({
   const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState('');
   const [categoryName, setCategoryName] = useState('');
+  const [categoryKind, setCategoryKind] = useState<CategoryKind>('POS');
   const [typeName, setTypeName] = useState('');
   const [typeCode, setTypeCode] = useState('');
   const [typeCodeTouched, setTypeCodeTouched] = useState(false);
@@ -166,8 +170,12 @@ export function CategoryTypeManager({
     if (!name || busyRef.current) return;
     setBusy('add-category');
     try {
-      await api('/items/categories', { method: 'POST', body: JSON.stringify({ name }) });
+      await api('/items/categories', {
+        method: 'POST',
+        body: JSON.stringify({ name, category_kind: categoryKind }),
+      });
       setCategoryName('');
+      setCategoryKind('POS');
       await load();
       await notifyChanged();
       toast.success('Category added');
@@ -216,6 +224,7 @@ export function CategoryTypeManager({
           parent_id: editCat.parent_id || null,
           code_prefix: editCat.code_prefix.trim().toUpperCase() || null,
           unit_prefix: editCat.unit_prefix.trim().toUpperCase() || null,
+          category_kind: editCat.category_kind,
         }),
       });
       setEditCat(null);
@@ -487,6 +496,15 @@ export function CategoryTypeManager({
                     onChange={(event) => setCategoryName(event.target.value)}
                     onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void addCategory(); } }}
                   />
+                  <select
+                    value={categoryKind}
+                    aria-label="New category kind"
+                    onChange={(event) => setCategoryKind(event.target.value as CategoryKind)}
+                  >
+                    <option value="POS">POS</option>
+                    <option value="REPAIR">REPAIR</option>
+                    <option value="CONSUMABLE">CONSUMABLE</option>
+                  </select>
                   <button type="button" className="primary" disabled={!!busy || !categoryName.trim()} onClick={() => void addCategory()}>
                     {busy === 'add-category' ? 'Saving…' : 'Add Category'}
                   </button>
@@ -514,6 +532,15 @@ export function CategoryTypeManager({
                           >
                             <option value="">No parent</option>
                             {categoryOptions.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+                          </select>
+                          <select
+                            value={editCat.category_kind}
+                            aria-label="Category kind"
+                            onChange={(event) => setEditCat({ ...editCat, category_kind: event.target.value as CategoryKind })}
+                          >
+                            <option value="POS">POS</option>
+                            <option value="REPAIR">REPAIR</option>
+                            <option value="CONSUMABLE">CONSUMABLE</option>
                           </select>
                         </div>
                         <div className="category-manager-prefix-grid">
@@ -557,7 +584,10 @@ export function CategoryTypeManager({
                     );
                   })() : (
                     <div className="category-manager-row" key={category.id}>
-                      <span className="category-manager-name">{category.name}</span>
+                      <span className="category-manager-name">
+                        {category.name}
+                        <span className="category-manager-tag">{category.category_kind || 'POS'}</span>
+                      </span>
                       <span className="category-manager-actions">
                         <button
                           type="button"
@@ -569,6 +599,7 @@ export function CategoryTypeManager({
                             parent_id: category.parent_id || null,
                             code_prefix: category.code_prefix || '',
                             unit_prefix: category.unit_prefix || '',
+                            category_kind: (category.category_kind || 'POS') as CategoryKind,
                             item_count: Number(category.item_count || 0),
                           })}
                         >Edit</button>

@@ -1340,6 +1340,18 @@
     "categories": {
       "columns": [
         {
+          "default": "'POS'::character varying",
+          "name": "category_kind",
+          "nullable": false,
+          "type": "character varying(20)"
+        },
+        {
+          "default": "false",
+          "name": "category_kind_explicit",
+          "nullable": false,
+          "type": "boolean"
+        },
+        {
           "default": null,
           "name": "code_prefix",
           "nullable": true,
@@ -1416,6 +1428,14 @@
           "definition": "PRIMARY KEY (id)",
           "name": "categories_pkey",
           "type": "primary_key"
+        },
+        {
+          "columns": [
+            "category_kind"
+          ],
+          "definition": "CHECK (((category_kind)::text = ANY ((ARRAY['POS'::character varying, 'REPAIR'::character varying, 'CONSUMABLE'::character varying])::text[])))",
+          "name": "ck_categories_category_kind",
+          "type": "check"
         },
         {
           "columns": [

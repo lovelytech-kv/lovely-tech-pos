@@ -121,9 +121,10 @@ describe('Chunk 8a Part F — Items workspace consumables', () => {
     expect(screen.queryByLabelText('Model')).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/^Compatibility Mode/)).not.toBeInTheDocument();
 
+    // Chunk 13b-2: POS-only sale price/barcode fields are hidden for consumables.
+    expect(screen.queryByLabelText(/Sale price/)).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/Item name/), { target: { value: 'Soldering flux' } });
     fireEvent.change(screen.getByLabelText('Category *'), { target: { value: 'cat1' } });
-    fireEvent.change(screen.getByLabelText(/Sale price/), { target: { value: '0' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create Item' }));
 
     await waitFor(() => expect(posts).toHaveLength(1));
@@ -133,5 +134,6 @@ describe('Chunk 8a Part F — Items workspace consumables', () => {
     expect(posts[0].brand).toBeNull();
     expect(posts[0].model).toBeNull();
     expect(posts[0].compatibility_mode).toBeNull();
+    expect(posts[0].master_sale_price).toBeNull();
   });
 });

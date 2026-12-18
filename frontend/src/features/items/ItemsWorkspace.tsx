@@ -14,7 +14,7 @@ type CompatibilityMode = 'MODEL_SPECIFIC' | 'MULTIPLE_MODELS' | 'PART_CONNECTOR_
 type CompatibilityPair = { brand_id: string; model_id: string };
 type Brand = { id: string; name: string; is_active: boolean };
 type PhoneModel = { id: string; brand_id: string; brand_name?: string | null; name: string; is_active: boolean };
-type Category = { id: string; name: string; parent_id: string | null };
+type Category = { id: string; name: string; parent_id: string | null; category_kind?: ItemKind | null };
 type ItemType = { id: string; code: string; name: string; is_serialized: boolean; category_id: string | null };
 type Masters = { categories: Category[]; item_types: ItemType[] };
 type WarrantyDefault = { warranty_type: string; duration_value: number | null; custom_rule: string | null };
@@ -54,6 +54,14 @@ const DEFAULT_LOW_STOCK = 5;
 const PAGE_SIZE = 200;
 const TILE_HUES = [6, 28, 45, 88, 148, 192, 216, 262, 312];
 const EMPTY_MASTERS: Masters = { categories: [], item_types: [] };
+
+// Chunk 13b-2 — categories created before category_kind existed (or mocked
+// without the field) are treated as legacy and stay compatible with any kind.
+function categoryKindCompatible(category: Category | undefined, kind: ItemKind): boolean {
+  if (!category) return true;
+  if (!category.category_kind) return true;
+  return category.category_kind === kind;
+}
 
 function tileHue(categoryId: string): number {
   let hash = 0;
@@ -949,6 +957,7 @@ function ItemFormModal({
   const [masterModal, setMasterModal] = useState<'category' | 'type' | null>(null);
   const [masterError, setMasterError] = useState('');
   const [newCategoryName, setNewCategoryName] = useState('');
+  const [newCategoryKind, setNewCategoryKind] = useState<ItemKind>('POS');
   const [newTypeCode, setNewTypeCode] = useState('');
   const [newTypeCodeTouched, setNewTypeCodeTouched] = useState(false);
   const [newTypeAdvancedOpen, setNewTypeAdvancedOpen] = useState(false);
@@ -1071,16 +1080,79 @@ function ItemFormModal({
     setForm((prev) => ({ ...prev, [key]: value }));
   }
 
-  function changeItemKind(kind: ItemKind) {
-    setForm((prev) => ({
-      ...prev,
-      item_kind: kind,
-      tracking_method: kind === 'CONSUMABLE'
-        ? 'QUANTITY_FIFO'
-        : kind === 'REPAIR' && prev.tracking_method === 'IMEI'
+  function incompatibleKindFields(kind: ItemKind, prev: ItemFormState): string[] {
+    const data: string[] = [];
+    if (kind !== 'POS') {
+      if (prev.master_sale_price.trim()) data.push('sale price');
+      if (prev.brand.trim()) data.push('brand');
+      if (prev.model.trim()) data.push('model');
+      if (prev.compatible_models.trim()) data.push('compatible models');
+      if (prev.barcode.trim()) data.push('barcode');
+      if (prev.low_stock_threshold.trim() && prev.low_stock_threshold !== String(DEFAULT_LOW_STOCK)) {
+        data.push('low stock alert');
+      }
+    }
+    if (kind !== 'REPAIR') {
+      if (prev.compatibility_mode) data.push('compatibility mode');
+      if (prev.compat_brand_id || prev.compat_model_id) data.push('brand/model compatibility');
+      if (prev.item_compatibility.length) data.push('compatibility rows');
+    }
+    const selectedCategory = masters.categories.find((category) => category.id === prev.category_id);
+    if (prev.category_id && !categoryKindCompatible(selectedCategory, kind)) {
+      data.push('category');
+    }
+    return data;
+  }
+
+  function applyItemKind(kind: ItemKind): void {
+    setForm((prev) => {
+      const selectedCategory = masters.categories.find((category) => category.id === prev.category_id);
+      const keepCategory = categoryKindCompatible(selectedCategory, kind);
+      const next: ItemFormState = {
+        ...prev,
+        item_kind: kind,
+        category_id: keepCategory ? prev.category_id : '',
+        item_type_id: keepCategory ? prev.item_type_id : '',
+        tracking_method: kind === 'CONSUMABLE'
           ? 'QUANTITY_FIFO'
-          : prev.tracking_method,
-    }));
+          : kind === 'REPAIR' && prev.tracking_method === 'IMEI'
+            ? 'QUANTITY_FIFO'
+            : kind === 'POS' && prev.tracking_method === 'QUANTITY_FIFO'
+              ? prev.tracking_method
+              : prev.tracking_method,
+      };
+      if (kind !== 'POS') {
+        next.master_sale_price = '';
+        next.brand = '';
+        next.model = '';
+        next.compatible_models = '';
+        next.barcode = '';
+      }
+      if (kind !== 'REPAIR') {
+        next.compatibility_mode = '';
+        next.compat_brand_id = '';
+        next.compat_model_id = '';
+        next.item_compatibility = [];
+      }
+      if (kind === 'REPAIR' && prev.item_kind !== 'REPAIR' && !next.compatibility_mode) {
+        next.item_compatibility = [];
+      }
+      return next;
+    });
+  }
+
+  async function changeItemKind(kind: ItemKind) {
+    if (kind === form.item_kind) return;
+    if (incompatibleKindFields(kind, form).length > 0) {
+      const confirmed = await modal.confirm({
+        title: 'Switch item kind?',
+        message: 'Switching item kind will clear incompatible fields. Continue?',
+        confirmText: 'Continue',
+        cancelText: 'Cancel',
+      });
+      if (!confirmed) return;
+    }
+    applyItemKind(kind);
   }
 
   const itemHasMovements = !!item?.has_stock_movements;
@@ -1112,28 +1184,32 @@ function ItemFormModal({
   })();
   const errors = {
     description: !form.description.trim()
-      ? 'Item name is required'
+      ? (form.item_kind === 'REPAIR' ? 'Description / Quality is required' : 'Item name is required')
       : form.description.trim().length > 255
         ? 'Maximum 255 characters'
         : null,
     category_id: form.category_id ? null : 'Category is required',
-    master_sale_price: !priceValue
-      ? 'Sale price is required'
-      : !Number.isFinite(priceNumber)
-        ? 'Enter a valid amount'
-        : priceNumber < 0
-          ? 'Price cannot be negative'
-          : priceNumber > 999999999.99
-            ? 'Amount is too large'
+    master_sale_price: form.item_kind !== 'POS'
+      ? null
+      : !priceValue
+        ? 'Sale price is required'
+        : !Number.isFinite(priceNumber)
+          ? 'Enter a valid amount'
+          : priceNumber < 0
+            ? 'Price cannot be negative'
+            : priceNumber > 999999999.99
+              ? 'Amount is too large'
+              : null,
+    barcode: form.item_kind === 'POS' && form.barcode.trim().length > 100 ? 'Maximum 100 characters' : null,
+    low_stock_threshold: form.item_kind !== 'POS'
+      ? null
+      : !form.low_stock_threshold.trim()
+        ? 'Low stock alert is required'
+        : !/^\d+$/.test(form.low_stock_threshold.trim())
+          ? 'Enter a whole number'
+          : Number(form.low_stock_threshold) > 1000000
+            ? 'Threshold is too large'
             : null,
-    barcode: form.barcode.trim().length > 100 ? 'Maximum 100 characters' : null,
-    low_stock_threshold: !form.low_stock_threshold.trim()
-      ? 'Low stock alert is required'
-      : !/^\d+$/.test(form.low_stock_threshold.trim())
-        ? 'Enter a whole number'
-        : Number(form.low_stock_threshold) > 1000000
-          ? 'Threshold is too large'
-          : null,
     warranty:
       (form.warranty_type === 'DAYS' || form.warranty_type === 'MONTHS') && !form.duration_value.trim()
         ? 'Warranty duration is required'
@@ -1150,12 +1226,15 @@ function ItemFormModal({
   const serverDuplicateError = serverError && /name already exists/i.test(serverError) ? 'Item with this name already exists' : '';
   const duplicateNameError = nameExists ? 'Item with this name already exists' : serverDuplicateError;
   const categoryOptions = useMemo(() => {
-    const options = masters.categories.slice();
+    const options = masters.categories.filter((category) => categoryKindCompatible(category, form.item_kind));
     if (form.category_id && !options.some((category) => category.id === form.category_id)) {
-      options.push({ id: form.category_id, name: 'Inactive category', parent_id: null });
+      const selected = masters.categories.find((category) => category.id === form.category_id);
+      options.push(selected
+        ? { ...selected, name: `${selected.name} (${selected.category_kind ?? 'legacy'} category)` }
+        : { id: form.category_id, name: 'Inactive category', parent_id: null });
     }
     return options;
-  }, [masters.categories, form.category_id]);
+  }, [masters.categories, form.category_id, form.item_kind]);
   const itemTypeOptions = useMemo(() => {
     const options = masters.item_types.filter((type) =>
       !type.category_id
@@ -1169,6 +1248,35 @@ function ItemFormModal({
   }, [masters.item_types, form.item_type_id, form.category_id]);
   const categoryName = categoryOptions.find((category) => category.id === form.category_id)?.name ?? 'No category';
   const itemTypeName = itemTypeOptions.find((type) => type.id === form.item_type_id)?.name ?? 'No item type';
+
+  // Chunk 13b-2 — live display-name preview for REPAIR items (does not
+  // overwrite the user's Description value).
+  const repairNamePreview = (() => {
+    if (form.item_kind !== 'REPAIR') return '';
+    const rawCategoryName = masters.categories.find((category) => category.id === form.category_id)?.name ?? '';
+    const description = form.description.trim();
+    const parts: string[] = [];
+    if (form.compatibility_mode === 'MODEL_SPECIFIC') {
+      const brandName = brands.find((brand) => brand.id === form.compat_brand_id)?.name ?? '';
+      const modelName = phoneModels.find((model) => model.id === form.compat_model_id)?.name ?? '';
+      parts.push(brandName, modelName, rawCategoryName, description);
+    } else if (form.compatibility_mode === 'MULTIPLE_MODELS') {
+      parts.push(rawCategoryName, description);
+    } else {
+      parts.push(description);
+    }
+    return parts.filter((part) => part.trim() !== '').join(' ').replace(/\s+/g, ' ').trim().toUpperCase();
+  })();
+  const descriptionLabel = form.item_kind === 'REPAIR'
+    ? 'Description / Quality *'
+    : form.item_kind === 'CONSUMABLE'
+      ? 'Item name / Description *'
+      : 'Item name *';
+  const descriptionPlaceholder = form.item_kind === 'REPAIR'
+    ? 'e.g. Sunlong or X088 Open Mouth'
+    : form.item_kind === 'CONSUMABLE'
+      ? 'e.g. Soldering flux'
+      : 'e.g. iPhone 13 128GB — Midnight';
 
   function patchCategory(value: string) {
     setForm((prev) => {
@@ -1255,11 +1363,13 @@ function ItemFormModal({
       item_kind: form.item_kind,
       tracking_method: form.tracking_method,
       ...adminOverride,
-      brand: form.item_kind === 'CONSUMABLE' ? null : form.brand.trim() || null,
-      model: form.item_kind === 'CONSUMABLE' ? null : form.model.trim() || null,
-      compatible_models: form.item_kind === 'CONSUMABLE' ? null : form.compatible_models.trim() || null,
+      brand: form.item_kind === 'POS' ? form.brand.trim() || null : null,
+      model: form.item_kind === 'POS' ? form.model.trim() || null : null,
+      compatible_models: form.item_kind === 'POS' ? form.compatible_models.trim() || null : null,
       ...compatibilityPayload,
-      master_sale_price: priceValue.endsWith('.') ? priceValue.slice(0, -1) : priceValue,
+      master_sale_price: form.item_kind === 'POS'
+        ? (priceValue.endsWith('.') ? priceValue.slice(0, -1) : priceValue)
+        : null,
       low_stock_threshold: Number(form.low_stock_threshold),
       version: item?.version,
     };
@@ -1275,7 +1385,11 @@ function ItemFormModal({
       } else {
         const created = await api<{ item_id: string; item_code: string }>('/items', {
           method: 'POST',
-          body: JSON.stringify({ ...payload, version: undefined, barcode: form.barcode.trim() || null }),
+          body: JSON.stringify({
+            ...payload,
+            version: undefined,
+            barcode: form.item_kind === 'POS' ? (form.barcode.trim() || null) : null,
+          }),
         });
         itemId = created.item_id;
       }
@@ -1387,6 +1501,7 @@ function ItemFormModal({
     setMasterError('');
     if (kind === 'category') {
       setNewCategoryName('');
+      setNewCategoryKind(form.item_kind);
     } else {
       setNewTypeCode('');
       setNewTypeCodeTouched(false);
@@ -1402,6 +1517,7 @@ function ItemFormModal({
     setMasterModal(null);
     setMasterError('');
     setNewCategoryName('');
+    setNewCategoryKind('POS');
     setNewTypeCode('');
     setNewTypeCodeTouched(false);
     setNewTypeAdvancedOpen(false);
@@ -1441,7 +1557,7 @@ function ItemFormModal({
     try {
       const created = await api<{ id: string; name: string }>('/items/categories', {
         method: 'POST',
-        body: JSON.stringify({ name }),
+        body: JSON.stringify({ name, category_kind: newCategoryKind }),
       });
       await onRefreshMasters();
       patch('category_id', created.id);
@@ -1512,7 +1628,7 @@ function ItemFormModal({
           <div className="item-form-grid">
             <div className="item-form-col">
               <div className="item-field">
-                <label htmlFor="item-name">Item name * {form.description.trim() && !errors.description && <span className="field-ok"><Icon name="check" size={14} /></span>}</label>
+                <label htmlFor="item-name">{descriptionLabel} {form.description.trim() && !errors.description && <span className="field-ok"><Icon name="check" size={14} /></span>}</label>
                 <input
                   id="item-name"
                   ref={nameRef}
@@ -1529,12 +1645,17 @@ function ItemFormModal({
                   onBlur={() => { markTouched('description'); void checkName(form.description); }}
                   maxLength={255}
                   disabled={readOnly}
-                  placeholder="e.g. iPhone 13 128GB — Midnight"
+                  placeholder={descriptionPlaceholder}
                   className={showError('description') || duplicateNameError ? 'input-error' : ''}
                   aria-invalid={showError('description') || !!duplicateNameError || undefined}
                   aria-describedby={showError('description') || duplicateNameError ? 'item-name-error' : undefined}
                 />
                 <small className="item-counter">{form.description.length}/255</small>
+                {form.item_kind === 'REPAIR' && (
+                  <small className="item-hint" data-testid="repair-name-preview">
+                    Display name preview: <b>{repairNamePreview || 'Enter Description / Quality'}</b>
+                  </small>
+                )}
                 {showError('description') && <span className="item-field-error" id="item-name-error">{errors.description}</span>}
                 {!showError('description') && duplicateNameError && <span className="item-field-error" id="item-name-error">{duplicateNameError}</span>}
               </div>
@@ -1558,6 +1679,13 @@ function ItemFormModal({
                     <option value="">Select category</option>
                     {categoryOptions.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
                   </select>
+                  <small className="item-hint">
+                    {form.item_kind === 'POS'
+                      ? 'POS categories only.'
+                      : form.item_kind === 'REPAIR'
+                        ? 'Repair categories only. Add or reassign kinds in Manage Categories & Types.'
+                        : 'Consumable categories only. Add or reassign kinds in Manage Categories & Types.'}
+                  </small>
                   {showError('category_id') && <span className="item-field-error" id="item-category-error">{errors.category_id}</span>}
                 </div>
 
@@ -1594,21 +1722,21 @@ function ItemFormModal({
                     className={form.item_kind === 'POS' ? '' : 'ghost'}
                     aria-pressed={form.item_kind === 'POS'}
                     disabled={readOnly}
-                    onClick={() => changeItemKind('POS')}
+                    onClick={() => void changeItemKind('POS')}
                   >POS Item</button>
                   <button
                     type="button"
                     className={form.item_kind === 'REPAIR' ? '' : 'ghost'}
                     aria-pressed={form.item_kind === 'REPAIR'}
                     disabled={readOnly}
-                    onClick={() => changeItemKind('REPAIR')}
+                    onClick={() => void changeItemKind('REPAIR')}
                   >Repair Item</button>
                   <button
                     type="button"
                     className={form.item_kind === 'CONSUMABLE' ? '' : 'ghost'}
                     aria-pressed={form.item_kind === 'CONSUMABLE'}
                     disabled={readOnly}
-                    onClick={() => changeItemKind('CONSUMABLE')}
+                    onClick={() => void changeItemKind('CONSUMABLE')}
                   >Consumable</button>
                 </div>
                 <small className="item-hint">POS items appear in the sales search; Repair items appear when adding repair parts; Consumables are shop supplies used during repairs and are not sold.</small>
@@ -1752,13 +1880,18 @@ function ItemFormModal({
 
                   {(form.compatibility_mode === 'PART_CONNECTOR_BASED' || form.compatibility_mode === 'UNIVERSAL') && (
                     <small className="item-hint">
-                      No brand or model is needed. Put the part identifier in the item name/description (for example “X088 CHARGING PIN OPEN MOUTH”).
+                      {form.compatibility_mode === 'PART_CONNECTOR_BASED'
+                        ? 'Part identifier goes in Description. '
+                        : 'Universal — works with any compatible phone. '}
+                      No brand or model is needed. Put the part identifier in the item name/description (for example "X088 CHARGING PIN OPEN MOUTH").
                     </small>
                   )}
                   {showError('compatibility') && <span className="item-field-error" id="item-compat-error">{errors.compatibility}</span>}
                 </div>
               )}
 
+              {form.item_kind === 'POS' && (
+                <>
               <div className="item-form-row">
                 <div className="item-field">
                   <label htmlFor="item-price">Sale price (Rs.) *</label>
@@ -1832,8 +1965,10 @@ function ItemFormModal({
                     : <small className="item-hint" id="item-low-stock-hint">Stock at or below this number shows a low-stock warning in the grid. Use 0 to disable.</small>}
                 </div>
               </div>
+                </>
+              )}
 
-              {form.item_kind !== 'CONSUMABLE' && (
+              {form.item_kind === 'POS' && (
                 <>
                   <div className="item-form-row">
                     <div className="item-field">
@@ -2014,16 +2149,29 @@ function ItemFormModal({
             )}
 
             {masterModal === 'category' ? (
-              <label className="wide-field">Category name *
-                <input
-                  value={newCategoryName}
-                  onChange={(event) => { setNewCategoryName(event.target.value); if (masterError) setMasterError(''); }}
-                  maxLength={120}
-                  placeholder="e.g. Phone Accessories"
-                  aria-label="New category name"
-                  autoFocus
-                />
-              </label>
+              <>
+                <label className="wide-field">Category name *
+                  <input
+                    value={newCategoryName}
+                    onChange={(event) => { setNewCategoryName(event.target.value); if (masterError) setMasterError(''); }}
+                    maxLength={120}
+                    placeholder="e.g. Phone Accessories"
+                    aria-label="New category name"
+                    autoFocus
+                  />
+                </label>
+                <label className="wide-field">Category kind
+                  <select
+                    value={newCategoryKind}
+                    onChange={(event) => { setNewCategoryKind(event.target.value as ItemKind); if (masterError) setMasterError(''); }}
+                    aria-label="New category kind"
+                  >
+                    <option value="POS">POS</option>
+                    <option value="REPAIR">REPAIR</option>
+                    <option value="CONSUMABLE">CONSUMABLE</option>
+                  </select>
+                </label>
+              </>
             ) : (
               <>
                 <label className="wide-field">Item type name *
@@ -2067,9 +2215,11 @@ function ItemFormModal({
                     aria-label="New item type category"
                   >
                     <option value="">Select category</option>
-                    {masters.categories.map((category) => (
-                      <option key={category.id} value={category.id}>{category.name}</option>
-                    ))}
+                    {masters.categories
+                      .filter((category) => categoryKindCompatible(category, form.item_kind) || category.id === newTypeCategoryId)
+                      .map((category) => (
+                        <option key={category.id} value={category.id}>{category.name}</option>
+                      ))}
                   </select>
                 </label>
                 <label className="check">

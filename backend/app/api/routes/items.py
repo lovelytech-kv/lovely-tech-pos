@@ -71,6 +71,48 @@ def admin_list_items(q: str = "", active_only: bool = False, kind: str | None = 
         out.append(_out(item,bars,has_movements=item.id in movement_ids))
     return out
 
+def _category_out(x: Category, item_count: int = 0) -> dict:
+    return {
+        "id": str(x.id), "name": x.name,
+        "parent_id": str(x.parent_id) if x.parent_id else None,
+        "code_prefix": x.code_prefix, "unit_prefix": x.unit_prefix,
+        "category_kind": x.category_kind or "POS",
+        "item_count": int(item_count),
+    }
+
+
+def _normalize_category_kind(value, *, default: str | None = None) -> str | None:
+    if value is None:
+        return default
+    kind = str(value).strip().upper()
+    if not kind:
+        return default
+    if kind not in ("POS", "REPAIR", "CONSUMABLE"):
+        raise HTTPException(400, "category_kind must be POS, REPAIR or CONSUMABLE")
+    return kind
+
+
+def _validate_item_category_kind(category: Category, item_kind: str) -> None:
+    """Chunk 13b-2 — enforce category separation by item kind.
+
+    Legacy categories (created before 0073 or with the implicit POS default)
+    remain usable by existing REPAIR/CONSUMABLE items so old data keeps
+    working.  Once a category kind is explicit, or for POS items, a mismatch
+    is rejected with a clear message.
+    """
+    category_kind = category.category_kind or "POS"
+    if category_kind == item_kind:
+        return
+    explicit = bool(getattr(category, "category_kind_explicit", False))
+    if not explicit and category_kind == "POS" and item_kind != "POS":
+        return
+    raise HTTPException(
+        400,
+        f"Category kind {category_kind} does not match item kind {item_kind}. "
+        f"Choose a {item_kind} category.",
+    )
+
+
 @router.get("/masters")
 def item_masters(user: User = Depends(require_any_permission("ITEM_VIEW", "ITEM_EDIT", "STOCK_VIEW")), db: Session = Depends(db_session)):
     cats = db.scalars(select(Category).where(Category.is_active.is_(True)).order_by(Category.name)).all()
@@ -80,11 +122,20 @@ def item_masters(user: User = Depends(require_any_permission("ITEM_VIEW", "ITEM_
         .where(Item.category_id.is_not(None))
         .group_by(Item.category_id)
     ).all())
-    return {"categories":[{"id":str(x.id),"name":x.name,"parent_id":str(x.parent_id) if x.parent_id else None,
-                           "code_prefix":x.code_prefix,"unit_prefix":x.unit_prefix,
-                           "item_count":int(category_counts.get(x.id, 0))} for x in cats],
+    return {"categories":[ _category_out(x, category_counts.get(x.id, 0)) for x in cats],
             "item_types":[{"id":str(x.id),"code":x.code,"name":x.name,"is_serialized":x.is_serialized,
                            "category_id":str(x.category_id) if x.category_id else None} for x in types]}
+
+
+@router.get("/categories")
+def list_categories(user: User = Depends(require_any_permission("ITEM_VIEW", "ITEM_EDIT", "STOCK_VIEW")), db: Session = Depends(db_session)):
+    cats = db.scalars(select(Category).where(Category.is_active.is_(True)).order_by(Category.name)).all()
+    category_counts = dict(db.execute(
+        select(Item.category_id, func.count(Item.id))
+        .where(Item.category_id.is_not(None))
+        .group_by(Item.category_id)
+    ).all())
+    return [_category_out(x, category_counts.get(x.id, 0)) for x in cats]
 
 
 @router.get("/pending-review", response_model=list[PendingReviewItemOut])
@@ -338,6 +389,7 @@ def create_item(payload: ItemCreateIn, user: User = Depends(require_any_permissi
     category = db.get(Category, payload.category_id)
     if not category:
         raise HTTPException(400, "Category not found")
+    _validate_item_category_kind(category, payload.item_kind)
     item_type = db.get(ItemType, payload.item_type_id) if payload.item_type_id else None
     if payload.item_type_id and not item_type:
         raise HTTPException(400, "Item type not found")
@@ -414,6 +466,10 @@ def update_item(item_id: str, payload: ItemUpdateIn, user: User = Depends(requir
     if item_type and item_type.category_id and item_type.category_id != payload.category_id:
         raise HTTPException(400, "This item type belongs to a different category")
     new_kind = payload.item_kind if payload.item_kind is not None else item.item_kind
+    category = db.get(Category, payload.category_id)
+    if not category:
+        raise HTTPException(400, "Category not found")
+    _validate_item_category_kind(category, new_kind)
     fields_set = payload.model_fields_set
     old_tracking = item.tracking_method or "QUANTITY_FIFO"
     if "tracking_method" in fields_set and payload.tracking_method is not None:
@@ -654,12 +710,16 @@ def create_category(payload:dict,user:User=Depends(require_permission('ITEM_EDIT
     unit_prefix = _normalize_prefix(payload.get('unit_prefix'), 'unit_prefix')
     _assert_prefix_unique(db, 'code_prefix', code_prefix)
     _assert_prefix_unique(db, 'unit_prefix', unit_prefix)
-    row=Category(name=name,parent_id=parent_id or None,code_prefix=code_prefix,unit_prefix=unit_prefix); db.add(row); db.flush()
-    db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='CATEGORY_CREATED',entity_type='CATEGORY',entity_id=row.id,timestamp=datetime.now(timezone.utc),after_json={'name':row.name,'parent_id':str(row.parent_id) if row.parent_id else None,'code_prefix':row.code_prefix,'unit_prefix':row.unit_prefix}))
+    category_kind_provided = 'category_kind' in payload and payload.get('category_kind') not in (None, '')
+    category_kind = _normalize_category_kind(payload.get('category_kind'), default='POS')
+    row=Category(name=name,parent_id=parent_id or None,code_prefix=code_prefix,unit_prefix=unit_prefix,
+                 category_kind=category_kind,category_kind_explicit=bool(category_kind_provided)); db.add(row); db.flush()
+    db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='CATEGORY_CREATED',entity_type='CATEGORY',entity_id=row.id,timestamp=datetime.now(timezone.utc),after_json={'name':row.name,'parent_id':str(row.parent_id) if row.parent_id else None,'code_prefix':row.code_prefix,'unit_prefix':row.unit_prefix,'category_kind':row.category_kind,'category_kind_explicit':row.category_kind_explicit}))
     try: db.commit()
     except IntegrityError: db.rollback(); raise HTTPException(409,'Category name already exists under this parent')
     return {'id':str(row.id),'name':row.name,'parent_id':str(row.parent_id) if row.parent_id else None,
-            'code_prefix':row.code_prefix,'unit_prefix':row.unit_prefix,'warning':None}
+            'code_prefix':row.code_prefix,'unit_prefix':row.unit_prefix,
+            'category_kind':row.category_kind,'category_kind_explicit':row.category_kind_explicit,'warning':None}
 
 
 @router.put('/categories/{category_id}')
@@ -699,18 +759,29 @@ def update_category(category_id:str,payload:dict,user:User=Depends(require_permi
     warning = None
     if (new_code_prefix != old_code_prefix or new_unit_prefix != old_unit_prefix) and item_count:
         warning = f"{item_count} item(s) already use this category; prefix changes apply only to new codes/units."
+    old_category_kind = row.category_kind or 'POS'
+    if 'category_kind' in payload and payload.get('category_kind') not in (None, ''):
+        new_category_kind = _normalize_category_kind(payload.get('category_kind'))
+        new_category_kind_explicit = True
+    else:
+        new_category_kind = old_category_kind
+        new_category_kind_explicit = bool(getattr(row, 'category_kind_explicit', False))
     before={'name':row.name,'parent_id':str(row.parent_id) if row.parent_id else None,
-            'code_prefix':old_code_prefix,'unit_prefix':old_unit_prefix}
+            'code_prefix':old_code_prefix,'unit_prefix':old_unit_prefix,
+            'category_kind':old_category_kind}
     row.name=name; row.parent_id=parent_id
     row.code_prefix=new_code_prefix; row.unit_prefix=new_unit_prefix
+    row.category_kind=new_category_kind
+    row.category_kind_explicit=new_category_kind_explicit
     row.version += 1
-    db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='CATEGORY_UPDATED',entity_type='CATEGORY',entity_id=row.id,timestamp=datetime.now(timezone.utc),before_json=before,after_json={'name':row.name,'parent_id':str(row.parent_id) if row.parent_id else None,'code_prefix':row.code_prefix,'unit_prefix':row.unit_prefix}))
+    db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='CATEGORY_UPDATED',entity_type='CATEGORY',entity_id=row.id,timestamp=datetime.now(timezone.utc),before_json=before,after_json={'name':row.name,'parent_id':str(row.parent_id) if row.parent_id else None,'code_prefix':row.code_prefix,'unit_prefix':row.unit_prefix,'category_kind':row.category_kind,'category_kind_explicit':row.category_kind_explicit}))
     if new_code_prefix != old_code_prefix or new_unit_prefix != old_unit_prefix:
         db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='CATEGORY_PREFIX_CHANGED',entity_type='CATEGORY',entity_id=row.id,timestamp=datetime.now(timezone.utc),before_json={'code_prefix':old_code_prefix,'unit_prefix':old_unit_prefix},after_json={'code_prefix':new_code_prefix,'unit_prefix':new_unit_prefix}))
     try: db.commit()
     except IntegrityError: db.rollback(); raise HTTPException(409,'Category name already exists under this parent')
     return {'id':str(row.id),'name':row.name,'parent_id':str(row.parent_id) if row.parent_id else None,
-            'code_prefix':row.code_prefix,'unit_prefix':row.unit_prefix,'warning':warning}
+            'code_prefix':row.code_prefix,'unit_prefix':row.unit_prefix,
+            'category_kind':row.category_kind,'category_kind_explicit':row.category_kind_explicit,'warning':warning}
 
 
 @router.delete('/categories/{category_id}')

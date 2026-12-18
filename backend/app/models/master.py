@@ -69,7 +69,23 @@ class Category(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     # Chunk 6b — item-code and unit-code prefixes (uppercase alphanumeric, unique case-insensitively).
     code_prefix: Mapped[str | None] = mapped_column(String(10))
     unit_prefix: Mapped[str | None] = mapped_column(String(10))
-    __table_args__ = (UniqueConstraint("parent_id", "name", name="uq_categories_parent_name"),)
+    # Chunk 13b-2 — category separation by item kind (POS / REPAIR / CONSUMABLE).
+    # Existing rows default to POS.  category_kind_explicit records whether an
+    # Admin explicitly chose the kind; legacy (implicit POS) categories remain
+    # usable by old items for backward compatibility.
+    category_kind: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="POS", server_default="POS"
+    )
+    category_kind_explicit: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    __table_args__ = (
+        UniqueConstraint("parent_id", "name", name="uq_categories_parent_name"),
+        CheckConstraint(
+            "category_kind IN ('POS', 'REPAIR', 'CONSUMABLE')",
+            name="ck_categories_category_kind",
+        ),
+    )
 
 class ItemType(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "item_types"
