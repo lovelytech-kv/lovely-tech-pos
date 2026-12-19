@@ -79,24 +79,24 @@ export function DashboardLayout({ user, activeKey, onNavigate, onLogout, childre
     ? 'LAN connected'
     : serverState === 'offline'
       ? 'LAN offline'
-      : 'Checking LAN…';
+      : 'Checking LAN...';
 
   return (
     <main className={`v0-shell${collapsed ? ' sidebar-collapsed' : ''}`}>
       <aside className={`v0-sidebar glass-card${collapsed ? ' is-collapsed' : ''}`}>
-        <div className="v0-sidebar-head">
-          <button
-            className="v0-sidebar-toggle"
-            onClick={() => setCollapsed((value) => !value)}
-            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            aria-expanded={!collapsed}
-            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          >
-            {collapsed ? <ChevronIcon direction="right" /> : <ChevronIcon direction="left" />}
-          </button>
-        </div>
         <div className="v0-sidebar-scroll">
-          <div className="v0-sidebar-label">Workspace</div>
+          <div className="v0-sidebar-top">
+            <div className="v0-sidebar-label">Workspace</div>
+            <button
+              className="v0-sidebar-toggle"
+              onClick={() => setCollapsed((value) => !value)}
+              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-expanded={!collapsed}
+              title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            >
+              {collapsed ? <ChevronIcon direction="right" /> : <ChevronIcon direction="left" />}
+            </button>
+          </div>
           <nav className="v0-nav" aria-label="Main navigation">
             {primaryItems.map((item) => (
               <button
@@ -153,16 +153,6 @@ export function DashboardLayout({ user, activeKey, onNavigate, onLogout, childre
           </nav>
         </div>
         <div className="v0-sidebar-footer">
-          <button
-            type="button"
-            className="ghost btn-sm"
-            onClick={() => notifyPermissionsChanged()}
-            title="Refresh permissions"
-            aria-label="Refresh permissions"
-            style={{ marginBottom: 8, width: '100%' }}
-          >
-            <Icon name="refresh" size={14} /> <span>Refresh permissions</span>
-          </button>
           <div
             className={`v0-connection connection-${serverState}`}
             role="status"
@@ -171,6 +161,7 @@ export function DashboardLayout({ user, activeKey, onNavigate, onLogout, childre
             title={serverStatusLabel}
           >
             <span className="online-dot" aria-hidden="true" />
+            <span className="v0-connection-label">{serverStatusLabel}</span>
           </div>
         </div>
       </aside>

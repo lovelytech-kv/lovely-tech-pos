@@ -85,6 +85,7 @@ describe('Chunk 6c Part E — unit label printing', () => {
     render(<StockMovements onError={vi.fn()} />);
     await waitFor(() => expect(apiMock).toHaveBeenCalled());
 
+    fireEvent.click(screen.getByRole('tab', { name: 'Serialized Units' }));
     fireEvent.change(screen.getByPlaceholderText('Search IMEI / Serial / barcode'), { target: { value: 'DSP' } });
     fireEvent.click(screen.getByRole('button', { name: /Find Serial/i }));
     await screen.findByText(/DSP00001/);
@@ -105,6 +106,7 @@ describe('Chunk 6c Part E — unit label printing', () => {
   it('bulk prints only the selected units', async () => {
     render(<StockMovements onError={vi.fn()} />);
     await waitFor(() => expect(apiMock).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('tab', { name: 'Serialized Units' }));
     fireEvent.change(screen.getByPlaceholderText('Search IMEI / Serial / barcode'), { target: { value: 'DSP' } });
     fireEvent.click(screen.getByRole('button', { name: /Find Serial/i }));
     await screen.findByText(/DSP00001/);

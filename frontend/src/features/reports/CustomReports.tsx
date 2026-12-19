@@ -395,8 +395,8 @@ export function CustomReports({ isAdmin, onError }: Props) {
               </p>
             </div>
             <div className="button-row">
-              <button className="btn-secondary" disabled={!!exporting} onClick={() => void exportResult('xlsx')}>{exporting === 'xlsx' ? 'Exporting…' : 'Excel'}</button>
-              <button className="btn-secondary" disabled={!!exporting} onClick={() => void exportResult('pdf')}>{exporting === 'pdf' ? 'Exporting…' : 'PDF'}</button>
+              <button className="btn-ghost" disabled={!!exporting} onClick={() => void exportResult('xlsx')}>{exporting === 'xlsx' ? 'Exporting…' : 'Excel'}</button>
+              <button className="btn-ghost" disabled={!!exporting} onClick={() => void exportResult('pdf')}>{exporting === 'pdf' ? 'Exporting…' : 'PDF'}</button>
               <button className="btn-ghost" onClick={() => setResult(null)}>Close</button>
             </div>
           </div>

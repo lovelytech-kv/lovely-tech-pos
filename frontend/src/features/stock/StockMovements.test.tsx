@@ -79,8 +79,8 @@ describe('Stock movements audit view', () => {
     expect(within(adjustmentRow).getByText('+3.00')).toBeInTheDocument();
     expect(within(adjustmentRow).getByText('Physical count correction')).toBeInTheDocument();
 
-    expect(screen.getByText('Total In')).toBeInTheDocument();
-    expect(screen.getByText('Total Out')).toBeInTheDocument();
+    expect(screen.getByText('Stock In')).toBeInTheDocument();
+    expect(screen.getByText('Stock Out')).toBeInTheDocument();
   });
 
   it('re-queries with the selected movement type when filters are applied', async () => {

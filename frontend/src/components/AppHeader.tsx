@@ -142,9 +142,10 @@ export function AppHeader({ title, user, onLogout, children }: AppHeaderProps) {
             className="app-header-logout btn-ghost"
             onClick={onLogout}
             title={`Logout ${user.display_name}`}
+            aria-label={`Logout ${user.display_name}`}
           >
             <Icon name="arrow-right" size={15} />
-            <span>Logout</span>
+            <span className="app-header-logout-label">Logout</span>
           </button>
         )}
       </div>

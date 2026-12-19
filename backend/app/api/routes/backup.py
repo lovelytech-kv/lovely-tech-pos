@@ -651,7 +651,7 @@ def backup_status_plus(user: User = Depends(current_user), db: Session = Depends
             'upload_pending': counts.pending + counts.in_progress,
             'upload_problem': counts.abandoned > 0,
             'healthy': config.enabled and config.last_backup_error is None,
-            # Chunk 18b — safe read-only dashboard fields for cashiers. No local
+            # Chunk 18b - safe read-only dashboard fields for cashiers. No local
             # paths, remote names or raw error text are exposed.
             'auto_enabled': config.enabled,
             'gdrive_configured': bool(config.gdrive_enabled and (config.gdrive_remote or '').strip()),

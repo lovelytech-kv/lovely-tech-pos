@@ -75,7 +75,7 @@ function severityClass(severity: ErrorSeverity): string {
 }
 
 function truncate(value: string, max = 110): string {
-  return value.length > max ? `${value.slice(0, max)}…` : value;
+  return value.length > max ? `${value.slice(0, max)}...` : value;
 }
 
 export function ErrorLogPanel({ onError }: { onError: (message: string) => void }) {
@@ -277,7 +277,7 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
         <div className="loading-overlay" aria-live="polite">
           <div style={{ display: 'grid', placeItems: 'center', gap: 8 }}>
             <span className="spinner spinner-lg" />
-            <span style={{ fontSize: 'var(--text-sm)', color: 'var(--muted)' }}>Loading error logs…</span>
+            <span style={{ fontSize: 'var(--text-sm)', color: 'var(--muted)' }}>Loading error logs...</span>
           </div>
         </div>
       )}
@@ -302,15 +302,15 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
       <div className="report-grid error-stats">
         <div className="metric metric-animated">
           <span><i><Icon name="danger-circle" size={14} /></i>Unresolved</span>
-          <b>{stats?.total_unresolved ?? '—'}</b>
+          <b>{stats?.total_unresolved ?? '-'}</b>
         </div>
         <div className="metric metric-animated">
           <span><i><Icon name="clock" size={14} /></i>Last 24 hours</span>
-          <b>{stats?.last_24h ?? '—'}</b>
+          <b>{stats?.last_24h ?? '-'}</b>
         </div>
         <div className="metric metric-animated">
           <span><i><Icon name="calendar" size={14} /></i>Last 7 days</span>
-          <b>{stats?.last_7d ?? '—'}</b>
+          <b>{stats?.last_7d ?? '-'}</b>
         </div>
         <div className="metric metric-animated">
           <span><i><Icon name="monitor" size={14} /></i>Frontend</span>
@@ -394,7 +394,7 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
 
         <div className="error-log-actions">
           <span className="muted">
-            {total} error{total === 1 ? '' : 's'} · {selected.length} selected
+            {total} error{total === 1 ? '' : 's'} | {selected.length} selected
           </span>
           <div className="button-row">
             <button
@@ -422,7 +422,7 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
             style={{ padding: '1.5rem', textAlign: 'center', display: 'grid', gap: '0.35rem', justifyItems: 'center' }}
           >
             <b>No error logs match these filters</b>{' '}
-            <span>Nothing to fix — or try “All” and a wider date range.</span>
+            <span>Nothing to fix - or try All and a wider date range.</span>
           </div>
         ) : (
           <div className="report-table-wrap">
@@ -470,11 +470,11 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
                     <td>
                       <span className={severityClass(row.severity)}>{row.severity}</span>
                     </td>
-                    <td>{row.error_type || '—'}</td>
+                    <td>{row.error_type || '-'}</td>
                     <td className="error-message-cell" title={row.message}>
                       {truncate(row.message)}
                     </td>
-                    <td>{row.user_display_name || '—'}</td>
+                    <td>{row.user_display_name || '-'}</td>
                     <td onClick={(event) => event.stopPropagation()}>
                       <button type="button" className="btn-ghost btn-md" onClick={() => void openDetail(row.id)}>
                         View
@@ -527,7 +527,7 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
                 aria-label="Close"
                 onClick={() => setDetail(null)}
               >
-                ×
+                
               </button>
             </div>
             <div className="modal-body">
@@ -535,9 +535,9 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
                 <span><b>Occurred</b>{new Date(detail.occurred_at).toLocaleString()}</span>
                 <span><b>Source</b>{detail.source}</span>
                 <span><b>Severity</b>{detail.severity}</span>
-                <span><b>Type</b>{detail.error_type || '—'}</span>
-                <span><b>User</b>{detail.user_display_name || '—'}</span>
-                <span><b>Request</b>{detail.request_id || '—'}</span>
+                <span><b>Type</b>{detail.error_type || '-'}</span>
+                <span><b>User</b>{detail.user_display_name || '-'}</span>
+                <span><b>Request</b>{detail.request_id || '-'}</span>
               </div>
 
               <div>
@@ -563,7 +563,7 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
                 <div className="success-banner">
                   Resolved {detail.resolved_at ? new Date(detail.resolved_at).toLocaleString() : ''}
                   {detail.resolved_by_name ? ` by ${detail.resolved_by_name}` : ''}
-                  {detail.resolution_note ? ` — ${detail.resolution_note}` : ''}
+                  {detail.resolution_note ? ` - ${detail.resolution_note}` : ''}
                   <div style={{ marginTop: 10 }}>
                     <button type="button" className="btn-secondary" onClick={() => setDetail(null)}>
                       Close
@@ -589,7 +589,7 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
                       disabled={busy || !note.trim()}
                       onClick={() => void resolveOne(detail)}
                     >
-                      {busy ? 'Resolving…' : 'Resolve'}
+                      {busy ? 'Resolving...' : 'Resolve'}
                     </button>
                   </div>
                 </>

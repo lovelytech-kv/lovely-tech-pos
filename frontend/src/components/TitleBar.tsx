@@ -15,7 +15,7 @@ async function safeInvoke<T = unknown>(command: string): Promise<T | undefined> 
 }
 
 /**
- * Chunk 10b — in-app window chrome. The OS title bar is hidden
+ * Chunk 10b - in-app window chrome. The OS title bar is hidden
  * (`decorations: false`), so this bar provides dragging, brand identity and
  * minimize / maximize / close controls on every screen (login, setup, app).
  * It sits below portal modals (z-index 9999) at z-index 9000.

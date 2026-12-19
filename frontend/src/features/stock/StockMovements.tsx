@@ -59,7 +59,7 @@ function monthStart() {
 }
 
 function formatDateTime(value?: string | null) {
-  if (!value) return '—';
+  if (!value) return '-';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
@@ -206,29 +206,44 @@ export function StockMovements({ isAdmin = false, onError }: Props) {
   const pageStart = total === 0 ? 0 : offset + 1;
   const pageEnd = Math.min(offset + rows.length, total);
 
+  const [tab, setTab] = useState<'movements' | 'serialized'>('movements');
+
   return (
-    <section className="workspace stock-movements-page">
-      <div className="glass panel">
+    <div className="stock-page">
+      <div className="glass panel stock-page-header">
         <div className="section-head">
           <div>
-            <span className="eyebrow">STOCK AUDIT</span>
-            <h2>Stock movements &amp; audit</h2>
-            <p className="muted">
-              Every quantity change with its reference, user and reason — so a stock count can always be explained.
-            </p>
+            <span className="eyebrow">STOCK</span>
+            <h2>Stock</h2>
+            <p className="muted">Review movements, audit stock changes, and look up serialized units.</p>
+          </div>
+        </div>
+        <div className="stock-subtabs" role="tablist" aria-label="Stock sections">
+          <button type="button" role="tab" aria-selected={tab === 'movements'} className={`stock-subtab${tab === 'movements' ? ' active' : ''}`} onClick={() => setTab('movements')}>Stock Movements</button>
+          <button type="button" role="tab" aria-selected={tab === 'serialized'} className={`stock-subtab${tab === 'serialized' ? ' active' : ''}`} onClick={() => setTab('serialized')}>Serialized Units</button>
+        </div>
+      </div>
+
+      {tab === 'movements' && (
+      <div className="glass panel stock-movement-panel">
+        <div className="section-head stock-movement-head">
+          <div>
+            <span className="eyebrow">STOCK MOVEMENTS &amp; AUDIT</span>
+            <h3>Movement history</h3>
+            <p className="muted">Every quantity change with its reference, user and reason - so a stock count can always be explained.</p>
           </div>
           <div className="button-row">
-            <button className="btn-ghost btn-md" disabled={loading} onClick={() => void load(offset)}>{loading ? 'Refreshing…' : 'Refresh'}</button>
-            <button className="btn-secondary btn-md" disabled={!!exporting || !!rangeError} onClick={() => void exportMovements('xlsx')}>{exporting === 'xlsx' ? 'Exporting…' : 'Excel'}</button>
-            <button className="btn-secondary btn-md" disabled={!!exporting || !!rangeError} onClick={() => void exportMovements('pdf')}>{exporting === 'pdf' ? 'Exporting…' : 'PDF'}</button>
+            <button className="btn-ghost btn-md" disabled={loading} onClick={() => void load(offset)}>{loading ? 'Refreshing...' : 'Refresh'}</button>
+            <button className="btn-secondary btn-md" disabled={!!exporting || !!rangeError} onClick={() => void exportMovements('xlsx')}>{exporting === 'xlsx' ? 'Exporting...' : 'Export Excel'}</button>
+            <button className="btn-secondary btn-md" disabled={!!exporting || !!rangeError} onClick={() => void exportMovements('pdf')}>{exporting === 'pdf' ? 'Exporting...' : 'Export PDF'}</button>
           </div>
         </div>
 
-        <div className="stock-movement-summary">
-          <div><span>Movements</span><b>{total}</b></div>
-          <div><span>Total In</span><b className="movement-qty-in">{money(summary.total_in)}</b></div>
-          <div><span>Total Out</span><b className="movement-qty-out">{money(summary.total_out)}</b></div>
-          <div><span>Net Change</span><b>{signedQty(summary.net)}</b></div>
+        <div className="report-grid stock-movement-summary">
+          <div className="metric metric-animated"><span>Stock In</span><b className="movement-qty-in">+{money(summary.total_in)}</b></div>
+          <div className="metric metric-animated"><span>Stock Out</span><b className="movement-qty-out">-{money(summary.total_out)}</b></div>
+          <div className="metric metric-animated"><span>Net Change</span><b>{signedQty(summary.net)}</b></div>
+          <div className="metric metric-animated"><span>Movements</span><b>{total}</b></div>
         </div>
 
         <div className="stock-movement-filters">
@@ -257,14 +272,14 @@ export function StockMovements({ isAdmin = false, onError }: Props) {
             />
           </label>
           <div className="stock-movement-filter-actions">
-            <button className="btn-secondary btn-md" disabled={loading || !!rangeError} onClick={applyFilters}>{loading ? 'Loading…' : 'Apply'}</button>
-            <button className="btn-secondary btn-md" disabled={loading} onClick={clearFilters}>Reset</button>
+            <button className="btn-primary btn-md" disabled={loading || !!rangeError} onClick={applyFilters}>{loading ? 'Loading...' : 'Apply'}</button>
+            <button className="btn-ghost btn-md" disabled={loading} onClick={clearFilters}>Reset</button>
           </div>
         </div>
         {rangeError && <p className="field-error">{rangeError}</p>}
 
         {loading && rows.length === 0 && (
-          <div className="empty-state"><b>Loading stock movements…</b><span>Reading the audit trail for the selected range.</span></div>
+          <div className="empty-state"><b>Loading stock movements...</b><span>Reading the audit trail for the selected range.</span></div>
         )}
 
         {!loading && rows.length === 0 && (
@@ -301,9 +316,9 @@ export function StockMovements({ isAdmin = false, onError }: Props) {
                       </td>
                       <td><span className={`movement-badge movement-${row.tone}`}>{row.movement_label}</span></td>
                       <td className={`num movement-qty ${inMove ? 'movement-qty-in' : 'movement-qty-out'}`}>{signedQty(row.quantity_delta)}</td>
-                      <td className="movement-ref">{row.reference || '—'}</td>
-                      <td>{row.user || '—'}</td>
-                      <td className="movement-reason">{row.reason || '—'}</td>
+                      <td className="movement-ref">{row.reference || '-'}</td>
+                      <td>{row.user || '-'}</td>
+                      <td className="movement-reason">{row.reason || '-'}</td>
                     </tr>
                   );
                 })}
@@ -314,7 +329,7 @@ export function StockMovements({ isAdmin = false, onError }: Props) {
 
         {total > 0 && (
           <div className="stock-movement-pager">
-            <span className="muted">Showing {pageStart}–{pageEnd} of {total}</span>
+            <span className="muted">Showing {pageStart}-{pageEnd} of {total}</span>
             <div className="button-row">
               <button className="btn-secondary btn-sm" disabled={loading || offset === 0} onClick={() => void load(Math.max(0, offset - PAGE_SIZE))}>Newer</button>
               <button className="btn-secondary btn-sm" disabled={loading || offset + PAGE_SIZE >= total} onClick={() => void load(offset + PAGE_SIZE)}>Older</button>
@@ -322,8 +337,10 @@ export function StockMovements({ isAdmin = false, onError }: Props) {
           </div>
         )}
       </div>
+      )}
 
-      <div className="glass panel">
+      {tab === 'serialized' && (
+      <div className="glass panel stock-serialized-panel">
         <div className="section-head">
           <div>
             <span className="eyebrow">SERIAL / IMEI</span>
@@ -333,7 +350,7 @@ export function StockMovements({ isAdmin = false, onError }: Props) {
         </div>
         <div className="search-row">
           <input placeholder="Search IMEI / Serial / barcode" value={serial} onChange={(event) => setSerial(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void findSerial(); }} />
-          <button className="btn-secondary btn-md" disabled={serialLoading} onClick={() => void findSerial()}>{serialLoading ? 'Searching…' : 'Find Serial / IMEI'}</button>
+          <button className="btn-primary btn-md" disabled={serialLoading} onClick={() => void findSerial()}>{serialLoading ? 'Searching...' : 'Find Serial / IMEI'}</button>
         </div>
         {serialRows.length > 0 && (
           <div className="unit-print-toolbar">
@@ -363,10 +380,10 @@ export function StockMovements({ isAdmin = false, onError }: Props) {
                       onChange={() => toggleSerial(row)}
                     />
                   )}
-                  <span>{row.serial_number} · {row.item_code} · {row.description}</span>
+                  <span>{row.serial_number} | {row.item_code} | {row.description}</span>
                 </span>
                 <span className="unit-row-actions">
-                  <b>{row.status || '—'}</b>
+                  <b>{row.status || '-'}</b>
                   {printable && (
                     <button
                       type="button"
@@ -384,24 +401,25 @@ export function StockMovements({ isAdmin = false, onError }: Props) {
         )}
         {!serialLoading && serialRows.length === 0 && <p className="muted">No serial search yet.</p>}
       </div>
+      )}
 
       {canAdjustStock && (
         <>
-          <details className="glass panel">
-            <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Stock Adjustment</summary>
+          <details className="glass panel stock-admin-panel">
+            <summary className="stock-admin-summary">Stock Adjustment</summary>
             <div style={{ marginTop: 'var(--space-3)' }}>
               <StockAdjustPanel onError={onError} />
             </div>
           </details>
 
-          <details className="glass panel">
-            <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Damage / Loss Records</summary>
+          <details className="glass panel stock-admin-panel">
+            <summary className="stock-admin-summary">Damage / Loss Records</summary>
             <div style={{ marginTop: 'var(--space-3)' }}>
               <DamageRestockPanel onError={onError} />
             </div>
           </details>
         </>
       )}
-    </section>
+    </div>
   );
 }
