@@ -57,7 +57,8 @@ def test_category_manager_surfaces_uncategorized_legacy_types():
 
     frontend = (Path(__file__).parents[2] / "frontend" / "src" / "features" / "items" / "CategoryTypeManager.tsx").read_text(encoding="utf-8")
     assert "Uncategorized" in frontend
-    assert "uncategorizedTypes" in frontend
+    assert "category-manager-tag--warning" in frontend
+    assert "Uncategorized item types" in frontend
     assert "!type.category_id" in frontend
 
 

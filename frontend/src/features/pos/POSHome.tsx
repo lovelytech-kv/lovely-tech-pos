@@ -340,7 +340,7 @@ function CustomersTab({onError}:{onError:(x:string)=>void}){
 }
 
 export function SalesTab({isAdmin,onError,onNavigate}:{isAdmin:boolean,onError:(x:string)=>void,onNavigate:(key:string)=>void}){
-  const [q,setQ]=useState(''),[items,setItems]=useState<Item[]>([]),[cart,setCart]=useState<CartLine[]>([]),[cash,setCash]=useState(''),[card,setCard]=useState(''),[online,setOnline]=useState(''),[credit,setCredit]=useState(false),[customer,setCustomer]=useState(''),[selectedCustomer,setSelectedCustomer]=useState<PickerCustomer|null>(null),[pickerOpen,setPickerOpen]=useState(false),[settleAmount,setSettleAmount]=useState(''),[settleMethod,setSettleMethod]=useState('CASH'),[settlementKey,setSettlementKey]=useState(()=>crypto.randomUUID()),[saleKey,setSaleKey]=useState(()=>crypto.randomUUID()),[approvalId,setApprovalId]=useState(''),[pendingApproval,setPendingApproval]=useState<any|null>(null),[customerHistory,setCustomerHistory]=useState<any|null>(null),[doc,setDoc]=useState<DocType>(() => getDefaultDocType()),[manualRef,setManualRef]=useState(''),[saleDateTime,setSaleDateTime]=useState(''),[busy,setBusy]=useState(false),[last,setLast]=useState<any>();
+  const [q,setQ]=useState(''),[items,setItems]=useState<Item[]>([]),[cart,setCart]=useState<CartLine[]>([]),[cash,setCash]=useState(''),[card,setCard]=useState(''),[online,setOnline]=useState(''),[credit,setCredit]=useState(false),[customer,setCustomer]=useState(''),[selectedCustomer,setSelectedCustomer]=useState<PickerCustomer|null>(null),[pickerOpen,setPickerOpen]=useState(false),[pickerMode,setPickerMode]=useState<'search'|'new'>('search'),[settleAmount,setSettleAmount]=useState(''),[settleMethod,setSettleMethod]=useState('CASH'),[settlementKey,setSettlementKey]=useState(()=>crypto.randomUUID()),[saleKey,setSaleKey]=useState(()=>crypto.randomUUID()),[approvalId,setApprovalId]=useState(''),[pendingApproval,setPendingApproval]=useState<any|null>(null),[customerHistory,setCustomerHistory]=useState<any|null>(null),[doc,setDoc]=useState<DocType>(() => getDefaultDocType()),[manualRef,setManualRef]=useState(''),[saleDateTime,setSaleDateTime]=useState(''),[busy,setBusy]=useState(false),[last,setLast]=useState<any>();
   const [heldCount,setHeldCount]=useState(0);
   const [heldOpen,setHeldOpen]=useState(false);
   const permissions = useMyPermissions();
@@ -354,13 +354,20 @@ export function SalesTab({isAdmin,onError,onNavigate}:{isAdmin:boolean,onError:(
   const cardInputRef = useRef<HTMLInputElement>(null);
   const onlineInputRef = useRef<HTMLInputElement>(null);
   const [posPrefs, setPosPrefs] = useState<PosPreferences>(() => readCachedPosPreferences());
-  const [lineDiscModes, setLineDiscModes] = useState<Record<string, 'RS' | 'PERCENT'>>({});
-  const [lineDiscPercents, setLineDiscPercents] = useState<Record<string, string>>({});
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethodPref>(() => readCachedPosPreferences().default_payment_method);
+  const [splitMode, setSplitMode] = useState(false);
+  const [billDiscountMode, setBillDiscountMode] = useState<'RS' | 'PERCENT'>(() =>
+    readCachedPosPreferences().default_discount_method === 'PERCENT' ? 'PERCENT' : 'RS',
+  );
+  const [billDiscountRs, setBillDiscountRs] = useState('');
+  const [billDiscountPct, setBillDiscountPct] = useState('');
+  const paymentMethodTouchedRef = useRef(false);
+  const discountModeTouchedRef = useRef(false);
   const defaultPaymentMethod: PaymentMethodPref = posPrefs.default_payment_method;
   const defaultPaymentMethodRef = useRef<PaymentMethodPref>(defaultPaymentMethod);
   useEffect(() => { defaultPaymentMethodRef.current = defaultPaymentMethod; }, [defaultPaymentMethod]);
   const focusPreferredPayment = () => {
-    const method = defaultPaymentMethodRef.current;
+    const method = splitMode ? defaultPaymentMethodRef.current : paymentMethod;
     const ref = method === 'CARD'
       ? cardInputRef
       : method === 'ONLINE'
@@ -369,15 +376,17 @@ export function SalesTab({isAdmin,onError,onNavigate}:{isAdmin:boolean,onError:(
     ref.current?.focus();
     ref.current?.select();
   };
-  const effectiveLineDiscMode = (lineId: string): 'RS' | 'PERCENT' => {
-    if (posPrefs.default_discount_method === 'PERCENT') return 'PERCENT';
-    if (posPrefs.default_discount_method === 'BOTH') return lineDiscModes[lineId] || 'RS';
-    return 'RS';
-  };
   useEffect(() => {
     let alive = true;
     fetchPosPreferences()
-      .then((next) => { if (alive) setPosPrefs(next); })
+      .then((next) => {
+        if (!alive) return;
+        setPosPrefs(next);
+        if (!paymentMethodTouchedRef.current) setPaymentMethod(next.default_payment_method);
+        if (!discountModeTouchedRef.current) {
+          setBillDiscountMode(next.default_discount_method === 'PERCENT' ? 'PERCENT' : 'RS');
+        }
+      })
       .catch(() => { /* fallback to cached/default prefs when unavailable */ });
     return () => { alive = false; };
   }, []);
@@ -468,16 +477,165 @@ useEffect(() => {
     pendingFocusRef.current = null;
   }, [cart]);
 
-  const total=useMemo(()=>cart.reduce((sum,x)=>moneyAdd(sum,moneySub(moneyTimesQty(x.price,x.quantity),x.discount)), '0.00'),[cart]);
-  const totalDiscount=useMemo(()=>cart.reduce((sum,x)=>moneyAdd(sum, String(x.discount||'0')), '0.00'),[cart]);
+  const grossSubtotal = useMemo(() => cart.reduce((sum, x) => moneyAdd(sum, moneyTimesQty(x.price, x.quantity)), '0.00'), [cart]);
+  const totalDiscount = useMemo(() => cart.reduce((sum, x) => moneyAdd(sum, String(x.discount || '0')), '0.00'), [cart]);
+  const total = useMemo(() => cart.reduce((sum, x) => moneyAdd(sum, moneySub(moneyTimesQty(x.price, x.quantity), x.discount)), '0.00'), [cart]);
 
-  const cashPortion = Math.min(Number(cash || 0), Math.max(0, Number(total) - Number(card || 0) - Number(online || 0)));
-  const totalPaid = cashPortion + Number(card || 0) + Number(online || 0);
-  const changeDue = Math.max(0, Number(cash || 0) - cashPortion);
+  const effectiveCash = splitMode ? cash : (paymentMethod === 'CASH' ? cash : '');
+  const effectiveCard = splitMode ? card : (paymentMethod === 'CARD' && cart.length > 0 ? total : '');
+  const effectiveOnline = splitMode ? online : (paymentMethod === 'ONLINE' && cart.length > 0 ? total : '');
+
+  const cashPortion = Math.min(Number(effectiveCash || 0), Math.max(0, Number(total) - Number(effectiveCard || 0) - Number(effectiveOnline || 0)));
+  const totalPaid = cashPortion + Number(effectiveCard || 0) + Number(effectiveOnline || 0);
+  const changeDue = Math.max(0, Number(effectiveCash || 0) - cashPortion);
   const remaining = Math.max(0, Number(total) - totalPaid);
-  const isFullyPaid = remaining < 0.01 || totalPaid >= Number(total);
+  const isFullyPaid = cart.length > 0 && (remaining < 0.01 || totalPaid >= Number(total));
 
   const moneyInputPattern = /^\d*\.?\d{0,2}$/;
+
+  function distributeDiscountToLines(lines: CartLine[], targetRs: number): CartLine[] {
+    if (lines.length === 0) return lines;
+    const targetCents = Math.max(0, Math.round((Number.isFinite(targetRs) ? targetRs : 0) * 100));
+    if (targetCents === 0) {
+      return lines.map((line) => ({ ...line, discount: '0' }));
+    }
+    const grossCentsList = lines.map((line) => Math.max(0, Math.round(Number(moneyTimesQty(line.price, line.quantity)) * 100)));
+    const totalGrossCents = grossCentsList.reduce((sum, cents) => sum + cents, 0);
+    if (totalGrossCents === 0) {
+      return lines.map((line, idx) => ({
+        ...line,
+        discount: idx === 0 ? (targetCents / 100).toFixed(2) : '0',
+      }));
+    }
+    const lastPositiveIdx = grossCentsList.reduce((lastIdx, cents, idx) => (cents > 0 ? idx : lastIdx), -1);
+    let allocated = 0;
+    return lines.map((line, idx) => {
+      const grossCents = grossCentsList[idx];
+      if (grossCents <= 0) return { ...line, discount: '0' };
+      let lineCents: number;
+      if (idx === lastPositiveIdx) {
+        lineCents = Math.max(0, targetCents - allocated);
+      } else {
+        lineCents = Math.floor((targetCents * grossCents) / totalGrossCents);
+        allocated += lineCents;
+      }
+      return {
+        ...line,
+        discount: lineCents === 0 ? '0' : (lineCents / 100).toFixed(2),
+      };
+    });
+  }
+
+  function applyDiscountAmountToCart(nextCart: CartLine[], mode: 'RS' | 'PERCENT', rsValue: string, pctValue: string): CartLine[] {
+    if (nextCart.length === 0) return nextCart;
+    const gross = Number(nextCart.reduce((sum, x) => moneyAdd(sum, moneyTimesQty(x.price, x.quantity)), '0.00'));
+    if (mode === 'PERCENT') {
+      const rawPct = pctValue.trim();
+      if (!rawPct) return distributeDiscountToLines(nextCart, 0);
+      const pct = Math.min(100, Math.max(0, Number(rawPct) || 0));
+      const amt = (gross * pct) / 100;
+      return distributeDiscountToLines(nextCart, amt);
+    }
+    const rawRs = rsValue.trim();
+    if (!rawRs) return distributeDiscountToLines(nextCart, 0);
+    const amt = Math.max(0, Number(rawRs) || 0);
+    return distributeDiscountToLines(nextCart, amt);
+  }
+
+  function handleBillDiscountRsChange(raw: string) {
+    if (raw !== '' && !moneyInputPattern.test(raw)) return;
+    setBillDiscountRs(raw);
+    const gross = Number(grossSubtotal);
+    const amt = Number(raw || 0);
+    if (raw.trim() === '' || gross <= 0) {
+      setBillDiscountPct('');
+    } else {
+      setBillDiscountPct(((amt / gross) * 100).toFixed(2).replace(/\.?0+$/, ''));
+    }
+    setCart((c) => distributeDiscountToLines(c, amt));
+  }
+
+  function handleBillDiscountPctChange(raw: string) {
+    if (raw !== '' && !moneyInputPattern.test(raw)) return;
+    setBillDiscountPct(raw);
+    const gross = Number(grossSubtotal);
+    if (raw.trim() === '') {
+      setBillDiscountRs('');
+      setCart((c) => distributeDiscountToLines(c, 0));
+      return;
+    }
+    const pct = Math.min(100, Math.max(0, Number(raw) || 0));
+    const amt = (gross * pct) / 100;
+    setBillDiscountRs(amt > 0 ? amt.toFixed(2) : '');
+    setCart((c) => distributeDiscountToLines(c, amt));
+  }
+
+  function handleDiscountModeChange(mode: 'RS' | 'PERCENT') {
+    discountModeTouchedRef.current = true;
+    setBillDiscountMode(mode);
+  }
+
+  function handleSelectPaymentMethod(method: PaymentMethodPref) {
+    paymentMethodTouchedRef.current = true;
+    setPaymentMethod(method);
+    setSplitMode(false);
+    if (method !== 'CASH') setCash('');
+    setCard('');
+    setOnline('');
+  }
+
+  function toggleSplitMode() {
+    if (!cart.length || busy) return;
+    if (!splitMode) {
+      setSplitMode(true);
+      if (paymentMethod === 'CARD') {
+        setCard(total);
+        setCash('');
+        setOnline('');
+      } else if (paymentMethod === 'ONLINE') {
+        setOnline(total);
+        setCash('');
+        setCard('');
+      }
+    } else {
+      setSplitMode(false);
+      setCard('');
+      setOnline('');
+    }
+  }
+
+  function openCustomerPicker(mode: 'search' | 'new') {
+    setPickerMode(mode);
+    setPickerOpen(true);
+  }
+
+  function resetBillDiscount() {
+    setBillDiscountRs('');
+    setBillDiscountPct('');
+    discountModeTouchedRef.current = false;
+    setBillDiscountMode(posPrefs.default_discount_method === 'PERCENT' ? 'PERCENT' : 'RS');
+  }
+
+  function resetPaymentState() {
+    paymentMethodTouchedRef.current = false;
+    setPaymentMethod(posPrefs.default_payment_method);
+    setSplitMode(false);
+    setCash('');
+    setCard('');
+    setOnline('');
+    setCredit(false);
+  }
+
+  function clearCartAndTotals() {
+    setCart([]);
+    setApprovalId('');
+    setPendingApproval(null);
+    resetBillDiscount();
+    setCash('');
+    setCard('');
+    setOnline('');
+    setSplitMode(false);
+  }
 
   function customerDisplay(c: PickerCustomer): string {
     const fullName = c.name?.trim();
@@ -513,14 +671,14 @@ useEffect(() => {
     const method = trackingMethodOf(item);
     if (method !== 'QUANTITY_FIFO') {
       const newId = `${item.item_id}:${crypto.randomUUID()}`;
-      setCart(c => [...c, {
+      setCart(c => applyDiscountAmountToCart([...c, {
         ...item,
         line_id: newId,
         quantity: '1',
         price: item.sale_price == null ? '' : String(item.sale_price),
         discount: '0',
         warranty_override: null,
-      }]);
+      }], billDiscountMode, billDiscountRs, billDiscountPct));
       setToast(method === 'IMEI' ? `Added phone model, scan IMEI` : `Added ${item.description}, select a unit`);
       recordRecent(item);
       return;
@@ -528,19 +686,24 @@ useEffect(() => {
     const existing = cartRef.current.find(x => x.line_id === item.item_id);
     if (existing) {
       const newQty = moneyAdd(existing.quantity, '1');
-      setCart(c => c.map(x => x.line_id === item.item_id ? { ...x, quantity: newQty } : x));
+      setCart(c => applyDiscountAmountToCart(
+        c.map(x => x.line_id === item.item_id ? { ...x, quantity: newQty } : x),
+        billDiscountMode,
+        billDiscountRs,
+        billDiscountPct,
+      ));
       setToast(`Added: ${item.description} (qty: ${newQty})`);
       recordRecent(item);
       return;
     }
-    setCart(c => [...c, {
+    setCart(c => applyDiscountAmountToCart([...c, {
       ...item,
       line_id: item.item_id,
       quantity: '1',
       price: item.sale_price == null ? '' : String(item.sale_price),
       discount: '0',
       warranty_override: null,
-    }]);
+    }], billDiscountMode, billDiscountRs, billDiscountPct));
     pendingFocusRef.current = item.item_id;
     setToast(`Added: ${item.description}`);
     recordRecent(item);
@@ -592,7 +755,7 @@ useEffect(() => {
         serialized_unit_id: unit.serialized_unit_id,
         serial_number: unit.serial_number,
       };
-      setCart(c => [...c, newLine]);
+      setCart(c => applyDiscountAmountToCart([...c, newLine], billDiscountMode, billDiscountRs, billDiscountPct));
       setToast(`Added: ${item.description} (${trackingMethodOf(item) === 'IMEI' ? 'IMEI' : 'Unit'}: ${unit.serial_number})`);
       recordRecent(item);
     } catch (e) {
@@ -654,7 +817,23 @@ useEffect(() => {
   }
 
   async function loadCustomerHistory(){try{if(!customer){onError('Select a customer first.');return} setCustomerHistory(await api<any>(`/customers/${customer}/history`))}catch(e){onError((e as Error).message)}}
-  function edit(id:string,k:'quantity'|'price'|'discount',v:string){setCart(c=>c.map(x=>x.line_id===id?{...x,[k]:v}:x))}
+  function edit(id:string,k:'quantity'|'price'|'discount',v:string){
+    setCart(c => {
+      const next = c.map(x => x.line_id === id ? { ...x, [k]: v } : x);
+      if (k === 'discount') return next;
+      return applyDiscountAmountToCart(next, billDiscountMode, billDiscountRs, billDiscountPct);
+    });
+  }
+  function removeCartLine(lineId: string) {
+    setCart(c => {
+      const next = c.filter(y => y.line_id !== lineId);
+      if (next.length === 0) {
+        resetBillDiscount();
+        return next;
+      }
+      return applyDiscountAmountToCart(next, billDiscountMode, billDiscountRs, billDiscountPct);
+    });
+  }
   function applyUnitToLine(lineId:string, unit:AvailableUnit){
     if(cartRef.current.some(x=>x.line_id!==lineId && x.serialized_unit_id===unit.unit_id)){
       onError('That unit is already in the cart.');
@@ -673,8 +852,10 @@ useEffect(() => {
 
   function buildSaleHoldPayload() {
     const saleDoc = doc;
-    const method = cash.trim() ? 'CASH' : card.trim() ? 'CARD' : online.trim() ? 'ONLINE' : null;
-    const cashReceived = cash.trim() && Number.isFinite(Number(cash)) ? Number(cash) : null;
+    const method = splitMode
+      ? (effectiveCash.trim() ? 'CASH' : effectiveCard.trim() ? 'CARD' : effectiveOnline.trim() ? 'ONLINE' : null)
+      : (effectiveCash.trim() || effectiveCard.trim() || effectiveOnline.trim() ? paymentMethod : null);
+    const cashReceived = effectiveCash.trim() && Number.isFinite(Number(effectiveCash)) ? Number(effectiveCash) : null;
     const discountTotal = Number.isFinite(Number(totalDiscount)) ? Number(totalDiscount) : null;
     return {
       customer_id: customer || null,
@@ -731,10 +912,8 @@ useEffect(() => {
         }),
       });
       setCart([]);
-      setCash('');
-      setCard('');
-      setOnline('');
-      setCredit(false);
+      resetPaymentState();
+      resetBillDiscount();
       setApprovalId('');
       setPendingApproval(null);
       setManualRef('');
@@ -828,6 +1007,11 @@ useEffect(() => {
       });
     }
     setCart(nextLines);
+    const restoredDiscountTotal = nextLines.reduce((sum, line) => sum + (Number(line.discount) || 0), 0);
+    setBillDiscountMode('RS');
+    setBillDiscountRs(restoredDiscountTotal > 0 ? restoredDiscountTotal.toFixed(2) : '');
+    setBillDiscountPct('');
+    discountModeTouchedRef.current = restoredDiscountTotal > 0;
     setCustomer(payload.customer_id || '');
     setSelectedCustomer(payload.customer_id ? {
       customer_id: String(payload.customer_id),
@@ -839,6 +1023,15 @@ useEffect(() => {
     setDoc(restoredDoc === 'SYSTEM_PRINTED' || restoredDoc === 'MANUAL' || restoredDoc === 'NO_PRINT'
       ? restoredDoc as DocType : getDefaultDocType());
     const placeholder = payload.payment_placeholder || {};
+    const phMethod = String(placeholder.method || '').toUpperCase();
+    setSplitMode(false);
+    if (phMethod === 'CASH' || phMethod === 'CARD' || phMethod === 'ONLINE') {
+      setPaymentMethod(phMethod as PaymentMethodPref);
+      paymentMethodTouchedRef.current = true;
+    } else {
+      setPaymentMethod(posPrefs.default_payment_method);
+      paymentMethodTouchedRef.current = false;
+    }
     if (placeholder.cash_received != null) setCash(String(placeholder.cash_received));
     else setCash('');
     setCard('');
@@ -895,15 +1088,15 @@ useEffect(() => {
       if(saleDoc==='MANUAL'&&!manualRef.trim()){onError('Manual invoice reference is required.');return}
       if(cart.some(x=>moneyPositive(moneySub(x.discount,moneyTimesQty(x.price,x.quantity))))){onError('Discount cannot exceed line total.');return}
       if(!saleCredit){
-        const cardAndOnline = Number(card||0) + Number(online||0);
+        const cardAndOnline = Number(effectiveCard||0) + Number(effectiveOnline||0);
         if(cardAndOnline > Number(total) + 0.01){onError(`Card + Online exceeds total. Reduce the amounts.`);return}
         if(!isFullyPaid){onError(`Payment short. Remaining: Rs. ${remaining.toFixed(2)}`);return}
       }
       const cashPayStr = cashPortion > 0 ? cashPortion.toFixed(2) : '';
       const payments = saleCredit ? [] : [
         ['CASH', cashPayStr],
-        ['CARD', card],
-        ['ONLINE', online],
+        ['CARD', effectiveCard],
+        ['ONLINE', effectiveOnline],
       ].filter(([,v]) => moneyPositive(String(v))).map(([method, amount]) => ({ method, amount: String(amount) }));
       const salePayload = {
         lines: cart.map(x => {
@@ -930,7 +1123,7 @@ useEffect(() => {
         document_type: saleDoc,
         manual_invoice_ref: saleDoc === 'MANUAL' ? manualRef.trim() : null,
         sale_datetime: isAdmin && saleDateTime ? new Date(saleDateTime).toISOString() : null,
-        cash_received: cash || null,
+        cash_received: effectiveCash || null,
         idempotency_key: saleKey,
         admin_discount_approval_id: approvalId.trim() || null,
       };
@@ -939,12 +1132,10 @@ useEffect(() => {
         setLast(result);
         notifyCashChanged();
         setCart([]);
-        setCash('');
-        setCard('');
-        setOnline('');
+        resetPaymentState();
+        resetBillDiscount();
         setManualRef('');
         setSaleDateTime('');
-        setCredit(false);
         setApprovalId('');
         setPendingApproval(null);
         clearCustomer();
@@ -1008,9 +1199,7 @@ useEffect(() => {
         }
         if (cartRef.current.length > 0) {
           if (window.confirm('Clear cart?')) {
-            setCart([]);
-            setApprovalId('');
-            setPendingApproval(null);
+            clearCartAndTotals();
           }
         }
         return;
@@ -1020,11 +1209,24 @@ useEffect(() => {
     return () => window.removeEventListener('keydown', handler);
   }, []);
 
+  const cartEmpty = cart.length === 0;
+  const discountExceedsSubtotal = Number(totalDiscount) > Number(grossSubtotal) + 0.009;
+  const showCashReceived = splitMode || paymentMethod === 'CASH';
+
   return (
     <section className="sales-layout">
-      <div className="sales-left">
+      <div className="sales-top">
         {toast && <div className="sales-success">{toast}</div>}
+        {last && (
+          <div className="sales-success sales-last-sale">
+            <span>Completed: {last.invoice_no} · Rs. {money(last.grand_total)}{last.negative_stock ? ' · Negative stock warning' : ''}</span>
+            <button type="button" className="btn-secondary btn-sm sales-print-btn" onClick={() => printReceipt(last, shop)}>
+              Print Receipt
+            </button>
+          </div>
+        )}
         <div className="sales-search-box">
+          <Icon name="search" size={18} className="sales-search-icon" />
           <input
             ref={searchInputRef}
             autoFocus
@@ -1109,287 +1311,469 @@ useEffect(() => {
             </div>
           )}
         </div>
-        <div className="sales-kbd-bar">
-          <span><kbd>F2</kbd> Search · <kbd>F4</kbd> Cash · <kbd>Enter</kbd> Add / complete sale · <kbd>Esc</kbd> Clear cart</span>
-        </div>
-        <div className="sales-recent">
-          <span>Today's items:</span>
-          {recentItems.length === 0
-            ? <span style={{ fontStyle: 'italic' }}>No recent items yet — items you sell today appear here.</span>
-            : <>
-                {recentItems.map(r => (
-                  <button
-                    key={r.item_id}
-                    type="button"
-                    className="recent-item"
-                    onClick={() => addItemWithFocus(r)}
-                    title={r.description}
-                  >
-                    <b>{r.item_code}</b> · {r.description.slice(0, 20)}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => { saveRecent([]); setRecentItems([]); }}
-                  style={{ padding: '4px 10px', fontSize: 'var(--text-xs)', background: 'transparent', border: '1px solid var(--line)', borderRadius: 6, color: 'var(--muted)', cursor: 'pointer', minHeight: 28 }}
-                >Clear</button>
-              </>
-          }
-        </div>
-        <div className="sales-product-grid">
-          {items.length===0&&<div className="empty-state" style={{gridColumn:'1 / -1',padding:'1.5rem',textAlign:'center',display:'grid',gap:'0.35rem',justifyItems:'center'}}><b>No items shown</b>{' '}<span>Scan a barcode / IMEI or search by item code, description, brand or model.</span>{canAddItem&&<button type="button" className="btn-primary btn-md" onClick={()=>onNavigate('Items')}>+ Add Item</button>}</div>}
-          {items.map(i => (
-            <button key={i.item_id} type="button" className="sales-product-card" onClick={() => addItemWithFocus(i)}>
-              <span className="code">{i.item_code}</span>
-              <span className="desc">{i.description}</span>
-              <span className="meta">Stock {i.stock} · Rs. {i.sale_price ?? 'Type price'}</span>
+        <div className="sales-meta-strip">
+          <div className="sales-kbd-bar">
+            <span><kbd>F2</kbd> Search · <kbd>F4</kbd> Payment · <kbd>Enter</kbd> Add / Complete · <kbd>Esc</kbd> Clear cart</span>
+          </div>
+          {canAddItem && (
+            <button type="button" className="btn-ghost btn-sm sales-add-item-shortcut" onClick={() => onNavigate('Items')}>
+              + Add Item
             </button>
-          ))}
+          )}
         </div>
-        {last && (
-          <div className="sales-success sales-last-sale">
-            <span>Completed: {last.invoice_no} · Rs. {money(last.grand_total)}{last.negative_stock ? ' · Negative stock warning' : ''}</span>
-            <button type="button" className="sales-print-btn" onClick={() => printReceipt(last, shop)}>
-              Print Receipt
-            </button>
+        {recentItems.length > 0 && (
+          <div className="sales-recent">
+            <span className="sales-recent-label">Recent:</span>
+            {recentItems.map(r => (
+              <button
+                key={r.item_id}
+                type="button"
+                className="recent-item"
+                onClick={() => addItemWithFocus(r)}
+                title={r.description}
+              >
+                <b>{r.item_code}</b> · {r.description.slice(0, 20)}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="btn-ghost btn-sm"
+              onClick={() => { saveRecent([]); setRecentItems([]); }}
+            >Clear</button>
+          </div>
+        )}
+        {items.length > 0 && (
+          <div className="sales-product-grid">
+            {items.map(i => (
+              <button key={i.item_id} type="button" className="sales-product-card" onClick={() => addItemWithFocus(i)}>
+                <span className="code">{i.item_code}</span>
+                <span className="desc">{i.description}</span>
+                <span className="meta">Stock {i.stock} · Rs. {i.sale_price ?? 'Type price'}</span>
+              </button>
+            ))}
           </div>
         )}
       </div>
 
-      <div className="sales-right">
-        <div className="sales-panel">
+      <div className="sales-workspace">
+        <div className="sales-panel sales-cart-panel">
           <div className="sales-panel-header">
-            <h2>Cart <span style={{ fontSize: 'var(--text-xs)', fontWeight: 400, color: 'var(--muted)', marginLeft: 6 }}>({cart.length} items)</span></h2>
-            <div className="button-row">
-              {canHoldSale && (
-                <button
-                  type="button"
-                  className="btn-ghost btn-md"
-                  onClick={() => setHeldOpen(true)}
-                >Held ({heldCount})</button>
-              )}
-              <button
-                type="button"
-                className="btn-ghost btn-md sales-clear-btn"
-                disabled={!cart.length || busy}
-                onClick={() => { setCart([]); setApprovalId(''); setPendingApproval(null); }}
-              >Clear</button>
-            </div>
-          </div>
-          <div className="sales-customer-bar">
-            <span className="eyebrow sales-customer-label">Customer</span>
-            {selectedCustomer ? (
-              <span className="sales-customer-chip">
-                <b className="sales-customer-name">{customerDisplay(selectedCustomer)}</b>
-                <button
-                  type="button"
-                  className="sales-customer-clear"
-                  onClick={clearCustomer}
-                  aria-label="Remove customer from sale"
-                  title="Remove customer"
-                ><Icon name="close-x" size={14} /></button>
-              </span>
-            ) : (
-              <span className="muted sales-customer-walkin">Walk-in Customer</span>
-            )}
+            <h2>CART <span className="sales-cart-count">({cart.length} {cart.length === 1 ? 'item' : 'items'})</span></h2>
             <button
               type="button"
-              className="btn-secondary btn-md sales-customer-add"
-              onClick={() => setPickerOpen(true)}
-            >{selectedCustomer ? 'Change' : <><Icon name="plus" size={15} /> Add Customer</>}</button>
+              className="btn-ghost btn-sm sales-clear-btn"
+              disabled={cartEmpty || busy}
+              onClick={clearCartAndTotals}
+            >Clear</button>
           </div>
-          {cart.length === 0
-            ? (
-              <div className="sales-cart-empty">
-                <span className="sales-cart-empty-icon" aria-hidden="true"><NavIcon name="Sales" /></span>
-                <b>Cart is empty</b>
-                <span>Scan a barcode or click an item to start.</span>
-              </div>
-            )
-            : cart.map(x => (
-                <div className="sales-cart-line" key={x.line_id}>
-                  <div className="line-top">
-                    <div>
-                      <div className="line-name">{x.description}</div>
-                      <div className="line-meta">
-                        Rs. {money(x.price)} each
-                        {Number(x.discount) > 0 ? ` · Disc. Rs. ${money(x.discount)}` : ''}
-                      </div>
-                      {isUnitTrackedItem(x) && (
-                        <div className={`line-serial ${x.serialized_unit_id ? '' : 'missing'}`}>
-                          {x.serialized_unit_id ? (
-                            <>
-                              <span className="unit-code-chip">
-                                {trackingMethodOf(x) === 'IMEI' ? `IMEI: ${x.serial_number}` : x.serial_number}
-                              </span>
-                              <button type="button" className="ghost btn-sm line-unit-action" onClick={() => setUnitPickerLineId(x.line_id)}>Replace</button>
-                              <button type="button" className="ghost btn-sm line-unit-action" onClick={() => clearLineUnit(x.line_id)}>Remove</button>
-                            </>
-                          ) : (
-                            <>
-                              <span><Icon name="warning-triangle" size={14} /> {trackingMethodOf(x) === 'IMEI' ? 'IMEI required — scan now' : 'Unit required'}</span>
-                              <button type="button" className="btn-sm line-unit-action" onClick={() => setUnitPickerLineId(x.line_id)}>Select Unit</button>
-                            </>
-                          )}
-                        </div>
-                      )}
-                      {isUnitTrackedItem(x) && x.serialized_unit_id && x.unit_is_fifo_next === false && (
-                        <div className="unit-fifo-warning" role="alert">
-                          <div><Icon name="warning-triangle" size={14} /> This unit is not the FIFO-next unit.</div>
-                          {isAdmin ? (
-                            <div className="unit-override-controls">
-                              <label className="check">
-                                <input
-                                  type="checkbox"
-                                  checked={!!x.unit_override}
-                                  onChange={e => patchUnitOverride(x.line_id, { unit_override: e.target.checked })}
-                                />
-                                Continue with override
-                              </label>
-                              {x.unit_override && (
-                                <input
-                                  aria-label="Override reason"
-                                  placeholder="Override reason"
-                                  value={x.unit_override_reason || ''}
-                                  onChange={e => patchUnitOverride(x.line_id, { unit_override_reason: e.target.value })}
-                                />
+
+          <div className="sales-customer-bar">
+            <span className="sales-customer-identity">
+              <Icon name="user" size={16} className="sales-customer-icon" />
+              {selectedCustomer ? (
+                <span className="sales-customer-chip">
+                  <b className="sales-customer-name">{customerDisplay(selectedCustomer)}</b>
+                  <button
+                    type="button"
+                    className="sales-customer-clear"
+                    onClick={clearCustomer}
+                    aria-label="Remove customer from sale"
+                    title="Reset to Walk-in Customer"
+                  ><Icon name="close-x" size={14} /></button>
+                </span>
+              ) : (
+                <span className="sales-customer-walkin">Walk-in Customer</span>
+              )}
+            </span>
+            <span className="sales-customer-actions">
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => openCustomerPicker('search')}
+              >Change Customer</button>
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                onClick={() => openCustomerPicker('new')}
+              >+ New Customer</button>
+            </span>
+          </div>
+
+          {cartEmpty ? (
+            <div className="sales-cart-empty">
+              <span className="sales-cart-empty-icon" aria-hidden="true"><NavIcon name="Sales" /></span>
+              <b>Cart is empty</b>
+              <span>Add items to start</span>
+            </div>
+          ) : (
+            <div className="sales-cart-table-wrap">
+              <table className="sales-cart-table">
+                <thead>
+                  <tr>
+                    <th className="col-num">#</th>
+                    <th className="col-item">Item</th>
+                    <th className="col-qty">Qty</th>
+                    <th className="col-price">Price</th>
+                    <th className="col-actions" aria-label="Remove" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {cart.map((x, idx) => {
+                    const lineTotal = moneySub(moneyTimesQty(x.price, x.quantity), x.discount);
+                    return (
+                      <tr className="sales-cart-row" key={x.line_id}>
+                        <td className="col-num">{idx + 1}</td>
+                        <td className="col-item">
+                          <div className="line-name">{x.description}</div>
+                          <div className="line-meta">
+                            <span>{x.item_code}</span>
+                            {Number(x.discount) > 0 && <span className="line-disc-badge">Disc. Rs. {money(x.discount)}</span>}
+                          </div>
+                          {isUnitTrackedItem(x) && (
+                            <div className={`line-serial ${x.serialized_unit_id ? '' : 'missing'}`}>
+                              {x.serialized_unit_id ? (
+                                <>
+                                  <span className="unit-code-chip">
+                                    {trackingMethodOf(x) === 'IMEI' ? `IMEI: ${x.serial_number}` : x.serial_number}
+                                  </span>
+                                  <button type="button" className="btn-ghost btn-sm line-unit-action" onClick={() => setUnitPickerLineId(x.line_id)}>Replace</button>
+                                  <button type="button" className="btn-ghost btn-sm line-unit-action" onClick={() => clearLineUnit(x.line_id)}>Remove</button>
+                                </>
+                              ) : (
+                                <>
+                                  <span><Icon name="warning-triangle" size={14} /> {trackingMethodOf(x) === 'IMEI' ? 'IMEI required — scan now' : 'Unit required'}</span>
+                                  <button type="button" className="btn-secondary btn-sm line-unit-action" onClick={() => setUnitPickerLineId(x.line_id)}>Select Unit</button>
+                                </>
                               )}
                             </div>
-                          ) : (
-                            <button type="button" className="btn-sm" onClick={() => setUnitPickerLineId(x.line_id)}>
-                              Select FIFO-next unit instead
-                            </button>
                           )}
-                        </div>
-                      )}
-                    </div>
-                    <div className="line-total">Rs. {moneySub(moneyTimesQty(x.price, x.quantity), x.discount)}</div>
-                    <button type="button" className="line-remove" aria-label={`Remove ${x.description}`} onClick={() => setCart(c => c.filter(y => y.line_id !== x.line_id))}><Icon name="close-x" size={14} /></button>
-                  </div>
-                  <div className="line-controls">
-                    <label>Qty <input
-                      id={`qty-${x.line_id}`}
-                      type="number"
-                      min="1"
-                      step="1"
-                      value={x.quantity}
-                      disabled={isUnitTrackedItem(x)}
-                      onChange={e => {
-                        const raw = e.target.value;
-                        if (raw === '') { edit(x.line_id, 'quantity', '1'); return; }
-                        const n = parseInt(raw, 10);
-                        if (!Number.isFinite(n) || n < 1) { edit(x.line_id, 'quantity', '1'); return; }
-                        edit(x.line_id, 'quantity', String(n));
-                      }}
-                      onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); searchInputRef.current?.focus(); } }}
-                      onWheel={e => e.currentTarget.blur()}
-                    /></label>
-                    <label>Unit price <input type="number" min="0" step=".01" value={x.price} onChange={e => edit(x.line_id, 'price', e.target.value)} onWheel={(e) => e.currentTarget.blur()} /></label>
-                    <label>
-                      {posPrefs.default_discount_method === 'BOTH' ? (
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                          Disc.
-                          <select
-                            aria-label={`Discount mode for ${x.description}`}
-                            value={effectiveLineDiscMode(x.line_id)}
+                          {isUnitTrackedItem(x) && x.serialized_unit_id && x.unit_is_fifo_next === false && (
+                            <div className="unit-fifo-warning" role="alert">
+                              <div><Icon name="warning-triangle" size={14} /> This unit is not the FIFO-next unit.</div>
+                              {isAdmin ? (
+                                <div className="unit-override-controls">
+                                  <label className="check">
+                                    <input
+                                      type="checkbox"
+                                      checked={!!x.unit_override}
+                                      onChange={e => patchUnitOverride(x.line_id, { unit_override: e.target.checked })}
+                                    />
+                                    Continue with override
+                                  </label>
+                                  {x.unit_override && (
+                                    <input
+                                      aria-label="Override reason"
+                                      placeholder="Override reason"
+                                      value={x.unit_override_reason || ''}
+                                      onChange={e => patchUnitOverride(x.line_id, { unit_override_reason: e.target.value })}
+                                    />
+                                  )}
+                                </div>
+                              ) : (
+                                <button type="button" className="btn-secondary btn-sm" onClick={() => setUnitPickerLineId(x.line_id)}>
+                                  Select FIFO-next unit instead
+                                </button>
+                              )}
+                            </div>
+                          )}
+                          <div className="line-warranty-row">
+                            <label>
+                              <span>Warranty</span>
+                              <select
+                                aria-label={`Warranty for ${x.description}`}
+                                value={x.warranty_override?.warranty_type || 'DEFAULT'}
+                                onChange={e => setWarrantyOverride(x.line_id, e.target.value)}
+                              >
+                                <option value="DEFAULT">Default</option>
+                                <option value="NONE">None</option>
+                                <option value="DAYS">Days</option>
+                                <option value="MONTHS">Months</option>
+                                <option value="CHECKING ONLY">Checking Only</option>
+                                <option value="CUSTOM">Custom</option>
+                              </select>
+                            </label>
+                            {(x.warranty_override?.warranty_type === 'DAYS' || x.warranty_override?.warranty_type === 'MONTHS') && (
+                              <input
+                                type="number"
+                                min="1"
+                                step="1"
+                                aria-label={`Warranty duration for ${x.description}`}
+                                placeholder="Duration"
+                                className="line-warranty-duration"
+                                value={x.warranty_override?.duration_value || ''}
+                                onChange={e => setCart(c => c.map(y => y.line_id === x.line_id ? { ...y, warranty_override: { ...y.warranty_override!, duration_value: Number(e.target.value) || null } } : y))}
+                                onWheel={(e) => e.currentTarget.blur()}
+                              />
+                            )}
+                            {x.warranty_override?.warranty_type === 'CUSTOM' && (
+                              <input
+                                type="text"
+                                aria-label={`Warranty rule for ${x.description}`}
+                                placeholder="e.g. 45 DAYS"
+                                className="line-warranty-rule"
+                                value={x.warranty_override?.custom_rule || ''}
+                                onChange={e => setCart(c => c.map(y => y.line_id === x.line_id ? { ...y, warranty_override: { ...y.warranty_override!, custom_rule: e.target.value } } : y))}
+                              />
+                            )}
+                          </div>
+                        </td>
+                        <td className="col-qty">
+                          <input
+                            id={`qty-${x.line_id}`}
+                            type="number"
+                            min="1"
+                            step="1"
+                            aria-label={`Quantity for ${x.description}`}
+                            className="cart-cell-input cart-qty-input"
+                            value={x.quantity}
+                            disabled={isUnitTrackedItem(x)}
                             onChange={e => {
-                              const mode = e.target.value as 'RS' | 'PERCENT';
-                              setLineDiscModes(prev => ({ ...prev, [x.line_id]: mode }));
+                              const raw = e.target.value;
+                              if (raw === '') { edit(x.line_id, 'quantity', '1'); return; }
+                              const n = parseInt(raw, 10);
+                              if (!Number.isFinite(n) || n < 1) { edit(x.line_id, 'quantity', '1'); return; }
+                              edit(x.line_id, 'quantity', String(n));
                             }}
-                            style={{ padding: '1px 4px', fontSize: 'var(--text-xs)' }}
-                          >
-                            <option value="RS">Rs</option>
-                            <option value="PERCENT">%</option>
-                          </select>
-                        </span>
-                      ) : effectiveLineDiscMode(x.line_id) === 'PERCENT' ? 'Disc. (%)' : 'Disc.'}
-                      {effectiveLineDiscMode(x.line_id) === 'PERCENT' ? (
-                        <input
-                          type="number"
-                          min="0"
-                          max="100"
-                          step=".1"
-                          value={lineDiscPercents[x.line_id] ?? ''}
-                          onChange={e => {
-                            const raw = e.target.value;
-                            setLineDiscPercents(prev => ({ ...prev, [x.line_id]: raw }));
-                            const pct = Math.min(100, Math.max(0, Number(raw || 0)));
-                            const base = Number(x.price || 0) * Number(x.quantity || 0);
-                            edit(x.line_id, 'discount', ((base * pct) / 100).toFixed(2));
-                          }}
-                          onWheel={(e) => e.currentTarget.blur()}
-                        />
-                      ) : (
-                        <input
-                          type="number"
-                          min="0"
-                          step=".01"
-                          value={x.discount}
-                          onChange={e => edit(x.line_id, 'discount', e.target.value)}
-                          onWheel={(e) => e.currentTarget.blur()}
-                        />
-                      )}
-                    </label>
-                    <label>Warranty <select value={x.warranty_override?.warranty_type || 'DEFAULT'} onChange={e => setWarrantyOverride(x.line_id, e.target.value)}>
-                      <option value="DEFAULT">Default</option>
-                      <option value="NONE">None</option>
-                      <option value="DAYS">Days</option>
-                      <option value="MONTHS">Months</option>
-                      <option value="CHECKING ONLY">Checking Only</option>
-                      <option value="CUSTOM">Custom</option>
-                    </select></label>
-                    {(x.warranty_override?.warranty_type === 'DAYS' || x.warranty_override?.warranty_type === 'MONTHS') && (
-                      <label>Duration <input type="number" min="1" step="1" value={x.warranty_override?.duration_value || ''} onChange={e => setCart(c => c.map(y => y.line_id === x.line_id ? { ...y, warranty_override: { ...y.warranty_override!, duration_value: Number(e.target.value) || null } } : y))} style={{ flexShrink: 0, width: 90 }} onWheel={(e) => e.currentTarget.blur()} /></label>
-                    )}
-                    {x.warranty_override?.warranty_type === 'CUSTOM' && (
-                      <label>Rule <input type="text" placeholder="e.g. 45 DAYS" value={x.warranty_override?.custom_rule || ''} onChange={e => setCart(c => c.map(y => y.line_id === x.line_id ? { ...y, warranty_override: { ...y.warranty_override!, custom_rule: e.target.value } } : y))} style={{ flexShrink: 0, width: 200, minWidth: 200 }} /></label>
-                    )}
-                  </div>
-                </div>
-              ))
-          }
-          <div className="sales-totals">
-            <div className="sales-summary-head">
-              <span className="sales-section-label">Summary</span>
-              <span className="sales-summary-count">{cart.length} {cart.length === 1 ? 'line' : 'lines'}</span>
+                            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); searchInputRef.current?.focus(); } }}
+                            onWheel={e => e.currentTarget.blur()}
+                          />
+                        </td>
+                        <td className="col-price">
+                          <input
+                            type="number"
+                            min="0"
+                            step=".01"
+                            aria-label={`Unit price for ${x.description}`}
+                            className="cart-cell-input cart-price-input"
+                            value={x.price}
+                            onChange={e => edit(x.line_id, 'price', e.target.value)}
+                            onWheel={(e) => e.currentTarget.blur()}
+                          />
+                          <div className="line-total">Rs. {money(lineTotal)}</div>
+                        </td>
+                        <td className="col-actions">
+                          <button
+                            type="button"
+                            className="line-remove"
+                            aria-label={`Remove ${x.description}`}
+                            onClick={() => removeCartLine(x.line_id)}
+                          ><Icon name="close-x" size={14} /></button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
-            <div className="subtotal-row"><span>Subtotal</span><span>Rs. {money(moneyAdd(total, totalDiscount))}</span></div>
-            <div className="subtotal-row"><span>Discount</span><span>Rs. {money(totalDiscount)}</span></div>
-          </div>
+          )}
         </div>
 
-        <div className="sales-panel">
-          <div className="sales-panel-header"><h3>Payment</h3></div>
-
-          <div className={`payment-method ${Number(cash) > 0 ? 'active' : ''}${defaultPaymentMethod === 'CASH' ? ' is-default' : ''}`}>
-            <label><Icon name="cash" size={15} /> Cash (customer gives) <span>Rs.</span></label>
-            <input
-              ref={cashInputRef}
-              type="text"
-              inputMode="decimal"
-              value={cash}
-              onChange={e => { const v = e.target.value; if (v === '' || moneyInputPattern.test(v)) setCash(v); }}
-              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleCompleteSale(); } }}
-              placeholder="0.00"
-            />
-          </div>
-          <div className={`payment-method ${Number(card) > 0 ? 'active' : ''}${defaultPaymentMethod === 'CARD' ? ' is-default' : ''}`}>
-            <label><Icon name="card" size={15} /> Card <span>Rs.</span></label>
-            <input ref={cardInputRef} type="text" inputMode="decimal" value={card} onChange={e => { const v = e.target.value; if (v === '' || moneyInputPattern.test(v)) setCard(v); }} placeholder="0.00" />
-          </div>
-          <div className={`payment-method ${Number(online) > 0 ? 'active' : ''}${defaultPaymentMethod === 'ONLINE' ? ' is-default' : ''}`}>
-            <label><Icon name="bank" size={15} /> Online <span>Rs.</span></label>
-            <input ref={onlineInputRef} type="text" inputMode="decimal" value={online} onChange={e => { const v = e.target.value; if (v === '' || moneyInputPattern.test(v)) setOnline(v); }} placeholder="0.00" />
+        <div className="sales-panel sales-payment-panel">
+          <div className="sales-panel-header">
+            <h3>PAYMENT</h3>
           </div>
 
-          {changeDue > 0 && (
-            <div className="sales-change-due">
-              <span>CHANGE TO GIVE</span>
-              <span className="amount">Rs. {money(changeDue.toFixed(2))}</span>
+          <div className={`sales-totals sales-payment-summary${cartEmpty ? ' is-disabled' : ''}`}>
+            <div className="subtotal-row">
+              <span>Subtotal</span>
+              <span className="tabular">Rs. {money(grossSubtotal)}</span>
+            </div>
+
+            <div className="sales-discount-block">
+              <label htmlFor="pos-bill-discount-rs" className="sales-discount-label">Discount</label>
+              {posPrefs.default_discount_method === 'BOTH' ? (
+                <div className="sales-discount-both">
+                  <div className="sales-discount-input-group">
+                    <span className="sales-discount-prefix">Rs</span>
+                    <input
+                      id="pos-bill-discount-rs"
+                      type="text"
+                      inputMode="decimal"
+                      disabled={cartEmpty || busy}
+                      value={billDiscountRs}
+                      onChange={e => handleBillDiscountRsChange(e.target.value)}
+                      placeholder="0.00"
+                    />
+                  </div>
+                  <div className="sales-discount-input-group">
+                    <input
+                      id="pos-bill-discount-pct"
+                      type="text"
+                      inputMode="decimal"
+                      aria-label="Discount percentage"
+                      disabled={cartEmpty || busy}
+                      value={billDiscountPct}
+                      onChange={e => handleBillDiscountPctChange(e.target.value)}
+                      placeholder="0"
+                    />
+                    <span className="sales-discount-prefix">%</span>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="sales-discount-input-group">
+                    {billDiscountMode === 'RS' && <span className="sales-discount-prefix">Rs</span>}
+                    <input
+                      id="pos-bill-discount-rs"
+                      type="text"
+                      inputMode="decimal"
+                      aria-label={billDiscountMode === 'PERCENT' ? 'Discount percentage' : 'Discount amount'}
+                      disabled={cartEmpty || busy}
+                      value={billDiscountMode === 'PERCENT' ? billDiscountPct : billDiscountRs}
+                      onChange={e => billDiscountMode === 'PERCENT'
+                        ? handleBillDiscountPctChange(e.target.value)
+                        : handleBillDiscountRsChange(e.target.value)}
+                      placeholder={billDiscountMode === 'PERCENT' ? '0' : '0.00'}
+                    />
+                    {billDiscountMode === 'PERCENT' && <span className="sales-discount-prefix">%</span>}
+                  </div>
+                  <div className="sales-discount-modes" role="radiogroup" aria-label="Discount mode">
+                    <label className={`sales-mode-radio${billDiscountMode === 'RS' ? ' is-active' : ''}`}>
+                      <input
+                        type="radio"
+                        name="pos-discount-mode"
+                        value="RS"
+                        checked={billDiscountMode === 'RS'}
+                        disabled={cartEmpty || busy}
+                        onChange={() => handleDiscountModeChange('RS')}
+                      />
+                      <span>Rs</span>
+                    </label>
+                    <label className={`sales-mode-radio${billDiscountMode === 'PERCENT' ? ' is-active' : ''}`}>
+                      <input
+                        type="radio"
+                        name="pos-discount-mode"
+                        value="PERCENT"
+                        checked={billDiscountMode === 'PERCENT'}
+                        disabled={cartEmpty || busy}
+                        onChange={() => handleDiscountModeChange('PERCENT')}
+                      />
+                      <span>%</span>
+                    </label>
+                  </div>
+                </>
+              )}
+              {discountExceedsSubtotal && (
+                <small className="field-error">Discount cannot exceed subtotal.</small>
+              )}
+            </div>
+
+            <div className="total-row">
+              <span>TOTAL</span>
+              <span className="amount">Rs. {money(total)}</span>
+            </div>
+          </div>
+
+          <div className={`sales-method-section${cartEmpty ? ' is-disabled' : ''}`}>
+            <div className="sales-section-label">Payment method</div>
+            <div className="sales-method-radios" role="radiogroup" aria-label="Payment method">
+              {(['CASH', 'CARD', 'ONLINE'] as PaymentMethodPref[]).map((method) => {
+                const label = method === 'CASH' ? 'Cash' : method === 'CARD' ? 'Card' : 'Online';
+                const icon = method === 'CASH' ? 'cash' : method === 'CARD' ? 'card' : 'bank';
+                const active = !splitMode && paymentMethod === method;
+                const isDefault = defaultPaymentMethod === method;
+                return (
+                  <label
+                    key={method}
+                    className={`sales-method-option${active ? ' is-active' : ''}${isDefault ? ' is-default' : ''}`}
+                  >
+                    <input
+                      type="radio"
+                      name="pos-payment-method"
+                      value={method}
+                      checked={active}
+                      disabled={cartEmpty || busy}
+                      onChange={() => handleSelectPaymentMethod(method)}
+                    />
+                    <Icon name={icon} size={15} />
+                    <span>{label}</span>
+                  </label>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              className="btn-ghost btn-sm sales-split-toggle"
+              disabled={cartEmpty || busy}
+              onClick={toggleSplitMode}
+            >
+              {splitMode ? 'Single Payment' : '+ Split Payment'}
+            </button>
+          </div>
+
+          {!splitMode && showCashReceived && (
+            <div className={`payment-method sales-cash-box${Number(cash) > 0 ? ' active' : ''}${defaultPaymentMethod === 'CASH' ? ' is-default' : ''}`}>
+              <label htmlFor="pos-cash-received"><Icon name="cash" size={15} /> Cash received <span>Rs.</span></label>
+              <input
+                id="pos-cash-received"
+                ref={cashInputRef}
+                type="text"
+                inputMode="decimal"
+                disabled={cartEmpty || busy}
+                value={cash}
+                onChange={e => { const v = e.target.value; if (v === '' || moneyInputPattern.test(v)) setCash(v); }}
+                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleCompleteSale(); } }}
+                placeholder="0.00"
+              />
+              <div className="sales-change-row">
+                <span>Change</span>
+                <b className="sales-change-amount">Rs. {money(changeDue.toFixed(2))}</b>
+              </div>
             </div>
           )}
 
-          {cart.length > 0 && (
+          {splitMode && (
+            <div className="sales-split-rows">
+              <div className={`payment-method${Number(cash) > 0 ? ' active' : ''}${defaultPaymentMethod === 'CASH' ? ' is-default' : ''}`}>
+                <label htmlFor="pos-split-cash"><Icon name="cash" size={15} /> Cash <span>Rs.</span></label>
+                <input
+                  id="pos-split-cash"
+                  ref={cashInputRef}
+                  type="text"
+                  inputMode="decimal"
+                  disabled={cartEmpty || busy}
+                  value={cash}
+                  onChange={e => { const v = e.target.value; if (v === '' || moneyInputPattern.test(v)) setCash(v); }}
+                  onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleCompleteSale(); } }}
+                  placeholder="0.00"
+                />
+              </div>
+              <div className={`payment-method${Number(card) > 0 ? ' active' : ''}${defaultPaymentMethod === 'CARD' ? ' is-default' : ''}`}>
+                <label htmlFor="pos-split-card"><Icon name="card" size={15} /> Card <span>Rs.</span></label>
+                <input
+                  id="pos-split-card"
+                  ref={cardInputRef}
+                  type="text"
+                  inputMode="decimal"
+                  disabled={cartEmpty || busy}
+                  value={card}
+                  onChange={e => { const v = e.target.value; if (v === '' || moneyInputPattern.test(v)) setCard(v); }}
+                  placeholder="0.00"
+                />
+              </div>
+              <div className={`payment-method${Number(online) > 0 ? ' active' : ''}${defaultPaymentMethod === 'ONLINE' ? ' is-default' : ''}`}>
+                <label htmlFor="pos-split-online"><Icon name="bank" size={15} /> Online <span>Rs.</span></label>
+                <input
+                  id="pos-split-online"
+                  ref={onlineInputRef}
+                  type="text"
+                  inputMode="decimal"
+                  disabled={cartEmpty || busy}
+                  value={online}
+                  onChange={e => { const v = e.target.value; if (v === '' || moneyInputPattern.test(v)) setOnline(v); }}
+                  placeholder="0.00"
+                />
+              </div>
+              {Number(cash) > 0 && changeDue > 0 && (
+                <div className="sales-change-due">
+                  <span>Change</span>
+                  <span className="amount">Rs. {money(changeDue.toFixed(2))}</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {!cartEmpty && (splitMode || paymentMethod === 'CASH') && (
             <div className={`sales-paid-status ${isFullyPaid ? 'complete' : ''}`}>
               <span>{isFullyPaid ? <><Icon name="success-check" size={14} /> Paid in full</> : 'Remaining'}</span>
               <span>Rs. {money((isFullyPaid ? totalPaid : remaining).toFixed(2))} / Rs. {money(total)}</span>
@@ -1397,55 +1781,62 @@ useEffect(() => {
           )}
 
           {isAdmin && (
-            <div className="sales-admin-row">
-              <label><input type="checkbox" checked={credit} onChange={e => { setCredit(e.target.checked); if (e.target.checked && !customer) setPickerOpen(true); }} /> Credit Sale</label>
-            </div>
-          )}
-
-          {isAdmin && (
-            <div className="sales-admin-row">
-              <label><input type="checkbox" checked={!!saleDateTime} onChange={e => {
-                if (e.target.checked) {
-                  const now = nowServer();
-                  const pad = (n:number) => String(n).padStart(2, '0');
-                  const local = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
-                  setSaleDateTime(local);
-                } else {
-                  setSaleDateTime('');
-                }
-              }} /> Backdate sale</label>
-              {saleDateTime && <input type="datetime-local" value={saleDateTime} onChange={e => setSaleDateTime(e.target.value)} />}
+            <div className="sales-admin-controls">
+              <label className="sales-admin-check">
+                <input
+                  type="checkbox"
+                  checked={credit}
+                  disabled={cartEmpty || busy}
+                  onChange={e => { setCredit(e.target.checked); if (e.target.checked && !customer) openCustomerPicker('search'); }}
+                />
+                Credit Sale
+              </label>
+              <label className="sales-admin-check">
+                <input
+                  type="checkbox"
+                  checked={!!saleDateTime}
+                  disabled={cartEmpty || busy}
+                  onChange={e => {
+                    if (e.target.checked) {
+                      const now = nowServer();
+                      const pad = (n:number) => String(n).padStart(2, '0');
+                      const local = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+                      setSaleDateTime(local);
+                    } else {
+                      setSaleDateTime('');
+                    }
+                  }}
+                />
+                Backdate sale
+              </label>
+              {saleDateTime && <input type="datetime-local" value={saleDateTime} disabled={cartEmpty || busy} onChange={e => setSaleDateTime(e.target.value)} />}
             </div>
           )}
 
           {credit && (
-            <div className="sales-panel" style={{ background: 'var(--surface-2)', marginTop: 'var(--space-2)' }}>
-              {!customer && <p className="muted" style={{ margin: 0 }}>Credit sale requires a customer. Use “+ Add Customer” above the cart.</p>}
+            <div className="sales-credit-box">
+              {!customer && <p className="muted" style={{ margin: 0 }}>Credit sale requires a customer. Click “Change Customer” to select one.</p>}
               {customer && (
-                <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'center' }}>
-                  <button type="button" onClick={loadCustomerHistory} style={{ padding: 'var(--space-2) var(--space-3)', background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 'var(--radius-sm)', color: 'var(--text)', cursor: 'pointer' }}>Customer History</button>
-                  {customerHistory && <button type="button" onClick={() => setCustomerHistory(null)}>Hide</button>}
+                <div className="button-row">
+                  <button type="button" className="btn-secondary btn-sm" onClick={loadCustomerHistory}>Customer History</button>
+                  {customerHistory && <button type="button" className="btn-ghost btn-sm" onClick={() => setCustomerHistory(null)}>Hide</button>}
                 </div>
               )}
               {customerHistory && (
-                <div style={{ marginTop: 'var(--space-2)', padding: 'var(--space-2)', background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 'var(--radius-sm)' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-1)' }}>
-                    <b>{customerHistory.customer?.name || customerHistory.customer?.contact_no || 'Customer'}</b>
-                  </div>
-                  <div style={{ fontSize: 'var(--text-xs)', color: 'var(--muted)' }}>
-                    Sales: {customerHistory.sales?.length || 0} · Repairs: {customerHistory.repairs?.length || 0} · Warranty: {customerHistory.warranty_claims?.length || 0}
-                  </div>
+                <div className="sales-credit-history">
+                  <b>{customerHistory.customer?.name || customerHistory.customer?.contact_no || 'Customer'}</b>
+                  <span>Sales: {customerHistory.sales?.length || 0} · Repairs: {customerHistory.repairs?.length || 0} · Warranty: {customerHistory.warranty_claims?.length || 0}</span>
                 </div>
               )}
               {isAdmin && customer && (
-                <div style={{ marginTop: 'var(--space-2)', display: 'flex', gap: 'var(--space-2)' }}>
-                  <input type="text" inputMode="decimal" placeholder="Settlement amount" value={settleAmount} onChange={e => { const v = e.target.value; if (v === '' || moneyInputPattern.test(v)) setSettleAmount(v); }} style={{ flex: 1, padding: 'var(--space-2)', border: '1px solid var(--line)', borderRadius: 'var(--radius-sm)', background: 'var(--surface)', color: 'var(--text)' }} />
-                  <select value={settleMethod} onChange={e => setSettleMethod(e.target.value)} style={{ padding: 'var(--space-2)', border: '1px solid var(--line)', borderRadius: 'var(--radius-sm)', background: 'var(--surface)', color: 'var(--text)' }}>
+                <div className="sales-credit-settle">
+                  <input type="text" inputMode="decimal" placeholder="Settlement amount" value={settleAmount} onChange={e => { const v = e.target.value; if (v === '' || moneyInputPattern.test(v)) setSettleAmount(v); }} />
+                  <select value={settleMethod} onChange={e => setSettleMethod(e.target.value)}>
                     <option>CASH</option>
                     <option>CARD</option>
                     <option>ONLINE</option>
                   </select>
-                  <button type="button" disabled={!customer || !settleAmount} onClick={async () => {
+                  <button type="button" className="btn-primary btn-sm" disabled={!customer || !settleAmount} onClick={async () => {
                     try {
                       const r = await api<any>('/settlements', { method: 'POST', body: JSON.stringify({ idempotency_key: settlementKey, customer_id: customer, amount: settleAmount, payment_method: settleMethod }) });
                       notifyCashChanged();
@@ -1454,23 +1845,30 @@ useEffect(() => {
                       alert(`Settlement ${r.proof_no} recorded · Remaining Rs. ${money(r.remaining_outstanding)}`);
                       await api(`/documents/SETTLEMENT/${r.settlement_id}/reprint`, { method: 'POST' });
                     } catch (e) { onError((e as Error).message); }
-                  }} style={{ padding: 'var(--space-2) var(--space-3)', background: 'var(--accent)', color: '#fff', border: 0, borderRadius: 'var(--radius-sm)', cursor: (customer && settleAmount) ? 'pointer' : 'not-allowed', fontWeight: 600 }}>Settle</button>
+                  }}>Settle</button>
                 </div>
               )}
             </div>
           )}
 
           <div className="sales-doc-row">
-            <select value={doc} onChange={e => setDoc(e.target.value as DocType)}>
+            <select value={doc} disabled={cartEmpty || busy} onChange={e => setDoc(e.target.value as DocType)} aria-label="Receipt document type">
               <option value="SYSTEM_PRINTED">Thermal Receipt</option>
               <option value="MANUAL">Manual Invoice</option>
               <option value="NO_PRINT">No Print</option>
             </select>
-            {doc === 'MANUAL' && <input placeholder="Handwritten invoice reference" value={manualRef} onChange={e => setManualRef(e.target.value)} style={{ flex: 1, padding: 'var(--space-2)', border: '1px solid var(--line)', borderRadius: 'var(--radius-sm)', background: 'var(--surface)', color: 'var(--text)' }} />}
+            {doc === 'MANUAL' && (
+              <input
+                placeholder="Handwritten invoice reference"
+                value={manualRef}
+                disabled={cartEmpty || busy}
+                onChange={e => setManualRef(e.target.value)}
+              />
+            )}
           </div>
 
           {pendingApproval && (
-            <div className="approval-box" style={{ marginTop: 'var(--space-2)' }}>
+            <div className="approval-box">
               <b>Discount approval</b>
               <span>Request: {pendingApproval.approval_action_id}</span>
               <label>Approved approval ID<input value={approvalId} onChange={e => setApprovalId(e.target.value)} placeholder="Paste approved approval_id" /></label>
@@ -1478,34 +1876,50 @@ useEffect(() => {
             </div>
           )}
 
-        </div>
-
-        <div className="sales-sticky-footer">
-          <div className="sales-total">
-            <span className="label">Total Due</span>
-            <span className="amount">Rs. {money(total)}</span>
-          </div>
-          {canHoldSale && cart.length > 0 && (
+          <div className="sales-payment-actions">
             <button
               type="button"
-              className="btn-secondary btn-md sales-hold-btn"
-              disabled={busy}
-              onClick={() => void holdSale()}
+              className="sales-complete-btn btn-primary btn-lg"
+              disabled={cartEmpty || busy || discountExceedsSubtotal || (credit && !customer) || (!credit && !isFullyPaid)}
+              onClick={handleCompleteSale}
             >
-              <span>Hold Sale</span>
+              <span>{busy ? 'Processing…' : credit ? 'COMPLETE CREDIT SALE' : 'COMPLETE SALE'}</span>
+              {!busy && <span className="sales-complete-hint"><kbd>Enter</kbd></span>}
             </button>
-          )}
-          <button className="sales-complete-btn btn-primary btn-lg" disabled={!cart.length || busy || (credit && !customer) || (!credit && !isFullyPaid)} onClick={handleCompleteSale}>
-            <span>{busy ? 'Processing…' : credit ? 'Complete Credit Sale' : 'Complete Sale'}</span>
-            {!busy && <span className="sales-complete-hint"><kbd>Enter</kbd></span>}
-          </button>
+            {canHoldSale && !cartEmpty && (
+              <button
+                type="button"
+                className="btn-secondary btn-md sales-hold-btn"
+                disabled={busy}
+                onClick={() => void holdSale()}
+              >
+                Hold Sale
+              </button>
+            )}
+            {canHoldSale && (
+              <button
+                type="button"
+                className="btn-ghost btn-md sales-held-btn"
+                onClick={() => setHeldOpen(true)}
+              >
+                Held ({heldCount})
+              </button>
+            )}
+          </div>
         </div>
       </div>
+
       {pickerOpen && (
         <CustomerPickerModal
+          selectedCustomerId={customer || null}
+          initialView={pickerMode}
           onSelect={(picked) => {
-            setCustomer(picked.customer_id);
-            setSelectedCustomer(picked);
+            if (!picked) {
+              clearCustomer();
+            } else {
+              setCustomer(picked.customer_id);
+              setSelectedCustomer(picked);
+            }
           }}
           onClose={() => setPickerOpen(false)}
         />
