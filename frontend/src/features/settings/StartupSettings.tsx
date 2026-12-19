@@ -5,7 +5,7 @@ import {
   isEnabled as isTauriAutostartEnabled,
 } from '@tauri-apps/plugin-autostart';
 import { apiLocal } from '../../api/client';
-import { isTauriEnvironment } from '../../services/discovery';
+import { getInjectedMachineRole, getMachineRole, isTauriEnvironment, type MachineRole } from '../../services/discovery';
 import { Icon } from '../../components/Icon';
 import { toast } from '../../ui/toast';
 import type { AutostartStatus } from '../../services/systemStatus';
@@ -22,6 +22,7 @@ const inputStyle: React.CSSProperties = {
 
 export function StartupSettings({ isAdmin }: { isAdmin: boolean }) {
   const [status, setStatus] = useState<AutostartStatus | null>(null);
+  const [localRole, setLocalRole] = useState<MachineRole>(() => getInjectedMachineRole());
   const [tauriEnabled, setTauriEnabled] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -35,6 +36,8 @@ export function StartupSettings({ isAdmin }: { isAdmin: boolean }) {
     try {
       setLoading(true);
       setLoadError('');
+      const resolvedLocalRole = await getMachineRole();
+      setLocalRole(resolvedLocalRole);
       const next = await apiLocal<AutostartStatus>('/system/autostart');
       setStatus(next);
       if (isTauriEnvironment()) {
@@ -158,7 +161,9 @@ export function StartupSettings({ isAdmin }: { isAdmin: boolean }) {
     );
   }
 
-  const isServer = status.machine_role === 'SERVER';
+  const isServer = localRole !== 'UNKNOWN'
+    ? localRole === 'SERVER'
+    : status.machine_role === 'SERVER';
   const supported = status.supported;
   const inTauri = isTauriEnvironment();
   const tauriOn = tauriEnabled === true;

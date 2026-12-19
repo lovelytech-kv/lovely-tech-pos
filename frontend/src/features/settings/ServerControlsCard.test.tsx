@@ -206,4 +206,15 @@ describe('Chunk 14 — ServerControlsCard', () => {
     });
     expect(screen.getByTestId('server-backend-status')).toHaveTextContent('Stopped');
   });
+
+  it('BUG 32: hides Server Controls when local role is UNKNOWN even if identity returns SERVER', async () => {
+    delete (window as Window & { __LTPOS_ROLE__?: string }).__LTPOS_ROLE__;
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === 'get_machine_role') return 'UNKNOWN';
+      return undefined;
+    });
+    const { container } = render(<ServerControlsCard isAdmin />);
+    await waitFor(() => expect(container.firstChild).toBeNull());
+    expect(screen.queryByRole('heading', { name: 'Server Controls' })).not.toBeInTheDocument();
+  });
 });

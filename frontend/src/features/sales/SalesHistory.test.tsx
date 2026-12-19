@@ -158,4 +158,67 @@ describe('Chunk 13b-3 — Sales History redesign', () => {
 
     await waitFor(() => expect(requests.some(([path, method]) => path.includes('/void?') && method === 'POST')).toBe(true));
   });
+
+  it('BUG 54: computes subtotal/discount from lines when omitted and shows unit chip', async () => {
+    apiMock.mockImplementation(async (path: string) => {
+      if (path === '/permissions/mine') return [{ code: 'RETURN_CREATE' }];
+      if (path.startsWith('/sales?')) return { items: [sale], total: 1, has_more: false };
+      if (path === '/sales/INV-000123') {
+        return {
+          ...detail,
+          subtotal: undefined,
+          discount_total: undefined,
+          grand_total: '1850.00',
+          cash_amount: '1000.00',
+          card_amount: '850.00',
+          lines: [{
+            sale_line_id: 'line-1',
+            item_id: 'item-1',
+            item_code: 'DSP-1',
+            description: 'Samsung M02 Display',
+            quantity: '2',
+            unit_price: '1000.00',
+            discount: '150.00',
+            final_total: '1850.00',
+            serialized_unit_id: 'unit-1',
+            serial_number: 'DSP00042',
+          }],
+        };
+      }
+      return {};
+    });
+
+    render(
+      <ModalProvider>
+        <SalesHistory isAdmin user={{ display_name: 'Admin User', role: 'ADMIN', branch_id: 'branch-1' }} onError={vi.fn()} onNavigate={vi.fn()} />
+      </ModalProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole('row', { name: 'View sale INV-000123' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Sale details for INV-000123' });
+    expect(within(dialog).getByText('DSP00042')).toBeInTheDocument();
+    expect(within(dialog).getByText('Rs. 2000.00')).toBeInTheDocument();
+    expect(within(dialog).getAllByText('Rs. 150.00').length).toBeGreaterThan(0);
+    expect(within(dialog).getByText('CASH')).toBeInTheDocument();
+    expect(within(dialog).getByText('CARD')).toBeInTheDocument();
+  });
+
+  it('BUG 54: shows explicit empty message when no line items are returned', async () => {
+    apiMock.mockImplementation(async (path: string) => {
+      if (path === '/permissions/mine') return [{ code: 'RETURN_CREATE' }];
+      if (path.startsWith('/sales?')) return { items: [sale], total: 1, has_more: false };
+      if (path === '/sales/INV-000123') return { ...detail, lines: [] };
+      return {};
+    });
+
+    render(
+      <ModalProvider>
+        <SalesHistory isAdmin user={{ display_name: 'Admin User', role: 'ADMIN', branch_id: 'branch-1' }} onError={vi.fn()} onNavigate={vi.fn()} />
+      </ModalProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole('row', { name: 'View sale INV-000123' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Sale details for INV-000123' });
+    expect(within(dialog).getByText('No line items recorded')).toBeInTheDocument();
+  });
 });

@@ -48,9 +48,13 @@ import { Modal } from './ui/Modal';
 import { SetupWizard } from './features/setup/SetupWizard';
 import './styles.css';
 
-class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { error: Error | null }> {
+export class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
-  static getDerivedStateFromError(error: Error) { return { error }; }
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
   componentDidCatch(error: Error, info: React.ErrorInfo) {
     logger.error('unhandled render error', { error });
     reportError({
@@ -59,19 +63,91 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { err
       context: { component_stack: (info.componentStack || '').slice(0, 2000) },
     });
   }
+
   render() {
     if (!this.state.error) return this.props.children;
     const e = this.state.error;
     return (
-      <div style={{ padding: 24, color: '#fff', background: '#111', minHeight: '100%', fontFamily: 'sans-serif' }}>
-        <h2 style={{ color: '#ff4d4d' }}>Something went wrong</h2>
-        <p>Please send a photo/screenshot of this screen to the developer.</p>
-        <pre style={{ whiteSpace: 'pre-wrap', background: '#222', padding: 12, borderRadius: 8 }}>
-          {e.message}{'\n\n'}{(e.stack || '').slice(0, 1500)}
-        </pre>
-        <button onClick={() => { logout(); window.location.reload(); }}>
-          Clear saved session and reload
-        </button>
+      <div
+        role="alert"
+        style={{
+          minHeight: '100vh',
+          display: 'grid',
+          placeItems: 'center',
+          padding: 24,
+          background: '#111827',
+          color: '#f9fafb',
+          fontFamily: 'system-ui, -apple-system, sans-serif',
+        }}
+      >
+        <div
+          style={{
+            width: 'min(560px, 100%)',
+            background: '#1f2937',
+            border: '1px solid #374151',
+            borderRadius: 12,
+            padding: 24,
+            display: 'grid',
+            gap: 12,
+          }}
+        >
+          <h2 style={{ margin: 0, color: '#f87171', fontSize: 20 }}>Something went wrong</h2>
+          <p style={{ margin: 0, color: '#d1d5db', fontSize: 14, lineHeight: 1.5 }}>
+            An unexpected display error occurred. Click Reload to recover, or share the error details below with support.
+          </p>
+          <pre
+            style={{
+              margin: 0,
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word',
+              background: '#111827',
+              color: '#fca5a5',
+              padding: 12,
+              borderRadius: 8,
+              fontSize: 12,
+              maxHeight: 220,
+              overflow: 'auto',
+            }}
+          >
+            {e.message}
+            {e.stack ? `\n\n${e.stack.slice(0, 1500)}` : ''}
+          </pre>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              style={{
+                padding: '8px 16px',
+                borderRadius: 8,
+                border: 0,
+                background: '#df3b32',
+                color: '#fff',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Reload
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                logout();
+                window.location.reload();
+              }}
+              style={{
+                padding: '8px 16px',
+                borderRadius: 8,
+                border: '1px solid #4b5563',
+                background: 'transparent',
+                color: '#e5e7eb',
+                fontWeight: 500,
+                cursor: 'pointer',
+              }}
+            >
+              Clear saved session and reload
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
@@ -520,23 +596,25 @@ function App() {
   );
 }
 
-installErrorReporting();
-
-createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <ErrorBoundary>
-      <ThemeProvider>
-        <ShopProvider>
-          <ModalProvider>
-            <AppChrome>
-              <App />
-            </AppChrome>
-            <ServerStatusBanner />
-            <ClockDriftBanner />
-            <ToastContainer />
-          </ModalProvider>
-        </ShopProvider>
-      </ThemeProvider>
-    </ErrorBoundary>
-  </React.StrictMode>
-);
+const rootEl = typeof document !== 'undefined' ? document.getElementById('root') : null;
+if (rootEl) {
+  installErrorReporting();
+  createRoot(rootEl).render(
+    <React.StrictMode>
+      <ErrorBoundary>
+        <ThemeProvider>
+          <ShopProvider>
+            <ModalProvider>
+              <AppChrome>
+                <App />
+              </AppChrome>
+              <ServerStatusBanner />
+              <ClockDriftBanner />
+              <ToastContainer />
+            </ModalProvider>
+          </ShopProvider>
+        </ThemeProvider>
+      </ErrorBoundary>
+    </React.StrictMode>
+  );
+}
