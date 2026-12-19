@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import db_session, require_permission
 from app.core.time import local_date, local_day_bounds, today_local
+from app.models.inventory import SerializedUnit
 from app.models.master import Item, User
 from app.models.sales import Customer, Payment, Return, ReturnLine, Sale, SaleLine
 from app.models.security import ApprovalRequest, AuditLog
@@ -596,9 +597,17 @@ def get_sale_detail(sale_id: str, user: User = Depends(require_permission("RETUR
         cash_amount, card_amount, online_amount, balance_amount = calculate_payment_breakdown(
             payment_rows, sale.grand_total, legacy_total=amount_paid
         )
+    unit_ids = [line.serialized_unit_id for line, _item in lines if line.serialized_unit_id is not None]
+    unit_map: dict[uuid.UUID, str] = {}
+    if unit_ids:
+        unit_rows = db.execute(
+            select(SerializedUnit.id, SerializedUnit.serial_number).where(SerializedUnit.id.in_(unit_ids))
+        ).all()
+        unit_map = {uid: serial for uid, serial in unit_rows}
     warranties = _warranty_map(db, [line.id for line, _item in lines])
     return {
         "sale_id": str(sale.id), "invoice_no": sale.invoice_no, "sale_datetime": sale.sale_datetime,
+        "subtotal": sale.subtotal, "discount_total": sale.discount_total,
         "grand_total": sale.grand_total, "amount_paid": amount_paid,
         "tendered_amount": tendered_amount, "version": sale.version,
         "cash_amount": cash_amount, "card_amount": card_amount,
@@ -612,6 +621,7 @@ def get_sale_detail(sale_id: str, user: User = Depends(require_permission("RETUR
                    "description": item.description, "quantity": line.quantity, "unit_price": line.unit_price,
                    "discount": line.discount, "final_total": line.final_total,
                    "serialized_unit_id": str(line.serialized_unit_id) if line.serialized_unit_id else None,
+                   "serial_number": unit_map.get(line.serialized_unit_id) if line.serialized_unit_id else None,
                    **_warranty_fields(warranties.get(line.id))}
                   for line, item in lines]
     }

@@ -4,6 +4,7 @@ import { money } from '../../services/money';
 import { moneyInputProps } from '../../utils/numberInput';
 import { toast } from '../../ui/toast';
 import { useModal } from '../../ui/modals';
+import { Modal } from '../../ui/Modal';
 import { Icon } from '../../components/Icon';
 import { CategoryTypeManager } from './CategoryTypeManager';
 import { BrandModelManagerModal } from './BrandModelManagerModal';
@@ -555,7 +556,10 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
                   </div>
                   <div className="inv-card-body">
                     <b className="inv-card-name" title={item.description}>{item.description}</b>
-                    <span className="inv-card-category">{categoryName}</span>
+                    <div className="inv-card-meta-row">
+                      <span className="inv-card-code">{item.item_code}</span>
+                      <span className="inv-card-category">{categoryName}</span>
+                    </div>
                     <span className="inv-card-price">{item.master_sale_price == null ? 'No price' : `Rs. ${money(item.master_sale_price)}`}</span>
                   </div>
                 </button>
@@ -992,7 +996,6 @@ function ItemFormModal({
   const [newTypeCategoryId, setNewTypeCategoryId] = useState('');
   const [newTypeSerialized, setNewTypeSerialized] = useState(false);
   const [masterBusy, setMasterBusy] = useState(false);
-  const masterBackdropDownRef = useRef(false);
   const masterConfirmRef = useRef(false);
   const nameRef = useRef<HTMLInputElement>(null);
   const barcodeRef = useRef<HTMLInputElement>(null);
@@ -1632,7 +1635,11 @@ function ItemFormModal({
 
   return (
     <>
-    <div className="modal-overlay" onClick={(event) => { if (event.target === event.currentTarget) void requestClose(); }}>
+    <Modal
+      role="presentation"
+      ariaModal={false}
+      onBackdropClick={() => { void requestClose(); }}
+    >
       <div className="modal-card item-modal" role="dialog" aria-modal="true" aria-labelledby="item-modal-title" onClick={(event) => event.stopPropagation()}>
         <div className="modal-header">
           <h3 id="item-modal-title">
@@ -1655,7 +1662,7 @@ function ItemFormModal({
           <div className="item-form-grid">
             <div className="item-form-col">
               <div className="item-field">
-                <label htmlFor="item-name">{descriptionLabel} {form.description.trim() && !errors.description && <span className="field-ok"><Icon name="check" size={14} /></span>}</label>
+                <label htmlFor="item-name">{descriptionLabel} {form.description.trim() && !errors.description && !showError('description') && !duplicateNameError && <span className="field-ok"><Icon name="check" size={14} /></span>}</label>
                 <input
                   id="item-name"
                   ref={nameRef}
@@ -1677,7 +1684,7 @@ function ItemFormModal({
                   aria-invalid={showError('description') || !!duplicateNameError || undefined}
                   aria-describedby={showError('description') || duplicateNameError ? 'item-name-error' : undefined}
                 />
-                <small className="item-counter">{form.description.length}/255</small>
+                {form.description.length >= 204 && <small className="item-counter">{form.description.length}/255</small>}
                 {form.item_kind === 'REPAIR' && (
                   <small className="item-hint" data-testid="repair-name-preview">
                     Display name preview: <b>{repairNamePreview || 'Enter Description / Quality'}</b>
@@ -2033,7 +2040,7 @@ function ItemFormModal({
                       disabled={readOnly}
                       placeholder="Other models this part fits, or a short note"
                     />
-                    <small className="item-counter">{form.compatible_models.length}/1000</small>
+                    {form.compatible_models.length >= 800 && <small className="item-counter">{form.compatible_models.length}/1000</small>}
                   </div>
                 </>
               )}
@@ -2080,8 +2087,9 @@ function ItemFormModal({
 
             <aside className="item-form-col item-preview-col">
               <div className="item-preview-card">
-                <div className="item-preview-media" style={{ '--tile-h': String(tileHue(form.category_id)) } as CSSProperties}>
-                  <span aria-hidden="true">{initialOf(form.description) }</span>
+                <div className="item-preview-media">
+                  <Icon name="package" size={28} />
+                  <span>No image</span>
                 </div>
                 <b>{form.description.trim() || 'New item'}</b>
                 <span className="item-preview-meta">{categoryName} · {itemTypeName}</span>
@@ -2144,17 +2152,14 @@ function ItemFormModal({
           )}
         </div>
       </div>
-    </div>
+    </Modal>
 
     {masterModal && (
-      <div
-        className="modal-overlay"
-        style={{ zIndex: 10050 }}
-        onMouseDown={(event) => { masterBackdropDownRef.current = event.target === event.currentTarget; }}
-        onClick={(event) => {
-          if (masterBackdropDownRef.current && event.target === event.currentTarget) void requestCloseMaster();
-          masterBackdropDownRef.current = false;
-        }}
+      <Modal
+        role="presentation"
+        ariaModal={false}
+        zIndex={10050}
+        onBackdropClick={() => { void requestCloseMaster(); }}
       >
         <div
           className="modal-card"
@@ -2270,7 +2275,7 @@ function ItemFormModal({
             </div>
           </div>
         </div>
-      </div>
+      </Modal>
     )}
     </>
   );

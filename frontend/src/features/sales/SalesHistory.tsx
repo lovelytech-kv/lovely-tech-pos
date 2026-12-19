@@ -64,13 +64,14 @@ type SaleDetail = {
   invoice_no: string;
   sale_datetime: string;
   grand_total: string | number;
-  subtotal?: string | number;
-  discount_total?: string | number;
-  amount_paid?: string | number;
-  cash_amount?: string | number;
-  card_amount?: string | number;
-  online_amount?: string | number;
-  balance_amount?: string | number;
+  subtotal?: string | number | null;
+  discount_total?: string | number | null;
+  amount_paid?: string | number | null;
+  cash_amount?: string | number | null;
+  card_amount?: string | number | null;
+  online_amount?: string | number | null;
+  balance_amount?: string | number | null;
+  payments?: Array<{ payment_method?: string; method?: string; amount: string | number }>;
   void_reason?: string | null;
   return_info?: string | null;
   version: number;
@@ -450,6 +451,46 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
   const selectedVoidReason = selectedItem
     ? (selectedItem.void_reason || selectedDetail?.void_reason || null)
     : null;
+  const detailLines = Array.isArray(selectedDetail?.lines) ? selectedDetail.lines : [];
+  const computedLineDiscount = detailLines.reduce((sum, line) => sum + Number(line.discount || 0), 0);
+  const computedLineSubtotal = detailLines.reduce(
+    (sum, line) => sum + Number(line.unit_price || 0) * Number(line.quantity || 0),
+    0,
+  );
+  const detailDiscountTotal = selectedDetail?.discount_total != null
+    ? Number(selectedDetail.discount_total)
+    : computedLineDiscount;
+  const detailSubtotal = selectedDetail?.subtotal != null
+    ? Number(selectedDetail.subtotal)
+    : detailLines.length > 0
+      ? computedLineSubtotal
+      : Number(selectedDetail?.grand_total ?? selectedItem?.grand_total ?? 0) + detailDiscountTotal;
+  const detailPaymentRows: Array<{ key: string; method: string; amount: string | number }> = (() => {
+    if (!selectedDetail) return [];
+    if (Array.isArray(selectedDetail.payments) && selectedDetail.payments.length > 0) {
+      return selectedDetail.payments.map((p, index) => ({
+        key: `${p.payment_method ?? p.method ?? 'PAYMENT'}-${index}`,
+        method: String(p.payment_method ?? p.method ?? 'PAYMENT').toUpperCase(),
+        amount: p.amount,
+      }));
+    }
+    const breakdown = (
+      [
+        ['CASH', selectedDetail.cash_amount],
+        ['CARD', selectedDetail.card_amount],
+        ['ONLINE', selectedDetail.online_amount],
+        ['CREDIT', selectedDetail.balance_amount],
+      ] as const
+    )
+      .filter(([, amount]) => Number(amount || 0) > 0)
+      .map(([method, amount]) => ({ key: method, method, amount: amount ?? 0 }));
+    if (breakdown.length > 0) return breakdown;
+    return [{
+      key: 'fallback',
+      method: (selectedDetail.payment_method_summary || selectedItem?.payment_summary || 'CREDIT').toUpperCase(),
+      amount: selectedDetail.amount_paid ?? selectedDetail.grand_total,
+    }];
+  })();
 
     return (
     <section style={{ display: 'grid', gap: '1rem', minWidth: 0 }}>
@@ -689,7 +730,7 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
                   <table className="data-table data-table--compact">
                     <thead><tr><th>Description</th><th>Qty</th><th className="num">Unit Price</th><th className="num">Discount</th><th className="num">Final Total</th><th>Unit / Warranty</th></tr></thead>
                     <tbody>
-                      {selectedDetail.lines.map((line) => (
+                      {detailLines.map((line) => (
                         <tr key={line.sale_line_id}>
                           <td><b>{line.description}</b><small className="muted">{line.item_code}</small></td>
                           <td>{line.quantity}</td>
@@ -697,7 +738,9 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
                           <td className="num">Rs. {money(line.discount)}</td>
                           <td className="num">Rs. {money(line.final_total)}</td>
                           <td>
-                            {line.serial_number || line.serialized_unit_id || '—'}
+                            {(line.serial_number || line.serialized_unit_id) ? (
+                              <span className="sales-unit-chip">{line.serial_number || line.serialized_unit_id}</span>
+                            ) : '—'}
                             {(line.warranty_type || line.warranty_duration_value || line.warranty_custom_rule) && (
                               <small className="muted">
                                 Warranty: {line.warranty_custom_rule || `${line.warranty_duration_value ?? line.warranty_days ?? ''} ${line.warranty_type ?? ''}`}
@@ -708,29 +751,26 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
                           </td>
                         </tr>
                       ))}
-                      {selectedDetail.lines.length === 0 && <tr><td colSpan={6} className="muted">No line items.</td></tr>}
+                      {detailLines.length === 0 && <tr><td colSpan={6} className="muted">No line items recorded</td></tr>}
                     </tbody>
                   </table>
                 </div>
               ) : (
-                <p className="muted">{selectedItem.is_voided ? 'Voided sales do not expose line items for viewing.' : 'Could not load lines for this sale.'}</p>
+                <p className="muted">{selectedItem.is_voided ? 'Voided sales do not expose line items for viewing.' : 'No line items recorded'}</p>
               )}
 
               <div className="sales-detail-totals">
-                <div><span>Subtotal</span><b>Rs. {money(selectedDetail?.subtotal ?? Number(selectedDetail?.grand_total ?? selectedItem.grand_total) + Number(selectedDetail?.discount_total ?? 0))}</b></div>
-                <div><span>Discount</span><b>Rs. {money(selectedDetail?.discount_total ?? selectedDetail?.lines.reduce((sum, line) => sum + Number(line.discount || 0), 0) ?? 0)}</b></div>
+                <div><span>Subtotal</span><b>Rs. {money(detailSubtotal)}</b></div>
+                <div><span>Discount</span><b>Rs. {money(detailDiscountTotal)}</b></div>
                 <div className="sales-detail-grand-total"><span>Total</span><b>Rs. {money(selectedDetail?.grand_total ?? selectedItem.grand_total)}</b></div>
               </div>
 
               <h4>Payments</h4>
               {selectedDetail ? (
                 <div className="sales-payment-breakdown">
-                  {([['CASH', selectedDetail.cash_amount], ['CARD', selectedDetail.card_amount], ['ONLINE', selectedDetail.online_amount], ['CREDIT', selectedDetail.balance_amount]] as const)
-                    .filter(([, amount]) => Number(amount || 0) > 0)
-                    .map(([method, amount]) => <div key={method}><span>{method}</span><b>Rs. {money(amount)}</b></div>)}
-                  {!selectedDetail.cash_amount && !selectedDetail.card_amount && !selectedDetail.online_amount && !selectedDetail.balance_amount && (
-                    <div><span>{selectedDetail.payment_method_summary || selectedItem.payment_summary}</span><b>Rs. {money(selectedDetail.amount_paid ?? selectedDetail.grand_total)}</b></div>
-                  )}
+                  {detailPaymentRows.map((row) => (
+                    <div key={row.key}><span>{row.method}</span><b>Rs. {money(row.amount)}</b></div>
+                  ))}
                 </div>
               ) : <p className="muted">Payment breakdown unavailable.</p>}
               {selectedVoidReason && <p className="error-banner">Void reason: {selectedVoidReason}</p>}

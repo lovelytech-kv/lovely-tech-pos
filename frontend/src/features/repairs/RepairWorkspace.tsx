@@ -337,7 +337,7 @@ export function RepairWorkspace({ isAdmin, onError }: Props) {
             </p>
           </div>
 
-          <button disabled={loading} onClick={() => void loadRows()}>
+          <button type="button" className="btn-secondary btn-sm" disabled={loading} onClick={() => void loadRows()}>
             {loading ? 'Refreshing…' : 'Refresh'}
           </button>
         </div>
@@ -364,7 +364,7 @@ export function RepairWorkspace({ isAdmin, onError }: Props) {
           </select>
         </div>
 
-        <div className="split">
+        <div className={detail ? 'split repair-split' : 'repair-split repair-split-full'}>
           <div className="repair-card-grid">
             {visibleRows.length === 0 && (
               <div className="empty-state repair-empty">

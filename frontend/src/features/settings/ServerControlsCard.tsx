@@ -80,26 +80,12 @@ export function ServerControlsCard({ isAdmin }: { isAdmin: boolean }) {
 
     let alive = true;
     (async () => {
-      if (isTauriEnvironment()) {
-        const role = await getMachineRole();
-        if (!alive) return;
-        if (role === 'CLIENT') {
-          setIsServer(false);
-          return;
-        }
-        if (role === 'SERVER') {
-          setIsServer(true);
-          return;
-        }
-      }
-
-      try {
-        const identity = await api<{ machine_role?: string }>('/machine/identity');
-        if (!alive) return;
-        setIsServer(String(identity?.machine_role ?? '').toUpperCase() === 'SERVER');
-      } catch {
-        if (alive) setIsServer(false);
-      }
+      // BUG 32: Show ServerControlsCard ONLY when local role === SERVER.
+      // Never fall back to /machine/identity, because on a CLIENT that endpoint
+      // returns the SERVER machine's DB row.
+      const role = await getMachineRole();
+      if (!alive) return;
+      setIsServer(role === 'SERVER');
     })();
 
     return () => { alive = false; };

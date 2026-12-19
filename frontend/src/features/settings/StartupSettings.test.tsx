@@ -60,4 +60,14 @@ describe('StartupSettings', () => {
     expect(await screen.findByText(/only available on Windows/i)).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: /Start automatically/i })).toBeDisabled();
   });
+
+  it('BUG 32: shows POS-window-only startup copy on CLIENT even when backend reports SERVER', async () => {
+    (window as Window & { __LTPOS_ROLE__?: string }).__LTPOS_ROLE__ = 'CLIENT';
+    apiLocalMock.mockResolvedValue(status({ machine_role: 'SERVER', scheduled_task_present: true }));
+    render(<StartupSettings isAdmin />);
+    expect(await screen.findByText(/Starts this POS window when the Windows user signs in/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Starts the shop server/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Backend startup task:/i)).not.toBeInTheDocument();
+    delete (window as Window & { __LTPOS_ROLE__?: string }).__LTPOS_ROLE__;
+  });
 });

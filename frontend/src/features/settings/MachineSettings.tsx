@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import { toast } from '../../ui/toast';
-import { discoverServersFromBackend } from '../../services/discovery';
+import {
+  discoverServersFromBackend,
+  getInjectedMachineRole,
+  getLastKnownServerUrl,
+  getMachineRole,
+  getManualOverride,
+  type MachineRole as LocalMachineRole,
+} from '../../services/discovery';
 import { Icon } from '../../components/Icon';
 import { Modal } from '../../ui/Modal';
 
@@ -39,6 +46,7 @@ async function verifyAdmin(serverUrl: string, username: string, password: string
 
 export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boolean; onConfigureServer?: () => void }) {
   const [identity, setIdentity] = useState<MachineIdentity | null>(null);
+  const [localRole, setLocalRole] = useState<LocalMachineRole>(() => getInjectedMachineRole());
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -78,6 +86,8 @@ export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boole
     try {
       setLoading(true);
       setLoadError(null);
+      const resolvedLocalRole = await getMachineRole();
+      setLocalRole(resolvedLocalRole);
       const result = await api<MachineIdentity>('/machine/identity');
       setIdentity(result);
       setName(result.machine_name ?? '');
@@ -124,10 +134,11 @@ export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boole
 
   // Test using health+shop public (existing Chunk 12b pattern)
   async function testConnection() {
-    if (!identity?.server_url) { setConnResult({ ok: false, message: 'No server URL configured' }); return; }
+    const targetUrl = getManualOverride() || getLastKnownServerUrl() || identity?.server_url || null;
+    if (!targetUrl) { setConnResult({ ok: false, message: 'No server URL configured' }); return; }
     setTestingConn(true);
     setConnResult(null);
-    const clean = identity.server_url.replace(/\/$/, '');
+    const clean = targetUrl.replace(/\/$/, '');
     const apiBase = clean.endsWith('/api/v1') ? clean : `${clean}/api/v1`;
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 5000);
@@ -376,7 +387,15 @@ export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boole
     );
   }
 
-  const isServer = identity.machine_role === 'SERVER';
+  // BUG 32: local role (getMachineRole()) is the source of truth. Only fall back
+  // to /machine/identity when local role is UNKNOWN (browser/dev).
+  const effectiveRole: MachineRole = localRole !== 'UNKNOWN' ? localRole : identity.machine_role;
+  const isServer = effectiveRole === 'SERVER';
+  const connectedServerUrl = !isServer
+    ? (getManualOverride() || getLastKnownServerUrl() || identity.server_url || null)
+    : null;
+  const effectiveServerLabel = connectedServerUrl || 'not configured';
+  const roleIsLocallyKnownClient = localRole === 'CLIENT';
 
   return (
     <>
@@ -394,24 +413,29 @@ export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boole
               <small>Current Role</small>
               <div><span className={`machine-role-badge ${isServer ? 'role-server' : 'role-client'}`}>{isServer ? <><Icon name="monitor" size={14} /> SERVER</> : <><Icon name="link" size={14} /> CLIENT</>}</span></div>
             </div>
-            <div><small>Registered</small><b style={{ fontSize: 'var(--text-sm)' }}>{identity.registered_at ? new Date(identity.registered_at).toLocaleString() : '—'}</b></div>
-            <div><small>Last Seen</small><b style={{ fontSize: 'var(--text-sm)' }}>{identity.last_seen_at ? new Date(identity.last_seen_at).toLocaleString() : '—'}</b></div>
+            <div><small>{roleIsLocallyKnownClient ? 'Server registered:' : 'Registered'}</small><b style={{ fontSize: 'var(--text-sm)' }}>{identity.registered_at ? new Date(identity.registered_at).toLocaleString() : '—'}</b></div>
+            <div><small>{roleIsLocallyKnownClient ? 'Server last seen:' : 'Last Seen'}</small><b style={{ fontSize: 'var(--text-sm)' }}>{identity.last_seen_at ? new Date(identity.last_seen_at).toLocaleString() : '—'}</b></div>
           </div>
 
           {isServer ? (
             <p className="muted" style={{ fontSize: 'var(--text-xs)', margin: 0 }}>This machine stores all shop data. Other laptops connect to it over the LAN.</p>
           ) : (
-            <div className="server-url-input-wrap">
-              <div style={{ flex: 1 }}>
-                <small className="muted" style={{ fontSize: 'var(--text-xs)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em' }}>Connected Server</small>
-                <div style={{ fontSize: 'var(--text-sm)', fontWeight: 600, fontFamily: 'var(--font-mono)', wordBreak: 'break-all' }}>
-                  {identity.server_url || <span style={{ color: '#dc2626' }}><Icon name="warning-triangle" size={14} /> No server URL configured</span>}
+            <>
+              <p className="muted" style={{ fontSize: 'var(--text-xs)', margin: 0 }}>
+                Connected to server {effectiveServerLabel}. This laptop does not store shop data.
+              </p>
+              <div className="server-url-input-wrap">
+                <div style={{ flex: 1 }}>
+                  <small className="muted" style={{ fontSize: 'var(--text-xs)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em' }}>Connected Server</small>
+                  <div style={{ fontSize: 'var(--text-sm)', fontWeight: 600, fontFamily: 'var(--font-mono)', wordBreak: 'break-all' }}>
+                    {connectedServerUrl || <span style={{ color: '#dc2626' }}><Icon name="warning-triangle" size={14} /> No server URL configured</span>}
+                  </div>
                 </div>
+                <button type="button" className="btn-secondary" onClick={() => void testConnection()} disabled={testingConn || !connectedServerUrl}>
+                  {testingConn ? 'Testing…' : 'Test Connection'}
+                </button>
               </div>
-              <button type="button" className="btn-secondary" onClick={() => void testConnection()} disabled={testingConn || !identity.server_url}>
-                {testingConn ? 'Testing…' : 'Test Connection'}
-              </button>
-            </div>
+            </>
           )}
 
           {connResult && (

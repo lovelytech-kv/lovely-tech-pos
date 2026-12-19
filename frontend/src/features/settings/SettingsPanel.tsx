@@ -216,7 +216,7 @@ export function SettingsPanel({
             <span className="settings-symbol"><Icon name="dashboard" size={20} /></span>
           </div>
           <label className="toggle-row">
-            <span><b>{compact ? 'Compact' : 'Comfortable'}</b><small>Card, table, form and control spacing</small></span>
+            <span><b>{compact ? 'Compact' : 'Comfortable'}</b><small>Turn on for compact spacing across cards, tables, forms and controls</small></span>
             <input type="checkbox" checked={compact} onChange={(e) => setDensity(e.target.checked ? 'compact' : 'comfortable')} />
             <i />
           </label>

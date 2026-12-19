@@ -127,7 +127,7 @@ export function BrandManager({ onChanged }: { onChanged?: () => Promise<void> | 
           <button type="button" className="ghost" onClick={() => void load()}>Retry</button>
         </div>
       )}
-      <div className="category-manager-form">
+      <div className="category-manager-form brand-model-add-row">
         <input
           value={newName}
           maxLength={100}
@@ -136,7 +136,7 @@ export function BrandManager({ onChanged }: { onChanged?: () => Promise<void> | 
           onChange={(event) => setNewName(event.target.value)}
           onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void addBrand(); } }}
         />
-        <button type="button" className="btn-primary btn-md" disabled={!!busy || !newName.trim()} onClick={() => void addBrand()}>
+        <button type="button" className="btn-primary btn-sm" disabled={!!busy || !newName.trim()} onClick={() => void addBrand()}>
           {busy === 'add' ? 'Saving…' : 'Add Brand'}
         </button>
       </div>
@@ -329,8 +329,9 @@ export function PhoneModelManager({ onChanged }: { onChanged?: () => Promise<voi
           <button type="button" className="ghost" onClick={() => void load()}>Retry</button>
         </div>
       )}
-      <div className="category-manager-form">
+      <div className="brand-model-form-stack">
         <select
+          className="brand-model-select-full"
           value={newBrandId}
           aria-label="New phone model brand"
           onChange={(event) => setNewBrandId(event.target.value)}
@@ -338,19 +339,21 @@ export function PhoneModelManager({ onChanged }: { onChanged?: () => Promise<voi
           <option value="">Select brand</option>
           {brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}{!brand.is_active ? ' (inactive)' : ''}</option>)}
         </select>
-        <input
-          value={newName}
-          maxLength={100}
-          placeholder="New model name"
-          aria-label="New phone model name"
-          onChange={(event) => setNewName(event.target.value)}
-          onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void addModel(); } }}
-        />
-        <button type="button" className="btn-primary btn-md" disabled={!!busy || !newBrandId || !newName.trim()} onClick={() => void addModel()}>
-          {busy === 'add' ? 'Saving…' : 'Add Phone Model'}
-        </button>
+        <div className="brand-model-add-row">
+          <input
+            value={newName}
+            maxLength={100}
+            placeholder="New model name"
+            aria-label="New phone model name"
+            onChange={(event) => setNewName(event.target.value)}
+            onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void addModel(); } }}
+          />
+          <button type="button" className="btn-primary btn-sm" disabled={!!busy || !newBrandId || !newName.trim()} onClick={() => void addModel()}>
+            {busy === 'add' ? 'Saving…' : 'Add Phone Model'}
+          </button>
+        </div>
       </div>
-      <div className="category-manager-form">
+      <div className="brand-model-filter-row">
         <select
           value={brandFilter}
           aria-label="Filter phone models by brand"
@@ -359,7 +362,7 @@ export function PhoneModelManager({ onChanged }: { onChanged?: () => Promise<voi
           <option value="">All brands</option>
           {brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
         </select>
-        <div className="items-search" style={{ flex: '1 1 140px', padding: '6px 10px' }}>
+        <div className="items-search brand-model-search">
           <span className="items-search-icon" aria-hidden="true"><Icon name="search" size={15} /></span>
           <input
             value={search}

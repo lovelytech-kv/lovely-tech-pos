@@ -140,23 +140,27 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
   const [systemTheme, setSystemTheme] = useState<'light' | 'dark'>(getSystemTheme);
 
   const setTheme = useCallback((next: Theme) => {
-    setThemeState(next);
-    writeStorage(STORAGE_KEYS.theme, next);
+    const valid: Theme = isTheme(next) ? next : DEFAULT_THEME;
+    setThemeState(valid);
+    writeStorage(STORAGE_KEYS.theme, valid);
   }, []);
 
   const setAccent = useCallback((next: string) => {
-    setAccentState(next);
-    writeStorage(STORAGE_KEYS.accent, next);
+    const valid = typeof next === 'string' && next.trim().length > 0 ? next : DEFAULT_ACCENT;
+    setAccentState(valid);
+    writeStorage(STORAGE_KEYS.accent, valid);
   }, []);
 
   const setDensity = useCallback((next: Density) => {
-    setDensityState(next);
-    writeStorage(STORAGE_KEYS.density, next);
+    const valid: Density = isDensity(next) ? next : DEFAULT_DENSITY;
+    setDensityState(valid);
+    writeStorage(STORAGE_KEYS.density, valid);
   }, []);
 
   const setPerformanceMode = useCallback((next: boolean) => {
-    setPerformanceModeState(next);
-    writeStorage(STORAGE_KEYS.performance, next ? 'true' : 'false');
+    const valid = Boolean(next);
+    setPerformanceModeState(valid);
+    writeStorage(STORAGE_KEYS.performance, valid ? 'true' : 'false');
   }, []);
 
   const toggleTheme = useCallback(() => {
@@ -199,7 +203,8 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
   }, [theme, systemTheme]);
 
   useEffect(() => {
-    document.documentElement.dataset.density = density;
+    if (typeof document === 'undefined' || !document.documentElement) return;
+    document.documentElement.dataset.density = isDensity(density) ? density : DEFAULT_DENSITY;
   }, [density]);
 
   useEffect(() => {
