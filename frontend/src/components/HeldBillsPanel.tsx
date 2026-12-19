@@ -165,7 +165,7 @@ export function HeldBillsPanel({
         <div className="modal-body">
           <div className="button-row" style={{ justifyContent: 'space-between', marginBottom: '0.75rem' }}>
             <span className="muted">{rows.length} held</span>
-            <button type="button" onClick={() => void load()} disabled={loading}>
+            <button type="button" className="btn-secondary btn-sm" onClick={() => void load()} disabled={loading}>
               {loading ? 'Loading…' : 'Refresh'}
             </button>
           </div>
@@ -206,12 +206,12 @@ export function HeldBillsPanel({
                           <button
                             type="button"
                             onClick={() => void resume(row)}
-                            className="btn-ghost btn-sm"
+                            className="btn-primary btn-sm"
                             disabled={busyId === row.id}
                           >Resume</button>
                           <button
                             type="button"
-                            className="btn-danger btn-md"
+                            className="btn-ghost-danger btn-sm"
                             onClick={() => void remove(row)}
                             disabled={busyId === row.id}
                           >Delete</button>

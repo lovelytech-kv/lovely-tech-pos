@@ -5,6 +5,7 @@ import { todayLocal } from '../../utils/date';
 import { moneyInputProps, intInputProps } from '../../utils/numberInput';
 import { toast } from '../../ui/toast';
 import { useOptionalModal } from '../../ui/modals';
+import { Modal } from '../../ui/Modal';
 import { Icon } from '../../components/Icon';
 import { HeldBillsPanel, type HeldBillOut, type HeldBillSummary } from '../../components/HeldBillsPanel';
 import { useMyPermissions } from '../../hooks/useMyPermissions';
@@ -205,9 +206,6 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
   const [costDrafts, setCostDrafts] = useState<Record<string, string>>({});
   const [costBusy, setCostBusy] = useState('');
 
-  // Only a click that both starts and ends on the backdrop may dismiss a modal.
-  // Inner controls (cost/qty inputs, action buttons) must never close it via bubbling.
-  const backdropDownRef = useRef(false);
   const [correction, setCorrection] = useState<CorrectionState | null>(null);
   const [correctionValue, setCorrectionValue] = useState('');
   const [correctionReason, setCorrectionReason] = useState('');
@@ -843,10 +841,10 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
           </div>
           <div className="button-row">
             {canHoldPurchase && (
-              <button type="button" onClick={() => setHeldOpen(true)}>Held Purchases ({heldCount})</button>
+              <button type="button" className="btn-secondary btn-md" onClick={() => setHeldOpen(true)}>Held Purchases ({heldCount})</button>
             )}
-            <button type="button" className={view === 'entry' ? 'btn-primary btn-md' : 'btn-ghost btn-md'} onClick={() => void requestView('entry')}>New Purchase</button>
-            <button type="button" className={view === 'history' ? 'btn-primary btn-md' : 'btn-ghost btn-md'} onClick={() => void requestView('history')}>History</button>
+            <button type="button" className="btn-primary btn-md" aria-pressed={view === 'entry'} onClick={() => void requestView('entry')}>New Purchase</button>
+            <button type="button" className={view === 'history' ? 'btn-secondary btn-md is-active' : 'btn-secondary btn-md'} aria-pressed={view === 'history'} onClick={() => void requestView('history')}>History</button>
           </div>
         </div>
       </div>
@@ -854,7 +852,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
       {view === 'entry' && (
         <>
           <div className="glass panel">
-            <div className="purchase-meta-grid">
+            <div className={`purchase-meta-grid${isAdmin ? '' : ' purchase-meta-grid--compact'}`}>
               <label>Purchase date *
                 <input type="date" value={date} required onChange={(event) => setDate(event.target.value)} />
               </label>
@@ -878,8 +876,8 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                 </label>
               )}
             </div>
-            <label className="wide-field">Notes
-              <textarea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Optional purchase note" />
+            <label className="wide-field purchase-notes-field">Notes
+              <textarea rows={2} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Optional purchase note" />
             </label>
           </div>
 
@@ -912,7 +910,8 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
               {!lines.length && (
                 <div className="empty-state purchase-empty">
                   <b>No lines yet</b>
-                  <span>Click “+ Add Line” to begin.</span>
+                  <span className="muted">Add an item line to start recording this purchase.</span>
+                  <button type="button" className="btn-primary btn-md" onClick={addLine}>+ Add Line</button>
                 </div>
               )}
 
@@ -938,7 +937,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                               {line.item ? (
                                 <div className="purchase-line-item">
                                   <span><b>{line.item.item_code}</b> · {line.item.description}</span>
-                                  <button type="button" className="ghost" onClick={() => patchLine(line.key, { item: null, results: [], search: '' })}>Change</button>
+                                  <button type="button" className="btn-ghost btn-sm" onClick={() => patchLine(line.key, { item: null, results: [], search: '' })}>Change</button>
                                 </div>
                               ) : (
                                 <div className="purchase-line-search">
@@ -951,7 +950,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                                       aria-label="Search item for this line"
                                       className={showError && errors.item ? 'input-error' : ''}
                                     />
-                                    <button type="button" onClick={() => void searchLineItems(line)} disabled={line.searching}>
+                                    <button type="button" className="btn-secondary btn-sm" onClick={() => void searchLineItems(line)} disabled={line.searching}>
                                       {line.searching ? '…' : 'Search'}
                                     </button>
                                   </div>
@@ -1029,10 +1028,12 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                 </div>
               )}
 
-              <div className="form-actions purchase-line-actions">
-                <button type="button" onClick={addLine}>+ Add Line</button>
-                <span className="muted">Item, quantity and cost are validated per line.</span>
-              </div>
+              {lines.length > 0 && (
+                <div className="form-actions purchase-line-actions">
+                  <button type="button" className="btn-secondary btn-md" onClick={addLine}>+ Add Line</button>
+                  <span className="muted">Item, quantity and cost are validated per line.</span>
+                </div>
+              )}
             </div>
 
             <aside className="glass panel purchase-summary">
@@ -1048,30 +1049,44 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
               ) : (
                 <p className="muted">Buy cost is entered by an Admin. Your purchase will be marked “Awaiting admin review”.</p>
               )}
-              <div className="form-actions purchase-summary-actions">
-                <button type="button" className="btn-ghost btn-md" onClick={() => void cancelEntry()} disabled={busy}>Cancel</button>
-                {canHoldPurchase && lines.length > 0 && (
-                  <button
-                    type="button"
-                    className="btn-secondary btn-md"
-                    onClick={() => void holdPurchase()}
-                    disabled={busy}
-                  >Hold Purchase</button>
-                )}
+            </aside>
+          </div>
+
+          <div className="glass purchase-sticky-footer" role="region" aria-label="Purchase actions">
+            <div className="purchase-sticky-meta">
+              <span><b>{lines.length}</b> line{lines.length === 1 ? '' : 's'}</span>
+              <span aria-hidden="true">·</span>
+              <span><b>{totals.quantity}</b> qty</span>
+              {isAdmin && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="purchase-sticky-total">Rs. {totals.subtotal}</span>
+                </>
+              )}
+              {!canSavePurchase && !busy && (
+                <small className="muted purchase-sticky-hint">Required: date and at least one valid line.</small>
+              )}
+            </div>
+            <div className="purchase-sticky-actions">
+              <button type="button" className="btn-ghost btn-md" onClick={() => void cancelEntry()} disabled={busy}>Cancel</button>
+              {canHoldPurchase && lines.length > 0 && (
                 <button
                   type="button"
-                  className="btn-primary btn-lg"
-                  disabled={!canSavePurchase}
-                  title={!canSavePurchase && !busy ? 'Complete the required fields to save' : undefined}
-                  onClick={() => void save()}
-                >
-                  {busy ? <><span className="spinner" /> Saving…</> : 'Save Purchase'}
-                </button>
-                {!canSavePurchase && !busy && (
-                  <small className="muted">Required: purchase date, and every line needs an item and quantity.</small>
-                )}
-              </div>
-            </aside>
+                  className="btn-secondary btn-md"
+                  onClick={() => void holdPurchase()}
+                  disabled={busy}
+                >Hold Purchase</button>
+              )}
+              <button
+                type="button"
+                className="btn-primary btn-md"
+                disabled={!canSavePurchase}
+                title={!canSavePurchase && !busy ? 'Complete the required fields to save' : undefined}
+                onClick={() => void save()}
+              >
+                {busy ? <><span className="spinner" /> Saving…</> : 'Save Purchase'}
+              </button>
+            </div>
           </div>
         </>
       )}
@@ -1080,7 +1095,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
         <div className="glass panel">
           <div className="section-head">
             <div><h3>Purchase history</h3><p className="muted">Each saved purchase is one document. Click a row to open its lines.</p></div>
-            <button type="button" onClick={() => void loadHistory()} disabled={historyLoading}>{historyLoading ? 'Loading…' : 'Refresh'}</button>
+            <button type="button" className="btn-secondary btn-sm" onClick={() => void loadHistory()} disabled={historyLoading}>{historyLoading ? 'Loading…' : 'Refresh'}</button>
           </div>
           <div className="purchase-history-filters">
             <input value={filterSearch} onChange={(event) => setFilterSearch(event.target.value)} placeholder="Search invoice, supplier, item name or code" aria-label="Search purchases" />
@@ -1140,19 +1155,14 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
       )}
 
       {detail && (
-        <div
-          className="modal-overlay"
-          onMouseDown={(event) => { backdropDownRef.current = event.target === event.currentTarget; }}
-          onClick={(event) => {
-            if (backdropDownRef.current && event.target === event.currentTarget) setDetail(null);
-            backdropDownRef.current = false;
-          }}
+        <Modal
+          role="dialog"
+          ariaModal
+          ariaLabel={`Purchase ${detail.purchase_date}`}
+          onBackdropClick={() => setDetail(null)}
         >
           <div
             className="modal-card purchase-detail-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="purchase-detail-title"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="modal-header">
@@ -1194,7 +1204,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                                   placeholder="Buy cost"
                                   aria-label={`Buy cost for ${line.item_code}`}
                                 />
-                                <button type="button" disabled={costBusy === line.purchase_line_id} onClick={() => void enterCost(line)}>
+                                <button type="button" className="btn-primary btn-sm" disabled={costBusy === line.purchase_line_id} onClick={() => void enterCost(line)}>
                                   {costBusy === line.purchase_line_id ? 'Saving…' : 'Enter Cost'}
                                 </button>
                               </div>
@@ -1205,9 +1215,9 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                         {isAdmin && (
                           <td className="actions">
                             <div className="button-row purchase-row-actions">
-                              <button type="button" disabled={line.unit_cost == null} onClick={() => openCorrection('cost', { purchaseId: detail.purchase_id, purchaseVersion: detail.version, lineId: line.purchase_line_id, lineVersion: line.version, initial: String(line.unit_cost ?? ''), title: `Correct cost · ${line.item_code}` })}>Cost</button>
-                              <button type="button" onClick={() => openCorrection('quantity', { purchaseId: detail.purchase_id, purchaseVersion: detail.version, lineId: line.purchase_line_id, lineVersion: line.version, initial: String(line.quantity), title: `Correct quantity · ${line.item_code}` })}>Qty</button>
-                              <button type="button" onClick={() => openCorrection('date', { purchaseId: detail.purchase_id, purchaseVersion: detail.version, lineId: line.purchase_line_id, lineVersion: line.version, initial: line.line_date, title: `Correct date · ${line.item_code}` })}>Date</button>
+                              <button type="button" className="btn-secondary btn-sm" disabled={line.unit_cost == null} onClick={() => openCorrection('cost', { purchaseId: detail.purchase_id, purchaseVersion: detail.version, lineId: line.purchase_line_id, lineVersion: line.version, initial: String(line.unit_cost ?? ''), title: `Correct cost · ${line.item_code}` })}>Cost</button>
+                              <button type="button" className="btn-secondary btn-sm" onClick={() => openCorrection('quantity', { purchaseId: detail.purchase_id, purchaseVersion: detail.version, lineId: line.purchase_line_id, lineVersion: line.version, initial: String(line.quantity), title: `Correct quantity · ${line.item_code}` })}>Qty</button>
+                              <button type="button" className="btn-secondary btn-sm" onClick={() => openCorrection('date', { purchaseId: detail.purchase_id, purchaseVersion: detail.version, lineId: line.purchase_line_id, lineVersion: line.version, initial: line.line_date, title: `Correct date · ${line.item_code}` })}>Date</button>
                             </div>
                           </td>
                         )}
@@ -1219,17 +1229,17 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
 
               {isAdmin && (
                 <div className="button-row purchase-detail-admin">
-                  <button type="button" onClick={() => openCorrection('purchase_date', { purchaseId: detail.purchase_id, purchaseVersion: detail.version, initial: detail.purchase_date, title: 'Correct purchase date' })}>Correct purchase date</button>
-                  <button type="button" onClick={() => openCorrection('reference', { purchaseId: detail.purchase_id, purchaseVersion: detail.version, initial: detail.reference_no ?? '', title: 'Correct invoice reference' })}>Correct reference</button>
-                  <button type="button" onClick={() => openCorrection('supplier', { purchaseId: detail.purchase_id, purchaseVersion: detail.version, initial: detail.supplier_id ?? '', title: 'Assign supplier' })}>Assign supplier</button>
+                  <button type="button" className="btn-secondary btn-sm" onClick={() => openCorrection('purchase_date', { purchaseId: detail.purchase_id, purchaseVersion: detail.version, initial: detail.purchase_date, title: 'Correct purchase date' })}>Correct purchase date</button>
+                  <button type="button" className="btn-secondary btn-sm" onClick={() => openCorrection('reference', { purchaseId: detail.purchase_id, purchaseVersion: detail.version, initial: detail.reference_no ?? '', title: 'Correct invoice reference' })}>Correct reference</button>
+                  <button type="button" className="btn-secondary btn-sm" onClick={() => openCorrection('supplier', { purchaseId: detail.purchase_id, purchaseVersion: detail.version, initial: detail.supplier_id ?? '', title: 'Assign supplier' })}>Assign supplier</button>
                 </div>
               )}
-              <div className="modal-actions">
-                <button type="button" className="btn-ghost btn-md" onClick={() => setDetail(null)}>Close</button>
-              </div>
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="btn-ghost btn-md" onClick={() => setDetail(null)}>Close</button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       {detailLoading && (
@@ -1242,19 +1252,14 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
       )}
 
       {correction && (
-        <div
-          className="modal-overlay"
-          onMouseDown={(event) => { backdropDownRef.current = event.target === event.currentTarget; }}
-          onClick={(event) => {
-            if (backdropDownRef.current && event.target === event.currentTarget && !savingCorrection) setCorrection(null);
-            backdropDownRef.current = false;
-          }}
+        <Modal
+          role="dialog"
+          ariaModal
+          ariaLabel={correction.title}
+          onBackdropClick={() => { if (!savingCorrection) setCorrection(null); }}
         >
           <div
             className="modal-card"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="purchase-correction-title"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="modal-header">
@@ -1286,15 +1291,15 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
               {correctionSuccess && (
                 <p className="form-success" role="status">{correctionSuccess}</p>
               )}
-              <div className="modal-actions">
-                <button type="button" className="btn-ghost btn-md" onClick={() => setCorrection(null)} disabled={savingCorrection}>{correctionSuccess ? 'Close' : 'Cancel'}</button>
-                {!correctionSuccess && (
-                  <button type="button" className="btn-primary btn-lg" disabled={savingCorrection} onClick={() => void applyCorrection()}>{savingCorrection ? 'Applying…' : 'Apply audited correction'}</button>
-                )}
-              </div>
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="btn-ghost btn-md" onClick={() => setCorrection(null)} disabled={savingCorrection}>{correctionSuccess ? 'Close' : 'Cancel'}</button>
+              {!correctionSuccess && (
+                <button type="button" className="btn-primary btn-md" disabled={savingCorrection} onClick={() => void applyCorrection()}>{savingCorrection ? 'Applying…' : 'Apply audited correction'}</button>
+              )}
             </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       {heldOpen && canHoldPurchase && (
@@ -1313,19 +1318,14 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
       )}
 
       {supplierModalOpen && (
-        <div
-          className="modal-overlay"
-          onMouseDown={(event) => { backdropDownRef.current = event.target === event.currentTarget; }}
-          onClick={(event) => {
-            if (backdropDownRef.current && event.target === event.currentTarget && !supplierSaving) setSupplierModalOpen(false);
-            backdropDownRef.current = false;
-          }}
+        <Modal
+          role="dialog"
+          ariaModal
+          ariaLabel="New supplier"
+          onBackdropClick={() => { if (!supplierSaving) setSupplierModalOpen(false); }}
         >
           <div
             className="modal-card"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="quick-supplier-title"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="modal-header">
@@ -1369,15 +1369,15 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                 />
               </label>
               <p className="muted" style={{ margin: 0, fontSize: 'var(--text-xs)' }}>The new supplier is selected for this purchase. Supplier payment is not part of purchase entry.</p>
-              <div className="modal-actions">
-                <button type="button" className="btn-ghost btn-md" onClick={() => setSupplierModalOpen(false)} disabled={supplierSaving}>Cancel</button>
-                <button type="button" className="btn-primary btn-md" disabled={supplierSaving || !supplierForm.name.trim()} onClick={() => void saveSupplier()}>
-                  {supplierSaving ? 'Adding…' : 'Add supplier'}
-                </button>
-              </div>
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="btn-ghost btn-md" onClick={() => setSupplierModalOpen(false)} disabled={supplierSaving}>Cancel</button>
+              <button type="button" className="btn-primary btn-md" disabled={supplierSaving || !supplierForm.name.trim()} onClick={() => void saveSupplier()}>
+                {supplierSaving ? 'Adding…' : 'Add supplier'}
+              </button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </section>
   );

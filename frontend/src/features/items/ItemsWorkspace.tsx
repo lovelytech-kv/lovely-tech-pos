@@ -479,7 +479,7 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
           </button>
         )}
 
-        <button type="button" className="ghost items-refresh btn-sm" onClick={() => void load()} disabled={loading}>
+        <button type="button" className="btn-secondary btn-sm items-refresh" onClick={() => void load()} disabled={loading}>
           {loading ? 'Refreshing…' : <><Icon name="refresh" size={15} /> Refresh</>}
         </button>
       </div>
@@ -630,10 +630,10 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
       )}
 
       {!loading && !debouncedQuery.trim() && hasMore[itemKind] && (
-        <div className="items-load-more" style={{ display: 'flex', justifyContent: 'center', marginTop: 12 }}>
+        <div className="items-load-more">
           <button
             type="button"
-            className="ghost btn-sm"
+            className="btn-secondary btn-md"
             onClick={() => void loadMore(itemKind)}
             disabled={loadingMore}
           >

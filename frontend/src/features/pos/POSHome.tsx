@@ -27,6 +27,7 @@ import { toast } from '../../ui/toast';
 import { toast as globalToast } from '../../ui/toast';
 import { printHtml } from '../../lib/printHtml';
 import { useModal, useOptionalModal } from '../../ui/modals';
+import { Modal } from '../../ui/Modal';
 import { useShopProfile } from '../settings/ShopContext';
 import { buildReceiptHTML, DEFAULT_TEMPLATES, loadDefaultTemplate, readCachedTemplate, type ReceiptTemplate } from '../receipt/receiptTemplate';
 import { BackupTab } from './BackupTab';
@@ -289,14 +290,14 @@ function CustomersTab({onError}:{onError:(x:string)=>void}){
   const selectedMeta=selectedEvent?CUSTOMER_EVENT_META[selectedEvent.kind]:null;
   return <section className="split">
     <div className="glass panel">
-      <div className="section-head"><div><span className="eyebrow">CUSTOMERS</span><h2>Customer directory</h2><p className="muted">Customer details are optional. History covers sales, returns, repairs, warranty claims and settlements.</p></div><button onClick={search}>Search</button></div>
-      <div className="search-row"><input value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>e.key==='Enter'&&search()} placeholder="Name or contact number"/><button onClick={search}>Find</button></div>
-      <div className="list-stack">{rows.map(c=><button className="list-row customer-row" key={c.customer_id} onClick={()=>open(c)}><span><b>{c.name||'Unnamed customer'}</b><small>{c.contact_no||'No contact'} · Version {c.version}</small></span><span><Icon name="chevron-right" size={16} /></span></button>)}{rows.length===0&&<p className="muted">No customers loaded.</p>}</div>
+      <div className="section-head"><div><span className="eyebrow">CUSTOMERS</span><h2>Customer directory</h2><p className="muted">Customer details are optional. History covers sales, returns, repairs, warranty claims and settlements.</p></div><button type="button" className="btn-secondary btn-sm" onClick={search}>Search</button></div>
+      <div className="search-row"><input value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>e.key==='Enter'&&search()} placeholder="Name or contact number"/><button type="button" className="btn-primary btn-md" onClick={search}>Find</button></div>
+      <div className="list-stack">{rows.map(c=><button className="list-row customer-row" key={c.customer_id} onClick={()=>open(c)}><span><b>{c.name||'Unnamed customer'}</b><small>{c.contact_no||'No contact'} · Version {c.version}</small></span><span><Icon name="chevron-right" size={16} /></span></button>)}{rows.length===0&&<div className="empty-state"><b>No customers loaded</b><span className="muted">Search by name or contact number to view customers.</span></div>}</div>
     </div>
     <div className="glass panel">
-      <div className="section-head"><div><span className="eyebrow">CUSTOMER PROFILE</span><h2>{selected?selected.name||selected.contact_no||'Customer':'Create customer'}</h2></div>{selected&&<button onClick={loadHistory}>History</button>}</div>
+      <div className="section-head"><div><span className="eyebrow">CUSTOMER PROFILE</span><h2>{selected?selected.name||selected.contact_no||'Customer':'Create customer'}</h2></div>{selected&&<button type="button" className="btn-secondary btn-sm" onClick={loadHistory}>History</button>}</div>
       <div className="form-grid compact"><input placeholder="Name" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/><input placeholder="Contact no." value={form.contact_no} onChange={e=>setForm({...form,contact_no:e.target.value})}/><textarea className="wide-field" placeholder="Notes" value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})}/></div>
-      {selected?<button disabled={busy} onClick={save}>Save Customer</button>:<button disabled={busy||(!form.name.trim()&&!form.contact_no.trim())} onClick={create}>Create Customer</button>}
+      {selected?<button type="button" className="btn-primary btn-md" disabled={busy} onClick={save}>Save Customer</button>:<button type="button" className="btn-primary btn-md" disabled={busy||(!form.name.trim()&&!form.contact_no.trim())} onClick={create}>Create Customer</button>}
       {selected&&<p className="muted">Optimistic lock version: {form.version}. A stale save is rejected by the backend.</p>}
       {history&&<div className="history-card">
         <h3>History</h3>
@@ -322,7 +323,7 @@ function CustomersTab({onError}:{onError:(x:string)=>void}){
         })}</div>}
       </div>}
     </div>
-    {selectedEvent&&selectedMeta&&<div className="modal-overlay" role="dialog" aria-modal="true" onClick={()=>setSelectedEvent(null)}>
+    {selectedEvent&&selectedMeta&&<Modal role="dialog" ariaModal ariaLabel={`${selectedMeta.label} detail`} onBackdropClick={()=>setSelectedEvent(null)}>
       <div className="modal-card" onClick={e=>e.stopPropagation()}>
         <div className="modal-header">
           <h3>{selectedMeta.label} detail · {selectedEvent.title}</h3>
@@ -332,10 +333,10 @@ function CustomersTab({onError}:{onError:(x:string)=>void}){
           <div className="day-card">
             {customerEventDetailRows(selectedEvent).map(([label,value])=><Fragment key={label}><span>{label}</span><b>{value}</b></Fragment>)}
           </div>
-          <div className="modal-actions"><button type="button" onClick={()=>setSelectedEvent(null)}>Close</button></div>
         </div>
+        <div className="modal-actions"><button type="button" className="btn-ghost btn-md" onClick={()=>setSelectedEvent(null)}>Close</button></div>
       </div>
-    </div>}
+    </Modal>}
   </section>
 }
 
@@ -1969,7 +1970,7 @@ useEffect(() => {
 }
 
 
-function ExpensesTab({isAdmin,onError}:{isAdmin:boolean;onError:(x:string)=>void}){
+export function ExpensesTab({isAdmin,onError}:{isAdmin:boolean;onError:(x:string)=>void}){
   const [mode,setMode]=useState<'EXPENSE'|'INCOME'>('EXPENSE'),[cats,setCats]=useState<any[]>([]),[category,setCategory]=useState(''),[date,setDate]=useState(today()),[amount,setAmount]=useState(''),[method,setMethod]=useState('CASH'),[description,setDescription]=useState(''),[deductFromDrawer,setDeductFromDrawer]=useState(false),[busy,setBusy]=useState(false),[last,setLast]=useState<any>();
   const [pendingExpenses,setPendingExpenses]=useState<any[]>([]),[pendingIncome,setPendingIncome]=useState<any[]>([]);
   const modal=useModal();
@@ -1987,36 +1988,77 @@ function ExpensesTab({isAdmin,onError}:{isAdmin:boolean;onError:(x:string)=>void
       toast.success('Expense category created.');
     }catch(e){onError((e as Error).message)}
   }
+  const canSubmit=!busy&&!!amount&&(mode!=='EXPENSE'||!!category);
+  const drawerHint=method==='CASH'
+    ?(mode==='EXPENSE'?'Posts a drawer-out movement when checked.':'Posts a drawer-in movement when checked.')
+    :'Available for cash payments only.';
   async function save(){if(!amount)return;setBusy(true);try{const path=mode==='EXPENSE'?'/admin/expenses':'/admin/other-income';const body=mode==='EXPENSE'?{category_id:category,expense_date:date,amount,payment_method:method,description:description||null,deduct_from_drawer:method==='CASH'&&deductFromDrawer}:{income_date:date,amount,payment_method:method,description:description||null,deduct_from_drawer:method==='CASH'&&deductFromDrawer};const r=await api(path,{method:'POST',body:JSON.stringify(body)});setLast({...r,mode});setAmount('');setDescription('');setDeductFromDrawer(false)}catch(e){onError((e as Error).message)}finally{setBusy(false)}}
-  return <section className="glass panel">
-    <div className="section-head"><h2>Expenses / Other Income</h2><button type="button" className="btn-secondary btn-sm" onClick={load}>Refresh</button></div>
-    <div className="button-row"><button className={mode==='EXPENSE'?'':'ghost'} onClick={()=>setMode('EXPENSE')}>Expense</button><button className={mode==='INCOME'?'':'ghost'} onClick={()=>setMode('INCOME')}>Other Income</button></div>
-    <div className="form-grid compact">
-      {mode==='EXPENSE'&&<div className="category-select-row"><select value={category} onChange={e=>setCategory(e.target.value)} aria-label="Expense category"><option value="">Category</option>{cats.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>{isAdmin&&<button type="button" className="ghost btn-sm" onClick={()=>void addCategory()} title="Create a new expense category">+ New Category</button>}</div>}
-      <input type="date" value={date} onChange={e=>setDate(e.target.value)}/>
-      <input {...moneyInputProps(amount, setAmount)} placeholder="Amount"/>
-      <select value={method} onChange={e=>setMethod(e.target.value)}><option>CASH</option><option>CARD</option><option>ONLINE</option></select>
-      <input placeholder="Description / note" value={description} onChange={e=>setDescription(e.target.value)}/>
-      <label className="check" style={{alignSelf:'center'}}>
-        <input type="checkbox" checked={deductFromDrawer} disabled={method!=='CASH'} onChange={e=>setDeductFromDrawer(e.target.checked)}/>
-        Deduct from Cash Drawer
-        <small className="muted" style={{marginLeft:'0.4rem'}}>{method==='CASH'?(mode==='EXPENSE'?'(also posts a drawer-out movement)':'(also posts a drawer-in movement)'):'(cash payments only)'}</small>
-      </label>
-      <button disabled={busy||!amount||(mode==='EXPENSE'&&!category)} onClick={save}>{busy?'Saving…':mode==='EXPENSE'?'Add Expense':'Add Other Income'}</button>
+  return <section className="glass panel expenses-panel">
+    <div className="section-head">
+      <div>
+        <span className="eyebrow">FINANCE</span>
+        <h2>Expenses / Other Income</h2>
+        <p className="muted">Cashier entries await Admin approval. Toggle drawer deduction only when physical cash changes.</p>
+      </div>
+      <button type="button" className="btn-secondary btn-sm" onClick={load}>Refresh</button>
+    </div>
+    <div className="segmented-control expenses-mode-tabs" role="tablist" aria-label="Entry type">
+      <button type="button" role="tab" aria-selected={mode==='EXPENSE'} className={mode==='EXPENSE'?'selected':''} onClick={()=>setMode('EXPENSE')}>Expense</button>
+      <button type="button" role="tab" aria-selected={mode==='INCOME'} className={mode==='INCOME'?'selected':''} onClick={()=>setMode('INCOME')}>Other Income</button>
+    </div>
+    <div className="expenses-form">
+      {mode==='EXPENSE'&&(
+        <div className="expenses-category-field">
+          <label htmlFor="expense-category-select">Category</label>
+          <div className="category-select-row">
+            <select id="expense-category-select" value={category} onChange={e=>setCategory(e.target.value)} aria-label="Expense category">
+              <option value="">Select category</option>
+              {cats.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+            {isAdmin&&<button type="button" className="btn-secondary btn-sm" onClick={()=>void addCategory()} title="Create a new expense category">+ New Category</button>}
+          </div>
+        </div>
+      )}
+      <div className="expenses-fields-grid">
+        <label className="expenses-field">Date
+          <input type="date" value={date} onChange={e=>setDate(e.target.value)} aria-label="Entry date"/>
+        </label>
+        <label className="expenses-field">Amount (Rs.)
+          <input {...moneyInputProps(amount, setAmount)} placeholder="0.00" aria-label="Amount"/>
+        </label>
+        <label className="expenses-field">Payment method
+          <select value={method} onChange={e=>setMethod(e.target.value)} aria-label="Payment method"><option>CASH</option><option>CARD</option><option>ONLINE</option></select>
+        </label>
+        <label className="expenses-field">Description
+          <input placeholder="Description / note" value={description} onChange={e=>setDescription(e.target.value)} aria-label="Description"/>
+        </label>
+      </div>
+      <div className="expenses-drawer-row">
+        <label className={`expenses-drawer-check${method!=='CASH'?' is-disabled':''}`}>
+          <input type="checkbox" checked={deductFromDrawer} disabled={method!=='CASH'} onChange={e=>setDeductFromDrawer(e.target.checked)}/>
+          <span>Deduct from Cash Drawer</span>
+        </label>
+        <span className="expenses-drawer-info" title={drawerHint} aria-label={drawerHint}>
+          <Icon name="info-circle" size={14}/>
+          <span className="expenses-drawer-hint">{drawerHint}</span>
+        </span>
+      </div>
+      <div className="expenses-submit-row">
+        <button type="button" className="btn-primary btn-md" disabled={!canSubmit} onClick={save}>{busy?'Saving…':mode==='EXPENSE'?'Add Expense':'Add Other Income'}</button>
+      </div>
     </div>
     {last&&<div className="success-banner">{last.mode==='EXPENSE'?'Expense':'Other income'} saved · {last.status==='PENDING_APPROVAL'?'Pending Admin approval':'Approved'}</div>}
-    <p className="muted">Cashier entries remain pending until Admin approval. Expenses reduce Cash In Hands and Other Income increases it; tick “Deduct from Cash Drawer” when the physical cash drawer should also be updated.</p>
     {isAdmin&&(
       <details style={{marginTop:'var(--space-4)',paddingTop:'var(--space-3)',borderTop:'1px solid var(--line)'}}>
         <summary style={{cursor:'pointer',fontWeight:600}}>Pending Approvals ({pendingExpenses.length+pendingIncome.length})</summary>
         <div style={{marginTop:'var(--space-3)',display:'grid',gap:'var(--space-3)'}}>
           <div>
             <h4>Pending Expense Approvals</h4>
-            {pendingExpenses.length===0?<p className="muted">No pending expenses.</p>:pendingExpenses.map(x=><div className="claim-row" key={x.expense_id}><span>{x.expense_date} · Rs. {money(x.amount)} · {x.description||'Expense'}</span><button type="button" onClick={()=>void reviewExpense(x,true)}>Approve</button><button type="button" className="btn-danger btn-md" onClick={()=>void reviewExpense(x,false)}>Reject</button></div>)}
+            {pendingExpenses.length===0?<p className="muted">No pending expenses.</p>:pendingExpenses.map(x=><div className="claim-row" key={x.expense_id}><span>{x.expense_date} · Rs. {money(x.amount)} · {x.description||'Expense'}</span><div className="button-row"><button type="button" className="btn-primary btn-sm" onClick={()=>void reviewExpense(x,true)}>Approve</button><button type="button" className="btn-ghost-danger btn-sm" onClick={()=>void reviewExpense(x,false)}>Reject</button></div></div>)}
           </div>
           <div>
             <h4>Pending Other Income Approvals</h4>
-            {pendingIncome.length===0?<p className="muted">No pending other income.</p>:pendingIncome.map(x=><div className="claim-row" key={x.other_income_id}><span>{x.income_date} · Rs. {money(x.amount)} · {x.description||'Other income'}</span><button type="button" onClick={()=>void reviewOtherIncome(x,true)}>Approve</button><button type="button" className="btn-danger btn-md" onClick={()=>void reviewOtherIncome(x,false)}>Reject</button></div>)}
+            {pendingIncome.length===0?<p className="muted">No pending other income.</p>:pendingIncome.map(x=><div className="claim-row" key={x.other_income_id}><span>{x.income_date} · Rs. {money(x.amount)} · {x.description||'Other income'}</span><div className="button-row"><button type="button" className="btn-primary btn-sm" onClick={()=>void reviewOtherIncome(x,true)}>Approve</button><button type="button" className="btn-ghost-danger btn-sm" onClick={()=>void reviewOtherIncome(x,false)}>Reject</button></div></div>)}
           </div>
         </div>
       </details>
@@ -2255,6 +2297,7 @@ function DocumentsTab({onError}:{onError:(x:string)=>void}){
   return <section className="glass panel">
     <div className="section-head">
       <div>
+        <span className="eyebrow">DOCUMENTS</span>
         <h2>Documents / History</h2>
         <p className="muted">Browse all sale, repair, repair-payment and settlement documents. Filter by date/type or search, then reprint.</p>
       </div>
@@ -2264,11 +2307,11 @@ function DocumentsTab({onError}:{onError:(x:string)=>void}){
     <div className="form-grid compact" style={{ marginBottom: '0.5rem' }}>
       <label>From<input type="date" value={dateFrom} onChange={e=>setDateFrom(e.target.value)} /></label>
       <label>To<input type="date" value={dateTo} onChange={e=>setDateTo(e.target.value)} /></label>
-      <div className="button-row">
-        <button type="button" onClick={()=>quick('today')}>Today</button>
-        <button type="button" onClick={()=>quick('yesterday')}>Yest</button>
-        <button type="button" onClick={()=>quick('week')}>Week</button>
-        <button type="button" onClick={()=>quick('month')}>Month</button>
+      <div className="button-row" style={{ alignSelf: 'end' }}>
+        <button type="button" className="btn-ghost btn-sm" onClick={()=>quick('today')}>Today</button>
+        <button type="button" className="btn-ghost btn-sm" onClick={()=>quick('yesterday')}>Yest</button>
+        <button type="button" className="btn-ghost btn-sm" onClick={()=>quick('week')}>Week</button>
+        <button type="button" className="btn-ghost btn-sm" onClick={()=>quick('month')}>Month</button>
       </div>
     </div>
 
@@ -2371,7 +2414,7 @@ function DocumentsTab({onError}:{onError:(x:string)=>void}){
                       <span className={`sh-status ${isBad ? 'sh-status-void' : 'sh-status-ok'}`}>{r.status}</span>
                     </td>
                     <td className="actions">
-                      <button disabled={busy} onClick={()=>void reprint(r)}>Reprint</button>
+                      <button type="button" className="btn-secondary btn-sm" disabled={busy} onClick={()=>void reprint(r)}>Reprint</button>
                     </td>
                   </tr>
                 );

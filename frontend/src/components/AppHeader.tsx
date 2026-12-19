@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useState } from 'react';
+import { ReactNode, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { CASH_CHANGED_EVENT } from '../lib/cashEvents';
 import { Icon } from './Icon';
@@ -11,6 +11,7 @@ type AppHeaderProps = {
   title: string;
   user: HeaderUser;
   onLogout?: () => void;
+  onOpenSettings?: () => void;
   hideDateTime?: boolean;
   children?: ReactNode;
 };
@@ -43,9 +44,62 @@ function pad2(value: number): string {
   return String(value).padStart(2, '0');
 }
 
-export function AppHeader({ title, user, onLogout, hideDateTime = false, children }: AppHeaderProps) {
+export function AppHeader({ title, user, onLogout, onOpenSettings, hideDateTime = false, children }: AppHeaderProps) {
   const [now, setNow] = useState<Date>(() => nowServer());
   const [expectedCash, setExpectedCash] = useState<string | number | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuWrapRef = useRef<HTMLDivElement>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const menuItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  // Close user menu on outside click or Escape key.
+  useEffect(() => {
+    if (!menuOpen) return;
+    function onPointerDown(event: MouseEvent) {
+      if (menuWrapRef.current && !menuWrapRef.current.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setMenuOpen(false);
+        menuTriggerRef.current?.focus();
+      }
+    }
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuOpen]);
+
+  // Focus first item when opened via keyboard/click.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const first = menuItemRefs.current.find(Boolean);
+    first?.focus();
+  }, [menuOpen]);
+
+  function onMenuKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    const items = menuItemRefs.current.filter((el): el is HTMLButtonElement => Boolean(el));
+    if (items.length === 0) return;
+    const idx = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      items[(idx + 1) % items.length]?.focus();
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      items[(idx - 1 + items.length) % items.length]?.focus();
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      items[0]?.focus();
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      items[items.length - 1]?.focus();
+    }
+  }
 
   // Header clock - server-adjusted, updates every minute, cleaned up on unmount.
   useEffect(() => {
@@ -96,7 +150,10 @@ export function AppHeader({ title, user, onLogout, hideDateTime = false, childre
   const meridiem = hours24 < 12 ? 'AM' : 'PM';
   const timeLabel = `${hours12}:${minutes} ${meridiem}`;
   const isoTime = `${pad2(hours24)}:${minutes}`;
-  const initials = user.display_name.slice(0, 2).toUpperCase();
+  const nameParts = user.display_name.trim().split(/\s+/).filter(Boolean);
+  const initials = (nameParts.length >= 2
+    ? `${nameParts[0][0]}${nameParts[nameParts.length - 1][0]}`
+    : user.display_name.trim().slice(0, 2) || '?').toUpperCase();
   const expectedCashLabel = expectedCash === null
     ? null
     : `Rs. ${CASH_FORMAT.format(Number(expectedCash) || 0)}`;
@@ -134,25 +191,68 @@ export function AppHeader({ title, user, onLogout, hideDateTime = false, childre
       </div>
       <div className="app-header-actions">
         {children}
-        <span className="app-header-user">
-          <span className="avatar">{initials}</span>
-          <span className="app-header-user-text">
-            <b>{user.display_name}</b>
-            <small>{user.role}</small>
-          </span>
-        </span>
-        {onLogout && (
+        <div className="app-user-menu" ref={menuWrapRef}>
           <button
+            ref={menuTriggerRef}
             type="button"
-            className="app-header-logout btn-ghost"
-            onClick={onLogout}
-            title={`Logout ${user.display_name}`}
-            aria-label={`Logout ${user.display_name}`}
+            className={`app-user-menu-trigger${menuOpen ? ' is-open' : ''}`}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            aria-label={`User menu for ${user.display_name}`}
+            onClick={() => setMenuOpen((prev) => !prev)}
           >
-            <Icon name="arrow-right" size={15} />
-            <span className="app-header-logout-label">Logout</span>
+            <span className="avatar" aria-hidden="true">{initials}</span>
+            <span className="app-header-user-text">
+              <b>{user.display_name}</b>
+              <small>{user.role}</small>
+            </span>
+            <Icon name="chevron-down" size={14} className="app-user-menu-chevron" />
           </button>
-        )}
+          {menuOpen && (
+            <div
+              className="app-user-menu-dropdown"
+              role="menu"
+              aria-label="Account menu"
+              onKeyDown={onMenuKeyDown}
+            >
+              <div className="app-user-menu-info">
+                <b>{user.display_name}</b>
+                <span className="app-user-menu-role">{user.role}</span>
+              </div>
+              <div className="app-user-menu-divider" role="separator" />
+              {onOpenSettings && (
+                <button
+                  ref={(el) => { menuItemRefs.current[0] = el; }}
+                  type="button"
+                  role="menuitem"
+                  className="app-user-menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenSettings();
+                  }}
+                >
+                  <Icon name="settings" size={15} />
+                  <span>Settings</span>
+                </button>
+              )}
+              {onLogout && (
+                <button
+                  ref={(el) => { menuItemRefs.current[onOpenSettings ? 1 : 0] = el; }}
+                  type="button"
+                  role="menuitem"
+                  className="app-user-menu-item app-user-menu-logout"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onLogout();
+                  }}
+                >
+                  <Icon name="arrow-right" size={15} />
+                  <span>Logout</span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </header>
   );

@@ -171,6 +171,7 @@ export function DashboardLayout({ user, activeKey, onNavigate, onLogout, childre
           title={activeLabel}
           user={user}
           onLogout={onLogout}
+          onOpenSettings={() => navigateTo('Settings')}
           hideDateTime={activeKey === 'Dashboard'}
         >
           <ThemeToggle />

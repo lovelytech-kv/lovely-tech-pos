@@ -61,10 +61,12 @@ describe('Chunk 13c — DashboardLayout top bar', () => {
     expect(document.querySelector('.header-status')).toBeNull();
     expect(screen.queryByText(/^(Online|Offline|Checking…)$/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Extra action' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Logout/ })).toBeInTheDocument();
+    // Chunk 16 Part D: Logout lives inside the compact header user menu.
+    fireEvent.click(screen.getByRole('button', { name: /User menu for Admin User/i }));
+    expect(screen.getByRole('menuitem', { name: /Logout/i })).toBeInTheDocument();
     expect(screen.getByText('Workspace content')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Logout/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Logout/i }));
     expect(onLogout).toHaveBeenCalledTimes(1);
   });
 

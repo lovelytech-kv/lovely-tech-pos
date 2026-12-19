@@ -603,7 +603,7 @@ export function BackupTab({ onError, onNavigate, isAdmin = false }: {
           {bulkRetrying ? <><span className="spinner" /> Retrying…</> : `Retry All Abandoned (${gdrive.queue.abandoned})`}
         </button>
       )}
-      <button className="btn-ghost btn-sm" onClick={load} disabled={loading}>Refresh</button>
+      <button type="button" className="btn-secondary btn-sm" onClick={load} disabled={loading}>Refresh</button>
     </div>
 
     {loading && rows.length === 0 && <p className="muted"><span className="spinner" /> Loading backups…</p>}
