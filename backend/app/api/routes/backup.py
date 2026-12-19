@@ -490,7 +490,7 @@ def restore(backup_id:str, confirm:bool=False, admin_password:str|None=None, use
     settings=__import__('app.core.config',fromlist=['settings']).settings
     event=RestoreEvent(branch_id=user.branch_id,backup_point_id=point.id,actor_user_id=user.id,status='STARTED',reason='Admin restore started')
     db.add(event); db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='RESTORE_STARTED',entity_type='BACKUP_POINT',entity_id=point.id,timestamp=datetime.now(timezone.utc),after_json={'status':'STARTED'},source_transaction_id=point.id)); db.commit()
-    # H13 â€” capture the Engine before closing the request session so the pool
+    # H13 — capture the Engine before closing the request session so the pool
     # can be disposed before pg_restore --clean touches the live database.
     engine = db.get_bind()
     db.close()
@@ -519,7 +519,7 @@ def sync_backup(backup_id:str,user:User=Depends(require_permission('BACKUP_MANAG
 
 
 # ---------------------------------------------------------------------------
-# Chunk 18a â€” automatic backup schedule + Google Drive queue
+# Chunk 18a — automatic backup schedule + Google Drive queue
 # ---------------------------------------------------------------------------
 @router.get('/schedule', response_model=BackupScheduleOut)
 def get_backup_schedule(user: User = Depends(require_permission('BACKUP_MANAGE')),

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, apiBlob } from '../../api/client';
-import { money } from '../../services/money';
-import { todayLocal } from '../../utils/date';
+import { formatCurrency, formatQty } from '../../services/money';
+import { formatDateLocal, formatDateTimeLocal, todayLocal } from '../../utils/date';
 import { useModal } from '../../ui/modals';
 import { filterForExtension, saveBlob } from '../../lib/saveFile';
 
@@ -146,19 +146,19 @@ function formatCell(key: string, value: unknown) {
   if (value === null || value === undefined || value === '') return '—';
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (/amount|total|price|cost|subtotal|discount/i.test(key) && !Number.isNaN(Number(value))) {
-    return `Rs. ${money(value as string | number)}`;
+    return formatCurrency(value as string | number);
+  }
+  if (/^(quantity|stock|low_stock_threshold)$/i.test(key) && !Number.isNaN(Number(value))) {
+    return formatQty(value as string | number);
   }
   if (/date|_at/i.test(key) && typeof value === 'string') {
-    const date = new Date(value);
-    if (!Number.isNaN(date.getTime())) return date.toLocaleString();
+    return /^\d{4}-\d{2}-\d{2}$/.test(value.trim()) ? formatDateLocal(value) : formatDateTimeLocal(value);
   }
   return String(value);
 }
 
 function formatDate(value?: string | null) {
-  if (!value) return '—';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString();
+  return formatDateLocal(value);
 }
 
 export function CustomReports({ isAdmin, onError }: Props) {

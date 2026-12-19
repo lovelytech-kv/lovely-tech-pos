@@ -131,28 +131,29 @@ export function UserPermissionsModal({ user, onClose, onSuccess }: Props) {
   }
 
   return (
-    <Modal role="dialog" ariaModal ariaLabel={`Edit permissions for ${user.username}`}>
-      <div className="modal-card" style={{ width: 'min(760px, 100%)', maxHeight: '90vh', overflowY: 'auto' }}>
-        <div className="modal-header">
+    <Modal role="dialog" ariaModal ariaLabel={`Edit permissions for ${user.username}`} onBackdropClick={onClose}>
+      <div className="modal-card role-permissions-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header role-permissions-header">
           <div>
+            <span className="eyebrow">USER OVERRIDE</span>
             <h3 style={{ margin: 0 }}>Edit Permissions — {user.display_name}</h3>
-            <p className="muted" style={{ margin: '0.2rem 0 0', fontSize: 'var(--text-sm)' }}>
+            <p className="muted role-permissions-subtitle">
               Role: <b>{user.role}</b>. Overrides replace the role grants for this user only.
             </p>
           </div>
-          <button className="modal-close" onClick={onClose} aria-label="Close" disabled={busy}>
+          <button type="button" className="modal-close" onClick={onClose} aria-label="Close" disabled={busy}>
             <Icon name="close-x" size={16} />
           </button>
         </div>
 
-        <div className="modal-body" style={{ display: 'grid', gap: '0.85rem' }}>
+        <div className="modal-body role-permissions-body">
           {loadError && (
             <div className="error-banner" role="alert">
               <span>{loadError}</span>
             </div>
           )}
 
-          <label className="check" style={{ fontWeight: 600 }}>
+          <label className="permission-item role-default-toggle">
             <input
               type="checkbox"
               checked={useRoleDefaults}
@@ -163,34 +164,43 @@ export function UserPermissionsModal({ user, onClose, onSuccess }: Props) {
                 setSelected(new Set(next ? roleDefaults : effective));
               }}
             />
-            Use role defaults
-            {isSelf && <small className="muted" style={{ marginLeft: '0.4rem' }}>(you cannot restrict your own account)</small>}
+            <span className="permission-item-label">
+              Use role defaults
+              {isSelf && <small className="muted" style={{ marginLeft: '0.4rem' }}>(you cannot restrict your own account)</small>}
+            </span>
           </label>
 
           {loading ? (
             <p className="muted"><span className="spinner" /> Loading permissions…</p>
           ) : (
-            <div style={{ display: 'grid', gap: '0.75rem' }}>
+            <div className="role-permission-groups">
               {groups.map(([group, rows]) => (
-                <section key={group}>
-                  <div className="settings-section-divider" style={{ margin: '0.25rem 0 0.4rem' }} />
-                  <b style={{ fontSize: 'var(--text-sm)' }}>{group}</b>
-                  <div className="permission-grid" style={{ marginTop: '0.35rem' }}>
-                    {rows.map((permission) => (
-                      <label
-                        key={permission.code}
-                        className="check"
-                        title={`${permission.description ?? permission.code} (${permission.code})`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={effective.includes(permission.code)}
-                          disabled={useRoleDefaults || busy || isSelf}
-                          onChange={() => toggle(permission.code)}
-                        />
-                        <span>{permission.name || permission.code}</span>
-                      </label>
-                    ))}
+                <section key={group} className="role-permission-group">
+                  <div className="role-group-head">
+                    <span className="role-group-title">{group}</span>
+                    <span className="role-group-count">
+                      {rows.filter((p) => effective.includes(p.code)).length}/{rows.length}
+                    </span>
+                  </div>
+                  <div className="permission-grid">
+                    {rows.map((permission) => {
+                      const isChecked = effective.includes(permission.code);
+                      return (
+                        <label
+                          key={permission.code}
+                          className={`permission-item${isChecked ? ' is-checked' : ''}${useRoleDefaults || busy || isSelf ? ' is-disabled' : ''}`}
+                          title={`${permission.description ?? permission.code} (${permission.code})`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            disabled={useRoleDefaults || busy || isSelf}
+                            onChange={() => toggle(permission.code)}
+                          />
+                          <span className="permission-item-label">{permission.name || permission.code}</span>
+                        </label>
+                      );
+                    })}
                   </div>
                 </section>
               ))}
@@ -214,10 +224,11 @@ export function UserPermissionsModal({ user, onClose, onSuccess }: Props) {
           </div>
         </div>
 
-        <div className="modal-actions">
-          <button className="btn-ghost btn-md" onClick={onClose} disabled={busy}>Cancel</button>
+        <div className="modal-actions role-permissions-footer">
+          <button type="button" className="btn-ghost btn-md" onClick={onClose} disabled={busy}>Cancel</button>
           <button
-            className="btn-primary btn-lg"
+            type="button"
+            className="btn-primary btn-md"
             onClick={submit}
             disabled={busy || loading || isSelf}
           >

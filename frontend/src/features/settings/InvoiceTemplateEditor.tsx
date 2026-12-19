@@ -510,7 +510,7 @@ export function InvoiceTemplateEditor({ isAdmin, mode = 'inline', onClose }: {
                   <label className="invoice-field">
                     <span>Name *</span>
                     <input value={draft.name} maxLength={100} onChange={(e) => patch({ name: e.target.value })} />
-                    <small className="muted">{draft.name.length}/100</small>
+                    {draft.name.length >= 80 && <small className="muted">{draft.name.length}/100</small>}
                   </label>
                   <label className="invoice-field">
                     <span>Paper size</span>

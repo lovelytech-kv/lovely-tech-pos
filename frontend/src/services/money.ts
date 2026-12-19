@@ -49,3 +49,34 @@ export function moneyPositive(value: string | number | null | undefined): boolea
 export function moneyEqual(a: string | number, b: string | number): boolean {
   return scaled(a, SCALE) === scaled(b, SCALE);
 }
+
+/**
+ * Format a quantity from DB numeric(18,3), stripping trailing zeros:
+ * 10.000 -> "10", 2.500 -> "2.5", 0.000 -> "0", 1.250 -> "1.25".
+ */
+export function formatQty(value: string | number | null | undefined): string {
+  const raw = String(value ?? '').trim();
+  if (!raw) return '0';
+  try {
+    const q = scaled(raw, QTY_SCALE);
+    const formatted = formatScaled(q, QTY_SCALE, 3);
+    return formatted.replace(/\.?0+$/, '') || '0';
+  } catch {
+    const num = Number(raw);
+    if (!Number.isFinite(num)) return raw;
+    return num.toFixed(3).replace(/\.?0+$/, '') || '0';
+  }
+}
+
+/**
+ * Format a monetary value with thousands separators and 2 decimal places:
+ * 2400 -> "Rs. 2,400.00", "12345.5" -> "Rs. 12,345.50".
+ */
+export function formatCurrency(value: string | number | null | undefined, prefix = 'Rs. '): string {
+  const fixed = money(value);
+  const [whole, frac] = fixed.split('.');
+  const sign = whole.startsWith('-') ? '-' : '';
+  const digits = sign ? whole.slice(1) : whole;
+  const grouped = digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return `${prefix}${sign}${grouped}.${frac}`;
+}

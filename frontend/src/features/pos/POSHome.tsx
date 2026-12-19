@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { api, apiBlob, serverLogout } from '../../api/client';
-import { money, moneyAdd, moneySub, moneyTimesQty, moneyPositive } from '../../services/money';
+import { formatCurrency, formatQty, money, moneyAdd, moneySub, moneyTimesQty, moneyPositive } from '../../services/money';
 import { DashboardLayout } from '../../layouts/DashboardLayout';
 import { RepairForm } from '../repairs/RepairForm';
 import { RepairWorkspace } from '../repairs/RepairWorkspace';
@@ -18,7 +18,7 @@ import { HomeDashboard } from '../home/HomeDashboard';
 import { SalesHistory } from '../sales/SalesHistory';
 import { UserManagement } from '../users/UserManagement';
 import { moneyInputProps } from '../../utils/numberInput';
-import { todayLocal } from '../../utils/date';
+import { formatDateLocal, formatDateTimeLocal, todayLocal } from '../../utils/date';
 import { nowServer } from '../../lib/time';
 import { notifyCashChanged } from '../../lib/cashEvents';
 import { filterForExtension, saveBlob } from '../../lib/saveFile';
@@ -27,6 +27,7 @@ import { toast } from '../../ui/toast';
 import { toast as globalToast } from '../../ui/toast';
 import { printHtml } from '../../lib/printHtml';
 import { useModal, useOptionalModal } from '../../ui/modals';
+import { Modal } from '../../ui/Modal';
 import { useShopProfile } from '../settings/ShopContext';
 import { buildReceiptHTML, DEFAULT_TEMPLATES, loadDefaultTemplate, readCachedTemplate, type ReceiptTemplate } from '../receipt/receiptTemplate';
 import { BackupTab } from './BackupTab';
@@ -277,26 +278,39 @@ function customerEventDetailRows(event: CustomerEvent): Array<[string, string]> 
   return rows;
 }
 
-function CustomersTab({onError}:{onError:(x:string)=>void}){
-  const [q,setQ]=useState(''),[rows,setRows]=useState<any[]>([]),[selected,setSelected]=useState<any|null>(null),[history,setHistory]=useState<any|null>(null),[busy,setBusy]=useState(false),[selectedEvent,setSelectedEvent]=useState<CustomerEvent|null>(null);
+export function CustomersTab({onError}:{onError:(x:string)=>void}){
+  const [q,setQ]=useState(''),[rows,setRows]=useState<any[]>([]),[selected,setSelected]=useState<any|null>(null),[history,setHistory]=useState<any|null>(null),[busy,setBusy]=useState(false),[loading,setLoading]=useState(false),[loaded,setLoaded]=useState(false),[lastQuery,setLastQuery]=useState(''),[selectedEvent,setSelectedEvent]=useState<CustomerEvent|null>(null);
   const [form,setForm]=useState({name:'',contact_no:'',notes:'',version:0});
-  async function search(){try{setRows(await api<any[]>(`/customers?q=${encodeURIComponent(q.trim())}`))}catch(e){onError((e as Error).message)}}
+  async function search(termOverride?:string){
+    const term=(termOverride!==undefined?termOverride:q).trim();
+    try{
+      setLoading(true);
+      const result=await api<any[]>(`/customers?q=${encodeURIComponent(term)}`);
+      setRows(Array.isArray(result)?result:[]);
+      setLastQuery(term);
+      setLoaded(true);
+    }catch(e){onError((e as Error).message)}
+    finally{setLoading(false)}
+  }
+  useEffect(()=>{void search('')},[]);
+  function startNew(){setSelected(null);setForm({name:'',contact_no:'',notes:'',version:0});setHistory(null);setSelectedEvent(null)}
   async function open(c:any){setSelected(c);setForm({name:c.name||'',contact_no:c.contact_no||'',notes:c.notes||'',version:Number(c.version||0)});setHistory(null);setSelectedEvent(null)}
   async function save(){if(!selected)return;try{setBusy(true);const r=await api<any>(`/customers/${selected.customer_id}`,{method:'PUT',body:JSON.stringify(form)});setSelected(r);setRows(x=>x.map(c=>c.customer_id===r.customer_id?r:c));setForm({name:r.name||'',contact_no:r.contact_no||'',notes:r.notes||'',version:r.version});toast.success('Customer updated.')}catch(e){onError((e as Error).message)}finally{setBusy(false)}}
-  async function create(){try{setBusy(true);const r=await api<any>('/customers',{method:'POST',body:JSON.stringify({name:form.name||null,contact_no:form.contact_no||null,notes:form.notes||null})});await search();open(r)}catch(e){onError((e as Error).message)}finally{setBusy(false)}}
+  async function create(){try{setBusy(true);const r=await api<any>('/customers',{method:'POST',body:JSON.stringify({name:form.name||null,contact_no:form.contact_no||null,notes:form.notes||null})});await search(q);open(r);toast.success('Customer created.')}catch(e){onError((e as Error).message)}finally{setBusy(false)}}
   async function loadHistory(){if(!selected)return;try{setHistory(await api<any>(`/customers/${selected.customer_id}/history`))}catch(e){onError((e as Error).message)}}
   const timeline=history?buildCustomerTimeline(history):[];
   const selectedMeta=selectedEvent?CUSTOMER_EVENT_META[selectedEvent.kind]:null;
+  const canCreate=!busy&&(form.name.trim()!==''||form.contact_no.trim()!=='');
   return <section className="split">
     <div className="glass panel">
-      <div className="section-head"><div><span className="eyebrow">CUSTOMERS</span><h2>Customer directory</h2><p className="muted">Customer details are optional. History covers sales, returns, repairs, warranty claims and settlements.</p></div><button onClick={search}>Search</button></div>
-      <div className="search-row"><input value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>e.key==='Enter'&&search()} placeholder="Name or contact number"/><button onClick={search}>Find</button></div>
-      <div className="list-stack">{rows.map(c=><button className="list-row customer-row" key={c.customer_id} onClick={()=>open(c)}><span><b>{c.name||'Unnamed customer'}</b><small>{c.contact_no||'No contact'} · Version {c.version}</small></span><span><Icon name="chevron-right" size={16} /></span></button>)}{rows.length===0&&<p className="muted">No customers loaded.</p>}</div>
+      <div className="section-head"><div><span className="eyebrow">CUSTOMERS</span><h2>Directory</h2><p className="muted">History covers sales, returns, repairs, warranty claims and settlements.</p></div></div>
+      <div className="search-row"><input value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>e.key==='Enter'&&void search()} placeholder="Search by name or contact number" aria-label="Search customers"/>{q&&<button type="button" className="btn-ghost btn-md" onClick={()=>{setQ('');void search('')}}>Clear</button>}<button type="button" className="btn-primary btn-md" disabled={loading} onClick={()=>void search()}>{loading?'Finding…':'Find'}</button></div>
+      <div className="list-stack">{rows.map(c=><button type="button" className={`list-row customer-row${selected?.customer_id===c.customer_id?' is-selected':''}`} key={c.customer_id} onClick={()=>open(c)}><span><b>{c.name||'Unnamed customer'}</b><small>{c.contact_no||'No contact'} · Version {c.version}</small></span><span><Icon name="chevron-right" size={16} /></span></button>)}{loading&&rows.length===0&&<div className="empty-state"><b>Loading customers…</b><span className="muted">Fetching directory records.</span></div>}{!loading&&loaded&&rows.length===0&&<div className="empty-state"><b>{lastQuery?`No customers match "${lastQuery}"`:'No customers yet'}</b><span className="muted">{lastQuery?'Try a different name or contact number.':'Create a customer using the form on the right.'}</span></div>}</div>
     </div>
     <div className="glass panel">
-      <div className="section-head"><div><span className="eyebrow">CUSTOMER PROFILE</span><h2>{selected?selected.name||selected.contact_no||'Customer':'Create customer'}</h2></div>{selected&&<button onClick={loadHistory}>History</button>}</div>
+      <div className="section-head"><div><span className="eyebrow">PROFILE</span><h2>{selected?selected.name||selected.contact_no||'Customer':'New customer'}</h2></div><div className="button-row">{selected&&<button type="button" className="btn-ghost btn-sm" onClick={startNew}>New</button>}{selected&&<button type="button" className="btn-secondary btn-sm" onClick={loadHistory}>History</button>}</div></div>
       <div className="form-grid compact"><input placeholder="Name" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/><input placeholder="Contact no." value={form.contact_no} onChange={e=>setForm({...form,contact_no:e.target.value})}/><textarea className="wide-field" placeholder="Notes" value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})}/></div>
-      {selected?<button disabled={busy} onClick={save}>Save Customer</button>:<button disabled={busy||(!form.name.trim()&&!form.contact_no.trim())} onClick={create}>Create Customer</button>}
+      <div className="customer-form-actions">{selected?<button type="button" className="btn-primary btn-md" disabled={busy} onClick={save}>Save Customer</button>:<button type="button" className="btn-primary btn-md" disabled={!canCreate} onClick={create}>Create Customer</button>}{!selected&&!canCreate&&!busy&&<small className="customer-form-hint">Enter a name or contact number to enable Create Customer.</small>}</div>
       {selected&&<p className="muted">Optimistic lock version: {form.version}. A stale save is rejected by the backend.</p>}
       {history&&<div className="history-card">
         <h3>History</h3>
@@ -322,7 +336,7 @@ function CustomersTab({onError}:{onError:(x:string)=>void}){
         })}</div>}
       </div>}
     </div>
-    {selectedEvent&&selectedMeta&&<div className="modal-overlay" role="dialog" aria-modal="true" onClick={()=>setSelectedEvent(null)}>
+    {selectedEvent&&selectedMeta&&<Modal role="dialog" ariaModal ariaLabel={`${selectedMeta.label} detail`} onBackdropClick={()=>setSelectedEvent(null)}>
       <div className="modal-card" onClick={e=>e.stopPropagation()}>
         <div className="modal-header">
           <h3>{selectedMeta.label} detail · {selectedEvent.title}</h3>
@@ -332,10 +346,10 @@ function CustomersTab({onError}:{onError:(x:string)=>void}){
           <div className="day-card">
             {customerEventDetailRows(selectedEvent).map(([label,value])=><Fragment key={label}><span>{label}</span><b>{value}</b></Fragment>)}
           </div>
-          <div className="modal-actions"><button type="button" onClick={()=>setSelectedEvent(null)}>Close</button></div>
         </div>
+        <div className="modal-actions"><button type="button" className="btn-ghost btn-md" onClick={()=>setSelectedEvent(null)}>Close</button></div>
       </div>
-    </div>}
+    </Modal>}
   </section>
 }
 
@@ -685,7 +699,7 @@ useEffect(() => {
     }
     const existing = cartRef.current.find(x => x.line_id === item.item_id);
     if (existing) {
-      const newQty = moneyAdd(existing.quantity, '1');
+      const newQty = formatQty(moneyAdd(existing.quantity, '1'));
       setCart(c => applyDiscountAmountToCart(
         c.map(x => x.line_id === item.item_id ? { ...x, quantity: newQty } : x),
         billDiscountMode,
@@ -987,7 +1001,7 @@ useEffect(() => {
         tracking_method: trackingMethod,
         warranty_default: warrantyDefault,
         line_id: `${itemId}:${crypto.randomUUID()}`,
-        quantity: raw.quantity != null && String(raw.quantity) !== '' ? String(raw.quantity) : '1',
+        quantity: raw.quantity != null && String(raw.quantity) !== '' ? formatQty(raw.quantity) : '1',
         price: raw.unit_price != null && String(raw.unit_price) !== '' ? String(raw.unit_price) : (salePrice != null ? String(salePrice) : ''),
         discount: raw.discount != null && String(raw.discount) !== '' ? String(raw.discount) : '0',
         serialized_unit_id: raw.serialized_unit_id || undefined,
@@ -1526,7 +1540,7 @@ useEffect(() => {
                             step="1"
                             aria-label={`Quantity for ${x.description}`}
                             className="cart-cell-input cart-qty-input"
-                            value={x.quantity}
+                            value={formatQty(x.quantity)}
                             disabled={isUnitTrackedItem(x)}
                             onChange={e => {
                               const raw = e.target.value;
@@ -1969,7 +1983,7 @@ useEffect(() => {
 }
 
 
-function ExpensesTab({isAdmin,onError}:{isAdmin:boolean;onError:(x:string)=>void}){
+export function ExpensesTab({isAdmin,onError}:{isAdmin:boolean;onError:(x:string)=>void}){
   const [mode,setMode]=useState<'EXPENSE'|'INCOME'>('EXPENSE'),[cats,setCats]=useState<any[]>([]),[category,setCategory]=useState(''),[date,setDate]=useState(today()),[amount,setAmount]=useState(''),[method,setMethod]=useState('CASH'),[description,setDescription]=useState(''),[deductFromDrawer,setDeductFromDrawer]=useState(false),[busy,setBusy]=useState(false),[last,setLast]=useState<any>();
   const [pendingExpenses,setPendingExpenses]=useState<any[]>([]),[pendingIncome,setPendingIncome]=useState<any[]>([]);
   const modal=useModal();
@@ -1987,36 +2001,77 @@ function ExpensesTab({isAdmin,onError}:{isAdmin:boolean;onError:(x:string)=>void
       toast.success('Expense category created.');
     }catch(e){onError((e as Error).message)}
   }
+  const canSubmit=!busy&&!!amount&&(mode!=='EXPENSE'||!!category);
+  const drawerHint=method==='CASH'
+    ?(mode==='EXPENSE'?'Posts a drawer-out movement when checked.':'Posts a drawer-in movement when checked.')
+    :'Available for cash payments only.';
   async function save(){if(!amount)return;setBusy(true);try{const path=mode==='EXPENSE'?'/admin/expenses':'/admin/other-income';const body=mode==='EXPENSE'?{category_id:category,expense_date:date,amount,payment_method:method,description:description||null,deduct_from_drawer:method==='CASH'&&deductFromDrawer}:{income_date:date,amount,payment_method:method,description:description||null,deduct_from_drawer:method==='CASH'&&deductFromDrawer};const r=await api(path,{method:'POST',body:JSON.stringify(body)});setLast({...r,mode});setAmount('');setDescription('');setDeductFromDrawer(false)}catch(e){onError((e as Error).message)}finally{setBusy(false)}}
-  return <section className="glass panel">
-    <div className="section-head"><h2>Expenses / Other Income</h2><button type="button" className="btn-secondary btn-sm" onClick={load}>Refresh</button></div>
-    <div className="button-row"><button className={mode==='EXPENSE'?'':'ghost'} onClick={()=>setMode('EXPENSE')}>Expense</button><button className={mode==='INCOME'?'':'ghost'} onClick={()=>setMode('INCOME')}>Other Income</button></div>
-    <div className="form-grid compact">
-      {mode==='EXPENSE'&&<div className="category-select-row"><select value={category} onChange={e=>setCategory(e.target.value)} aria-label="Expense category"><option value="">Category</option>{cats.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>{isAdmin&&<button type="button" className="ghost btn-sm" onClick={()=>void addCategory()} title="Create a new expense category">+ New Category</button>}</div>}
-      <input type="date" value={date} onChange={e=>setDate(e.target.value)}/>
-      <input {...moneyInputProps(amount, setAmount)} placeholder="Amount"/>
-      <select value={method} onChange={e=>setMethod(e.target.value)}><option>CASH</option><option>CARD</option><option>ONLINE</option></select>
-      <input placeholder="Description / note" value={description} onChange={e=>setDescription(e.target.value)}/>
-      <label className="check" style={{alignSelf:'center'}}>
-        <input type="checkbox" checked={deductFromDrawer} disabled={method!=='CASH'} onChange={e=>setDeductFromDrawer(e.target.checked)}/>
-        Deduct from Cash Drawer
-        <small className="muted" style={{marginLeft:'0.4rem'}}>{method==='CASH'?(mode==='EXPENSE'?'(also posts a drawer-out movement)':'(also posts a drawer-in movement)'):'(cash payments only)'}</small>
-      </label>
-      <button disabled={busy||!amount||(mode==='EXPENSE'&&!category)} onClick={save}>{busy?'Saving…':mode==='EXPENSE'?'Add Expense':'Add Other Income'}</button>
+  return <section className="glass panel expenses-panel">
+    <div className="section-head">
+      <div>
+        <span className="eyebrow">FINANCE</span>
+        <h2>Expenses / Other Income</h2>
+        <p className="muted">Cashier entries await Admin approval. Toggle drawer deduction only when physical cash changes.</p>
+      </div>
+      <button type="button" className="btn-secondary btn-sm" onClick={load}>Refresh</button>
+    </div>
+    <div className="segmented-control expenses-mode-tabs" role="tablist" aria-label="Entry type">
+      <button type="button" role="tab" aria-selected={mode==='EXPENSE'} className={mode==='EXPENSE'?'selected':''} onClick={()=>setMode('EXPENSE')}>Expense</button>
+      <button type="button" role="tab" aria-selected={mode==='INCOME'} className={mode==='INCOME'?'selected':''} onClick={()=>setMode('INCOME')}>Other Income</button>
+    </div>
+    <div className="expenses-form">
+      {mode==='EXPENSE'&&(
+        <div className="expenses-category-field">
+          <label htmlFor="expense-category-select">Category</label>
+          <div className="category-select-row">
+            <select id="expense-category-select" value={category} onChange={e=>setCategory(e.target.value)} aria-label="Expense category">
+              <option value="">Select category</option>
+              {cats.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+            {isAdmin&&<button type="button" className="btn-secondary btn-sm" onClick={()=>void addCategory()} title="Create a new expense category">+ New Category</button>}
+          </div>
+        </div>
+      )}
+      <div className="expenses-fields-grid">
+        <label className="expenses-field">Date
+          <input type="date" value={date} onChange={e=>setDate(e.target.value)} aria-label="Entry date"/>
+        </label>
+        <label className="expenses-field">Amount (Rs.)
+          <input {...moneyInputProps(amount, setAmount)} placeholder="0.00" aria-label="Amount"/>
+        </label>
+        <label className="expenses-field">Payment method
+          <select value={method} onChange={e=>setMethod(e.target.value)} aria-label="Payment method"><option>CASH</option><option>CARD</option><option>ONLINE</option></select>
+        </label>
+        <label className="expenses-field">Description
+          <input placeholder="Description / note" value={description} onChange={e=>setDescription(e.target.value)} aria-label="Description"/>
+        </label>
+      </div>
+      <div className="expenses-drawer-row">
+        <label className={`expenses-drawer-check${method!=='CASH'?' is-disabled':''}`}>
+          <input type="checkbox" checked={deductFromDrawer} disabled={method!=='CASH'} onChange={e=>setDeductFromDrawer(e.target.checked)}/>
+          <span>Deduct from Cash Drawer</span>
+        </label>
+        <span className="expenses-drawer-info" title={drawerHint} aria-label={drawerHint}>
+          <Icon name="info-circle" size={14}/>
+          <span className="expenses-drawer-hint">{drawerHint}</span>
+        </span>
+      </div>
+      <div className="expenses-submit-row">
+        <button type="button" className="btn-primary btn-md" disabled={!canSubmit} onClick={save}>{busy?'Saving…':mode==='EXPENSE'?'Add Expense':'Add Other Income'}</button>
+      </div>
     </div>
     {last&&<div className="success-banner">{last.mode==='EXPENSE'?'Expense':'Other income'} saved · {last.status==='PENDING_APPROVAL'?'Pending Admin approval':'Approved'}</div>}
-    <p className="muted">Cashier entries remain pending until Admin approval. Expenses reduce Cash In Hands and Other Income increases it; tick “Deduct from Cash Drawer” when the physical cash drawer should also be updated.</p>
     {isAdmin&&(
       <details style={{marginTop:'var(--space-4)',paddingTop:'var(--space-3)',borderTop:'1px solid var(--line)'}}>
         <summary style={{cursor:'pointer',fontWeight:600}}>Pending Approvals ({pendingExpenses.length+pendingIncome.length})</summary>
         <div style={{marginTop:'var(--space-3)',display:'grid',gap:'var(--space-3)'}}>
           <div>
             <h4>Pending Expense Approvals</h4>
-            {pendingExpenses.length===0?<p className="muted">No pending expenses.</p>:pendingExpenses.map(x=><div className="claim-row" key={x.expense_id}><span>{x.expense_date} · Rs. {money(x.amount)} · {x.description||'Expense'}</span><button type="button" onClick={()=>void reviewExpense(x,true)}>Approve</button><button type="button" className="btn-danger btn-md" onClick={()=>void reviewExpense(x,false)}>Reject</button></div>)}
+            {pendingExpenses.length===0?<p className="muted">No pending expenses.</p>:pendingExpenses.map(x=><div className="claim-row" key={x.expense_id}><span>{x.expense_date} · Rs. {money(x.amount)} · {x.description||'Expense'}</span><div className="button-row"><button type="button" className="btn-primary btn-sm" onClick={()=>void reviewExpense(x,true)}>Approve</button><button type="button" className="btn-ghost-danger btn-sm" onClick={()=>void reviewExpense(x,false)}>Reject</button></div></div>)}
           </div>
           <div>
             <h4>Pending Other Income Approvals</h4>
-            {pendingIncome.length===0?<p className="muted">No pending other income.</p>:pendingIncome.map(x=><div className="claim-row" key={x.other_income_id}><span>{x.income_date} · Rs. {money(x.amount)} · {x.description||'Other income'}</span><button type="button" onClick={()=>void reviewOtherIncome(x,true)}>Approve</button><button type="button" className="btn-danger btn-md" onClick={()=>void reviewOtherIncome(x,false)}>Reject</button></div>)}
+            {pendingIncome.length===0?<p className="muted">No pending other income.</p>:pendingIncome.map(x=><div className="claim-row" key={x.other_income_id}><span>{x.income_date} · Rs. {money(x.amount)} · {x.description||'Other income'}</span><div className="button-row"><button type="button" className="btn-primary btn-sm" onClick={()=>void reviewOtherIncome(x,true)}>Approve</button><button type="button" className="btn-ghost-danger btn-sm" onClick={()=>void reviewOtherIncome(x,false)}>Reject</button></div></div>)}
           </div>
         </div>
       </details>
@@ -2149,7 +2204,62 @@ function DailyBarChart({title,points}:{title:string;points:any[]}){
  const max=Math.max(1,...values.map(p=>Math.abs(p.amount)));
  return <div className="glass panel"><div className="section-head"><h3>{title}</h3><span className="muted">{any?`${values.length} days`:'No data'}</span></div>{!any?<p className="muted">No data for this date range.</p>:<div className="daily-chart">{values.map(p=><div className="daily-bar-row" key={p.date}><span className="daily-date">{p.date.slice(5)}</span><div className="daily-track"><i className={p.amount<0?'negative':'positive'} style={{width:`${Math.max(2,Math.abs(p.amount)/max*100)}%`}}/></div><b>Rs. {money(p.amount)}</b></div>)}</div>}</div>
 }
-function ReportRows({title,rows,fields}:{title:string;rows:any[];fields:string[]}){return <div className="glass panel"><div className="section-head"><h3>{title}</h3><span className="muted">{rows.length} rows</span></div>{rows.length===0?<p className="muted">No records for this date range.</p>:rows.map((r,i)=><div className="stock-row" key={r.id||r.purchase_line_id||r.claim_id||r.repair_id||`${title}-${i}`}><span>{fields.slice(0,Math.ceil(fields.length/2)).map(f=><span key={f}>{f.replaceAll('_',' ')}: {String(r[f]??'—')} · </span>)}</span><b>{fields.slice(Math.ceil(fields.length/2)).map(f=>`${f.replaceAll('_',' ')}: ${r[f]??'—'}`).join(' · ')}</b></div>)}</div>}
+function formatReportCell(field:string,value:unknown):string{
+ if(value===null||value===undefined||value==='')return '—';
+ if(field==='sale_datetime'||field==='date_in'||field==='created_at')return formatDateTimeLocal(String(value));
+ if(field==='purchase_date')return formatDateLocal(String(value));
+ if(field==='grand_total'||field==='unit_cost'||field==='total_amount'||field==='labour_amount'||field==='payments_total'){
+  const num=Number(value);
+  if(Number.isFinite(num))return formatCurrency(value as string|number);
+ }
+ if(field==='quantity'||field==='stock')return formatQty(value as string|number);
+ if(field==='status'||field==='decision'||field==='outcome'){
+  const text=String(value).trim();
+  if(!text)return '—';
+  return text.toLowerCase().replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
+ }
+ return String(value);
+}
+const REPORT_FIELD_LABELS:Record<string,string>={
+ invoice_no:'Invoice',
+ sale_datetime:'Date / Time',
+ cashier_name:'Cashier',
+ grand_total:'Total',
+ item_code:'Code',
+ description:'Description',
+ stock:'Stock',
+ purchase_date:'Date',
+ reference_no:'Reference',
+ item_id:'Item',
+ quantity:'Qty',
+ unit_cost:'Unit Cost',
+ repair_no:'Repair No',
+ date_in:'Date In',
+ status:'Status',
+ total_amount:'Total',
+ labour_amount:'Labour',
+ payments_total:'Paid',
+ claim_no:'Claim No',
+ created_at:'Created',
+ decision:'Decision',
+ outcome:'Outcome',
+};
+const REPORT_NUMERIC_FIELDS=new Set(['grand_total','unit_cost','total_amount','labour_amount','payments_total','quantity','stock']);
+const REPORT_NOWRAP_FIELDS=new Set(['invoice_no','sale_datetime','purchase_date','repair_no','date_in','claim_no','created_at','item_code','grand_total','unit_cost','total_amount','labour_amount','payments_total','quantity','stock']);
+function ReportRows({title,rows,fields}:{title:string;rows:any[];fields:string[]}){
+ return <div className="glass panel">
+  <div className="section-head"><h3>{title}</h3><span className="muted">{rows.length} {rows.length===1?'row':'rows'}</span></div>
+  {rows.length===0?<p className="muted">No records for this date range.</p>:<div className="report-table-wrap">
+   <table className="report-table">
+    <thead><tr>{fields.map(f=><th key={f} className={REPORT_NUMERIC_FIELDS.has(f)?'num':undefined}>{REPORT_FIELD_LABELS[f]??f.replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase())}</th>)}</tr></thead>
+    <tbody>{rows.map((r,i)=><tr key={r.id||r.sale_id||r.purchase_line_id||r.claim_id||r.repair_id||`${title}-${i}`}>{fields.map(f=>{
+     const classes=[REPORT_NUMERIC_FIELDS.has(f)?'num':'',REPORT_NOWRAP_FIELDS.has(f)?'col-nowrap':''].filter(Boolean).join(' ')||undefined;
+     return <td key={f} className={classes}>{formatReportCell(f,r[f])}</td>;
+    })}</tr>)}</tbody>
+   </table>
+  </div>}
+ </div>;
+}
 
 function DocumentsTab({onError}:{onError:(x:string)=>void}){
   const shop = useShopProfile();
@@ -2255,6 +2365,7 @@ function DocumentsTab({onError}:{onError:(x:string)=>void}){
   return <section className="glass panel">
     <div className="section-head">
       <div>
+        <span className="eyebrow">DOCUMENTS</span>
         <h2>Documents / History</h2>
         <p className="muted">Browse all sale, repair, repair-payment and settlement documents. Filter by date/type or search, then reprint.</p>
       </div>
@@ -2264,11 +2375,11 @@ function DocumentsTab({onError}:{onError:(x:string)=>void}){
     <div className="form-grid compact" style={{ marginBottom: '0.5rem' }}>
       <label>From<input type="date" value={dateFrom} onChange={e=>setDateFrom(e.target.value)} /></label>
       <label>To<input type="date" value={dateTo} onChange={e=>setDateTo(e.target.value)} /></label>
-      <div className="button-row">
-        <button type="button" onClick={()=>quick('today')}>Today</button>
-        <button type="button" onClick={()=>quick('yesterday')}>Yest</button>
-        <button type="button" onClick={()=>quick('week')}>Week</button>
-        <button type="button" onClick={()=>quick('month')}>Month</button>
+      <div className="button-row" style={{ alignSelf: 'end' }}>
+        <button type="button" className="btn-ghost btn-sm" onClick={()=>quick('today')}>Today</button>
+        <button type="button" className="btn-ghost btn-sm" onClick={()=>quick('yesterday')}>Yest</button>
+        <button type="button" className="btn-ghost btn-sm" onClick={()=>quick('week')}>Week</button>
+        <button type="button" className="btn-ghost btn-sm" onClick={()=>quick('month')}>Month</button>
       </div>
     </div>
 
@@ -2371,7 +2482,7 @@ function DocumentsTab({onError}:{onError:(x:string)=>void}){
                       <span className={`sh-status ${isBad ? 'sh-status-void' : 'sh-status-ok'}`}>{r.status}</span>
                     </td>
                     <td className="actions">
-                      <button disabled={busy} onClick={()=>void reprint(r)}>Reprint</button>
+                      <button type="button" className="btn-secondary btn-sm" disabled={busy} onClick={()=>void reprint(r)}>Reprint</button>
                     </td>
                   </tr>
                 );

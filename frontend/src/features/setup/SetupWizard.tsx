@@ -410,7 +410,7 @@ export function SetupWizard({ onComplete }: Props) {
                   maxLength={100}
                   className={(clientTouched.name || clientSubmitted) && clientNameErr ? 'input-error' : ''}
                 />
-                <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{clientMachineName.length}/100</small>
+                {clientMachineName.length >= 80 && <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{clientMachineName.length}/100</small>}
                 {clientNameErr && <span className="setup-error">{clientNameErr}</span>}
               </div>
 

@@ -111,7 +111,7 @@ export function UserManagement({ isAdmin, onError }: Props) {
           <p className="muted">Create and manage cashier and admin accounts, discount limits and password resets.</p>
         </div>
         <div className="button-row">
-          <button className="ghost" onClick={() => setShowRoles(true)}>
+          <button type="button" className="btn-secondary btn-md" onClick={() => setShowRoles(true)}>
             <Icon name="shield-check" size={15} /> Manage Roles
           </button>
           <button className="btn-primary btn-md" onClick={() => setShowCreate(true)}>+ Create User</button>

@@ -1,10 +1,39 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { Icon } from '../../components/Icon';
-import { todayLocal } from '../../utils/date';
+import { formatDateTimeLocal, todayLocal } from '../../utils/date';
 import { moneyInputProps, intInputProps } from '../../utils/numberInput';
 import { useModal } from '../../ui/modals';
 import { notifyCashChanged } from '../../lib/cashEvents';
+import { toast } from '../../ui/toast';
+
+const DAY_STATUS_LABELS: Record<string, string> = {
+  NOT_STARTED: 'Not Started',
+  OPEN: 'Open',
+  SHIFT_ENDED: 'Shift Ended',
+  CLOSED: 'Closed',
+};
+
+function formatDayStatus(raw?: string | null): string {
+  const key = String(raw || 'NOT_STARTED').trim().toUpperCase();
+  if (DAY_STATUS_LABELS[key]) return DAY_STATUS_LABELS[key];
+  return key.toLowerCase().replaceAll('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function drillBadgeClass(status?: string | null): string {
+  const key = String(status || '').trim().toUpperCase();
+  if (key === 'PASS' || key === 'OK' || key === 'PASSED') return 'status-badge status-success';
+  if (key === 'FAIL' || key === 'FAILED' || key === 'ERROR') return 'status-badge status-danger';
+  return 'status-badge status-info';
+}
+
+function formatDrillStatusLabel(status?: string | null): string {
+  const key = String(status || '').trim().toUpperCase();
+  if (!key || key === 'NEVER') return 'Never run';
+  if (key === 'PASS' || key === 'OK' || key === 'PASSED') return 'Pass';
+  if (key === 'FAIL' || key === 'FAILED') return 'Fail';
+  return key.charAt(0) + key.slice(1).toLowerCase();
+}
 
 const DENOMS = [5000, 2000, 1000, 500, 100, 50, 20] as const;
 const today = () => todayLocal();
@@ -23,6 +52,8 @@ export function DayEnd({ isAdmin = false, onError }: Props) {
   const [cashIn, setCashIn] = useState('');
   const [busy, setBusy] = useState(false);
   const [backupMsg, setBackupMsg] = useState('');
+  const [drillBusy, setDrillBusy] = useState(false);
+  const [drillError, setDrillError] = useState('');
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const [cashCountStarted, setCashCountStarted] = useState(false);
@@ -143,33 +174,87 @@ export function DayEnd({ isAdmin = false, onError }: Props) {
     catch (e) { onError?.((e as Error).message); } finally { setBusy(false); }
   }
 
+  async function runRestoreDrill() {
+    if (!isAdmin || drillBusy) return;
+    const password = await modal.prompt({
+      title: 'Admin re-authentication',
+      message: 'Enter admin password to run the backup restore drill.',
+      placeholder: 'Password',
+      confirmText: 'Run drill',
+      type: 'password',
+    });
+    if (!password) return;
+    setDrillBusy(true);
+    setDrillError('');
+    try {
+      const result = await api<{ ok: boolean; status: string; elapsed_seconds?: number; failure_reason?: string | null; log_excerpt?: string | null }>(
+        `/backup/run-drill?admin_password=${encodeURIComponent(password)}`,
+        { method: 'POST' },
+      );
+      if (result.ok) {
+        toast.success(`Restore drill passed (${Number(result.elapsed_seconds ?? 0).toFixed(1)}s).`);
+      } else {
+        const msg = result.failure_reason || 'Restore drill failed. Check PostgreSQL tools (pg_restore/psql) and Backup settings.';
+        setDrillError(msg);
+        toast.error(msg);
+      }
+      await load();
+    } catch (e) {
+      const msg = (e as Error).message || 'Could not run restore drill.';
+      setDrillError(msg);
+      onError?.(msg);
+    } finally {
+      setDrillBusy(false);
+    }
+  }
+
   const closed = status?.status === 'CLOSED';
   const open = Boolean(status?.day_session_id) && (status?.status === 'OPEN' || status?.status === 'SHIFT_ENDED');
 
   return <section className="glass panel day-end-card">
-    <div className="section-head"><div><h2>Cash / Day Start · Shift End · Day End</h2><p className="muted">One workflow for the physical cash drawer and business-day lifecycle.</p></div><button type="button" className="btn-secondary btn-sm" onClick={load}>Refresh</button></div>
+    <div className="section-head"><div><span className="eyebrow">CASH &amp; DAY</span><h2>Cash / Day Start · Shift End · Day End</h2><p className="muted">One workflow for the physical cash drawer and business-day lifecycle.</p></div><button type="button" className="btn-secondary btn-sm" onClick={load}>Refresh</button></div>
     <div className="day-card">
       <span>Business Date</span><b>{status?.business_date || today()}</b>
-      <span>Status</span><b>{status?.status || 'NOT_STARTED'}</b>
+      <span>Status</span><b>{formatDayStatus(status?.status)}</b>
       <span>Expected Cash</span><b>Rs. {Number(status?.expected_cash || 0).toFixed(2)}</b>
       {cashCountStarted && <>
         <span>Expected Variance</span><b>Rs. {(counted - Number(status?.expected_cash || 0)).toFixed(2)}</b>
       </>}
-      <span>Backup</span><b>{backup?.status || '—'}{backup?.last_backup_time ? ` · ${new Date(backup.last_backup_time).toLocaleString()}` : ''}</b>
+      <span>Backup</span><b>{backup?.status || '—'}{backup?.last_backup_time ? ` · ${formatDateTimeLocal(backup.last_backup_time)}` : ''}</b>
     </div>
-    <p className="muted">Last restore drill: {backup?.last_drill?.status === 'NEVER' || !backup?.last_drill ? 'Never run' : `${new Date(backup.last_drill.timestamp).toLocaleString()} — ${backup.last_drill.status}${backup.last_drill.duration_seconds != null ? ` (${Number(backup.last_drill.duration_seconds).toFixed(1)}s)` : ''}`} <span className="restore-drill-info" title="Restore Drill tests if your backup can be safely restored. Click 'Run Drill' in Backup settings to test." aria-label="Restore Drill tests if your backup can be safely restored. Click 'Run Drill' in Backup settings to test."><Icon name="info-circle" size={14} /></span></p>
+    <div className="day-drill-row">
+      <div className="day-drill-meta">
+        <span className="day-drill-label">Last restore drill</span>
+        <span className={drillBadgeClass(backup?.last_drill?.status)}>
+          {formatDrillStatusLabel(backup?.last_drill?.status)}
+        </span>
+        {backup?.last_drill?.status && backup.last_drill.status !== 'NEVER' && (
+          <span className="muted">
+            {formatDateTimeLocal(backup.last_drill.timestamp)}
+            {backup.last_drill.duration_seconds != null ? ` (${Number(backup.last_drill.duration_seconds).toFixed(1)}s)` : ''}
+          </span>
+        )}
+        <span className="restore-drill-info" title="Restore Drill tests if your backup can be safely restored without touching live data." aria-label="Restore Drill tests if your backup can be safely restored without touching live data."><Icon name="info-circle" size={14} /></span>
+      </div>
+      {isAdmin && (
+        <button type="button" className="btn-secondary btn-sm" disabled={drillBusy} onClick={() => void runRestoreDrill()}>
+          {drillBusy ? 'Running drill…' : 'Run drill'}
+        </button>
+      )}
+      {drillError && <p className="day-drill-error" role="alert">{drillError}</p>}
+    </div>
 
     {backupMsg && <div className="glass panel" role="status" aria-live="polite"><b><Icon name="hourglass" size={15} /> {backupMsg}</b></div>}
 
-    {!status?.day_session_id && <div className="glass panel"><h3>Day Start</h3><div className="form-grid compact"><label>Opening Cash<input {...moneyInputProps(opening, setOpening)} placeholder={openingCounted.toFixed(2)} /></label></div><div className="denomination-grid">{DENOMS.map(d => <label key={`open-${d}`}><span>Rs. {d}</span><input {...intInputProps(openingDenoms[String(d)] || '', (v) => setDenom('open', d, v), 0)} placeholder="0" /><small>× Rs. {d * Number(openingDenoms[String(d)] || 0)}</small></label>)}</div><div className="cash-total-box"><span>Denomination Total</span><strong>Rs. {openingCounted.toFixed(2)}</strong></div><button disabled={busy} onClick={startDay}>{busy ? 'Starting…' : 'Start Day'}</button></div>}
+    {!status?.day_session_id && <div className="glass panel"><h3>Day Start</h3><div className="form-grid compact"><label>Opening Cash<input {...moneyInputProps(opening, setOpening)} placeholder={openingCounted.toFixed(2)} /></label></div><div className="denomination-grid">{DENOMS.map(d => <label key={`open-${d}`}><span>Rs. {d}</span><input {...intInputProps(openingDenoms[String(d)] || '', (v) => setDenom('open', d, v), 0)} placeholder="0" /><small>× Rs. {d * Number(openingDenoms[String(d)] || 0)}</small></label>)}</div><div className="cash-total-box"><span>Denomination Total</span><strong>Rs. {openingCounted.toFixed(2)}</strong></div><button type="button" className="btn-primary btn-md" disabled={busy} onClick={startDay}>{busy ? 'Starting…' : 'Start Day'}</button></div>}
 
     {open && <>
-      {isAdmin && <div className="glass panel"><h3>Admin · Opening Cash Correction</h3><p className="muted">Use only when the recorded Day Start opening cash is wrong. Every correction is re-authenticated and audited.</p><div className="form-grid compact"><input {...moneyInputProps(correctionCash, setCorrectionCash)} placeholder="Correct opening cash"/><input placeholder="Correction reason" value={correctionReason} onChange={e=>setCorrectionReason(e.target.value)}/></div><div className="denomination-grid">{DENOMS.map(d=><label key={`correct-${d}`}><span>Rs. {d}</span><input {...intInputProps(correctionDenoms[String(d)]||'', (v)=>setCorrectionDenoms(prev=>({...prev,[String(d)]:v})), 0)}/></label>)}</div><div className="cash-total-box"><span>Corrected denomination total</span><strong>Rs. {DENOMS.reduce((sum,d)=>sum+d*Number(correctionDenoms[String(d)]||0),0).toFixed(2)}</strong></div><button disabled={busy||!correctionCash||!correctionReason.trim()} onClick={correctOpening}>Correct Opening Cash</button></div>}
-      <div className="glass panel"><h3>During Business</h3><div className="form-grid compact"><select value={reloadProvider} onChange={e => setReloadProvider(e.target.value)}><option>Dialog</option><option>Airtel</option><option>Mobitel</option><option>Hutch</option></select><input {...moneyInputProps(reload, setReload)} placeholder="Day-End Reload" /><button disabled={busy || !reload} onClick={addReload}>Add Reload</button><input {...moneyInputProps(cashIn, setCashIn)} placeholder="Other Cash In" /><button disabled={busy || !cashIn} onClick={addCashIn}>Add Cash In</button></div><p className="muted">Reload is recorded once for Day End. Other Cash In is a separate cash transaction.</p></div>
-      <div className="glass panel"><h3>Physical Cash Count</h3><div className="denomination-grid">{DENOMS.map(d => <label key={d}><span>Rs. {d}</span><input {...intInputProps(counts[String(d)] || '', (v) => setDenom('actual', d, v), 0)} placeholder="0" /><small>× Rs. {d * Number(counts[String(d)] || 0)}</small></label>)}</div><div className="cash-total-box"><span>Actual Cash</span><strong>Rs. {counted.toFixed(2)}</strong></div><label className="wide-field">Mandatory Day End Reason<textarea value={reason} onChange={e => setReason(e.target.value)} placeholder="Explain any difference or closing note" /></label><label className="wide-field">Optional Note<textarea value={note} onChange={e => setNote(e.target.value)} /></label><div className="form-actions"><button disabled={busy || !cashCountStarted || !reason.trim()} onClick={dayEnd}>{busy ? 'Closing…' : 'Complete Day End'}</button>{status?.status === 'OPEN' && <button className="ghost" disabled={busy} onClick={shiftEnd}>Cashier Shift End</button>}</div></div>
-      {status?.status === 'SHIFT_ENDED' && isAdmin && <div className="glass panel"><h3>Continue Today Business</h3><p className="muted">Admin can continue the same business day within the allowed window.</p><button disabled={busy} onClick={continueBusiness}>Continue Today Business</button></div>}
+      {isAdmin && <div className="glass panel"><h3>Admin · Opening Cash Correction</h3><p className="muted">Use only when the recorded Day Start opening cash is wrong. Every correction is re-authenticated and audited.</p><div className="form-grid compact"><input {...moneyInputProps(correctionCash, setCorrectionCash)} placeholder="Correct opening cash"/><input placeholder="Correction reason" value={correctionReason} onChange={e=>setCorrectionReason(e.target.value)}/></div><div className="denomination-grid">{DENOMS.map(d=><label key={`correct-${d}`}><span>Rs. {d}</span><input {...intInputProps(correctionDenoms[String(d)]||'', (v)=>setCorrectionDenoms(prev=>({...prev,[String(d)]:v})), 0)}/></label>)}</div><div className="cash-total-box"><span>Corrected denomination total</span><strong>Rs. {DENOMS.reduce((sum,d)=>sum+d*Number(correctionDenoms[String(d)]||0),0).toFixed(2)}</strong></div><button type="button" className="btn-primary btn-md" disabled={busy||!correctionCash||!correctionReason.trim()} onClick={correctOpening}>Correct Opening Cash</button></div>}
+      <div className="glass panel"><h3>During Business</h3><div className="form-grid compact"><select value={reloadProvider} onChange={e => setReloadProvider(e.target.value)}><option>Dialog</option><option>Airtel</option><option>Mobitel</option><option>Hutch</option></select><input {...moneyInputProps(reload, setReload)} placeholder="Day-End Reload" /><button type="button" className="btn-secondary btn-md" disabled={busy || !reload} onClick={addReload}>Add Reload</button><input {...moneyInputProps(cashIn, setCashIn)} placeholder="Other Cash In" /><button type="button" className="btn-secondary btn-md" disabled={busy || !cashIn} onClick={addCashIn}>Add Cash In</button></div><p className="muted">Reload is recorded once for Day End. Other Cash In is a separate cash transaction.</p></div>
+      <div className="glass panel"><h3>Physical Cash Count</h3><div className="denomination-grid">{DENOMS.map(d => <label key={d}><span>Rs. {d}</span><input {...intInputProps(counts[String(d)] || '', (v) => setDenom('actual', d, v), 0)} placeholder="0" /><small>× Rs. {d * Number(counts[String(d)] || 0)}</small></label>)}</div><div className="cash-total-box"><span>Actual Cash</span><strong>Rs. {counted.toFixed(2)}</strong></div><label className="wide-field">Mandatory Day End Reason<textarea value={reason} onChange={e => setReason(e.target.value)} placeholder="Explain any difference or closing note" /></label><label className="wide-field">Optional Note<textarea value={note} onChange={e => setNote(e.target.value)} /></label><div className="form-actions"><button type="button" className="btn-primary btn-md" disabled={busy || !cashCountStarted || !reason.trim()} onClick={dayEnd}>{busy ? 'Closing…' : 'Complete Day End'}</button>{status?.status === 'OPEN' && <button type="button" className="btn-secondary btn-md" disabled={busy} onClick={shiftEnd}>Cashier Shift End</button>}</div></div>
+      {status?.status === 'SHIFT_ENDED' && isAdmin && <div className="glass panel"><h3>Continue Today Business</h3><p className="muted">Admin can continue the same business day within the allowed window.</p><button type="button" className="btn-primary btn-md" disabled={busy} onClick={continueBusiness}>Continue Today Business</button></div>}
     </>}
 
-    {closed && isAdmin && <div className="glass panel"><h3>Admin Reopen</h3><p className="muted">Reopening is a critical Admin action and requires re-authentication.</p><button disabled={busy} onClick={reopen}>Reopen Closed Day</button></div>}
+    {closed && isAdmin && <div className="glass panel"><h3>Admin Reopen</h3><p className="muted">Reopening is a critical Admin action and requires re-authentication.</p><button type="button" className="btn-danger btn-md" disabled={busy} onClick={reopen}>Reopen Closed Day</button></div>}
   </section>;
 }

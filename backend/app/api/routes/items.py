@@ -114,7 +114,7 @@ def _validate_item_category_kind(category: Category, item_kind: str) -> None:
 
 
 @router.get("/masters")
-def item_masters(user: User = Depends(require_any_permission("ITEM_VIEW", "ITEM_EDIT", "STOCK_VIEW")), db: Session = Depends(db_session)):
+def item_masters(user: User = Depends(require_any_permission("ITEM_VIEW", "ITEM_EDIT", "ITEM_CATEGORY_MANAGE", "STOCK_VIEW")), db: Session = Depends(db_session)):
     cats = db.scalars(select(Category).where(Category.is_active.is_(True)).order_by(Category.name)).all()
     types = db.scalars(select(ItemType).where(ItemType.is_active.is_(True)).order_by(ItemType.name)).all()
     category_counts = dict(db.execute(
@@ -128,7 +128,7 @@ def item_masters(user: User = Depends(require_any_permission("ITEM_VIEW", "ITEM_
 
 
 @router.get("/categories")
-def list_categories(user: User = Depends(require_any_permission("ITEM_VIEW", "ITEM_EDIT", "STOCK_VIEW")), db: Session = Depends(db_session)):
+def list_categories(user: User = Depends(require_any_permission("ITEM_VIEW", "ITEM_EDIT", "ITEM_CATEGORY_MANAGE", "STOCK_VIEW")), db: Session = Depends(db_session)):
     cats = db.scalars(select(Category).where(Category.is_active.is_(True)).order_by(Category.name)).all()
     category_counts = dict(db.execute(
         select(Item.category_id, func.count(Item.id))
@@ -700,8 +700,7 @@ def add_variant(item_id:str,payload:dict,user:User=Depends(require_permission('I
     row=Variant(item_id=item.id,name=name,value=value); db.add(row); db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='ITEM_VARIANT_ADDED',entity_type='ITEM_VARIANT',entity_id=row.id,timestamp=datetime.now(timezone.utc),after_json={'name':name,'value':value},source_transaction_id=item.id)); db.commit(); return {'variant_id':str(row.id),'name':name,'value':value}
 
 @router.post('/categories')
-def create_category(payload:dict,user:User=Depends(require_permission('ITEM_EDIT')),db:Session=Depends(db_session)):
-    if user.role.code.upper()!='ADMIN': raise HTTPException(403,'Admin only')
+def create_category(payload:dict,user:User=Depends(require_permission('ITEM_CATEGORY_MANAGE')),db:Session=Depends(db_session)):
     name=str(payload.get('name','')).strip(); parent_id=payload.get('parent_id')
     if not name: raise HTTPException(400,'Category name is required')
     if len(name) > 120: raise HTTPException(400,'Category name is too long (max 120 characters)')
@@ -723,8 +722,7 @@ def create_category(payload:dict,user:User=Depends(require_permission('ITEM_EDIT
 
 
 @router.put('/categories/{category_id}')
-def update_category(category_id:str,payload:dict,user:User=Depends(require_permission('ITEM_EDIT')),db:Session=Depends(db_session)):
-    if user.role.code.upper()!='ADMIN': raise HTTPException(403,'Admin only')
+def update_category(category_id:str,payload:dict,user:User=Depends(require_permission('ITEM_CATEGORY_MANAGE')),db:Session=Depends(db_session)):
     row=db.get(Category,category_id)
     if not row: raise HTTPException(404,'Category not found')
     name=str(payload.get('name','')).strip()
@@ -785,8 +783,7 @@ def update_category(category_id:str,payload:dict,user:User=Depends(require_permi
 
 
 @router.delete('/categories/{category_id}')
-def delete_category(category_id:str,user:User=Depends(require_permission('ITEM_EDIT')),db:Session=Depends(db_session)):
-    if user.role.code.upper()!='ADMIN': raise HTTPException(403,'Admin only')
+def delete_category(category_id:str,user:User=Depends(require_permission('ITEM_CATEGORY_MANAGE')),db:Session=Depends(db_session)):
     row=db.get(Category,category_id)
     if not row: raise HTTPException(404,'Category not found')
     item_count=db.scalar(select(func.count(Item.id)).where(Item.category_id==row.id)) or 0
@@ -801,8 +798,7 @@ def delete_category(category_id:str,user:User=Depends(require_permission('ITEM_E
 
 
 @router.post('/item-types')
-def create_item_type(payload:dict,user:User=Depends(require_permission('ITEM_EDIT')),db:Session=Depends(db_session)):
-    if user.role.code.upper()!='ADMIN': raise HTTPException(403,'Admin only')
+def create_item_type(payload:dict,user:User=Depends(require_permission('ITEM_CATEGORY_MANAGE')),db:Session=Depends(db_session)):
     code=str(payload.get('code','')).strip(); name=str(payload.get('name','')).strip(); serialized=bool(payload.get('is_serialized',False))
     category_raw=payload.get('category_id') or None
     if not category_raw: raise HTTPException(400,'Category is required for an item type')
@@ -819,8 +815,7 @@ def create_item_type(payload:dict,user:User=Depends(require_permission('ITEM_EDI
 
 
 @router.put('/item-types/{type_id}')
-def update_item_type(type_id:str,payload:dict,user:User=Depends(require_permission('ITEM_EDIT')),db:Session=Depends(db_session)):
-    if user.role.code.upper()!='ADMIN': raise HTTPException(403,'Admin only')
+def update_item_type(type_id:str,payload:dict,user:User=Depends(require_permission('ITEM_CATEGORY_MANAGE')),db:Session=Depends(db_session)):
     row=db.get(ItemType,type_id)
     if not row: raise HTTPException(404,'Item type not found')
     code=str(payload.get('code',row.code)).strip(); name=str(payload.get('name',row.name)).strip()
@@ -845,8 +840,7 @@ def update_item_type(type_id:str,payload:dict,user:User=Depends(require_permissi
 
 
 @router.delete('/item-types/{type_id}')
-def delete_item_type(type_id:str,user:User=Depends(require_permission('ITEM_EDIT')),db:Session=Depends(db_session)):
-    if user.role.code.upper()!='ADMIN': raise HTTPException(403,'Admin only')
+def delete_item_type(type_id:str,user:User=Depends(require_permission('ITEM_CATEGORY_MANAGE')),db:Session=Depends(db_session)):
     row=db.get(ItemType,type_id)
     if not row: raise HTTPException(404,'Item type not found')
     item_count=db.scalar(select(func.count(Item.id)).where(Item.item_type_id==row.id)) or 0

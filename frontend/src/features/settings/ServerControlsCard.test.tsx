@@ -93,7 +93,7 @@ describe('Chunk 14 — ServerControlsCard', () => {
     render(<ServerControlsCard isAdmin />);
 
     expect(await screen.findByRole('heading', { name: 'Server Controls' })).toBeInTheDocument();
-    expect(await screen.findByTestId('server-backend-status')).toHaveTextContent('Running');
+    await waitFor(() => expect(screen.getByTestId('server-backend-status')).toHaveTextContent('Running'));
     expect(screen.getByText(/Closing the frontend keeps the backend running/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Shutdown Server Backend' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Restart Server Backend' })).toBeEnabled();

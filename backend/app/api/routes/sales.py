@@ -618,7 +618,7 @@ def get_sale_detail(sale_id: str, user: User = Depends(require_permission("RETUR
         "cashier_name": cashier.display_name if cashier else None,
         "payment_method_summary": _payment_method_summary(payment_methods),
         "lines": [{"sale_line_id": str(line.id), "item_id": str(line.item_id), "item_code": item.item_code,
-                   "description": item.description, "quantity": line.quantity, "unit_price": line.unit_price,
+                   "description": item.description, "item_description": item.description, "quantity": line.quantity, "unit_price": line.unit_price,
                    "discount": line.discount, "final_total": line.final_total,
                    "serialized_unit_id": str(line.serialized_unit_id) if line.serialized_unit_id else None,
                    "serial_number": unit_map.get(line.serialized_unit_id) if line.serialized_unit_id else None,
