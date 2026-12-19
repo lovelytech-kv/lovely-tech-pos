@@ -58,9 +58,9 @@ test('browser: sell an IMEI-tracked phone from POS search through payment', asyn
   await expect(search).toBeVisible();
   await search.fill(imei);
   await search.press('Enter');
-  await expect(page.locator('.sales-cart-line')).toContainText(imei);
+  await expect(page.locator('.sales-cart-row')).toContainText(imei);
 
-  const cashInput = page.locator('.payment-method').filter({ hasText: 'Cash (customer gives)' }).locator('input');
+  const cashInput = page.locator('.payment-method').filter({ hasText: 'Cash received' }).locator('input');
   await cashInput.fill('300');
   await expect(page.getByText('Paid in full')).toBeVisible();
 
@@ -99,7 +99,7 @@ test('browser: hold a POS bill, resume it from Held Bills and complete the sale'
   const search = page.getByRole('combobox', { name: /Scan barcode/ });
   await search.fill(item.item_code);
   await search.press('Enter');
-  await expect(page.locator('.sales-cart-line')).toContainText(item.description);
+  await expect(page.locator('.sales-cart-row')).toContainText(item.description);
 
   const label = `E2E Hold ${tag()}`;
   await page.getByRole('button', { name: 'Hold Sale' }).click();
@@ -107,7 +107,7 @@ test('browser: hold a POS bill, resume it from Held Bills and complete the sale'
   await expect(holdDialog).toBeVisible();
   await holdDialog.getByPlaceholder('e.g. customer name').fill(label);
   await holdDialog.getByRole('button', { name: 'Hold', exact: true }).click();
-  await expect(page.locator('.sales-cart-line')).toHaveCount(0);
+  await expect(page.locator('.sales-cart-row')).toHaveCount(0);
 
   const heldButton = page.getByRole('button', { name: /Held \(/ });
   await expect(heldButton).toBeVisible();
@@ -118,9 +118,9 @@ test('browser: hold a POS bill, resume it from Held Bills and complete the sale'
   await expect(row).toBeVisible();
   await row.getByRole('button', { name: 'Resume' }).click();
   await expect(heldDialog).toBeHidden();
-  await expect(page.locator('.sales-cart-line')).toContainText(item.description);
+  await expect(page.locator('.sales-cart-row')).toContainText(item.description);
 
-  const cashInput = page.locator('.payment-method').filter({ hasText: 'Cash (customer gives)' }).locator('input');
+  const cashInput = page.locator('.payment-method').filter({ hasText: 'Cash received' }).locator('input');
   await cashInput.fill('250');
   const saleResponsePromise = page.waitForResponse(
     (response) => response.url().includes('/api/v1/sales') && response.request().method() === 'POST',
@@ -220,7 +220,19 @@ test('browser: admin-only navigation is hidden from a cashier account', async ({
   const cashierSecondary = page.getByRole('navigation', { name: 'Secondary navigation' });
   await expect(cashierSecondary.getByRole('button', { name: 'Users' })).toHaveCount(0);
   await expect(cashierSecondary.getByRole('button', { name: 'Backup' })).toHaveCount(0);
-  await expect(cashierSecondary.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+  await expect(cashierSecondary.getByRole('button', { name: 'Settings' })).toHaveCount(1);
+
+  await cashierSecondary.getByRole('button', { name: 'Settings' }).click();
+  const settingsPage = page.locator('.settings-page');
+  await expect(settingsPage).toBeVisible();
+  const sectionHeads = settingsPage.locator('.settings-section-head');
+  await expect(sectionHeads.getByRole('heading', { name: 'Preferences', exact: true })).toBeVisible();
+  await expect(sectionHeads.getByRole('heading', { name: 'Appearance', exact: true })).toBeVisible();
+  await expect(sectionHeads.getByRole('heading', { name: 'About', exact: true })).toBeVisible();
+  await expect(sectionHeads.getByRole('heading', { name: 'Shop Profile', exact: true })).toHaveCount(0);
+  await expect(sectionHeads.getByRole('heading', { name: 'Invoice Templates', exact: true })).toHaveCount(0);
+  await expect(sectionHeads.getByRole('heading', { name: 'Machine & Server', exact: true })).toHaveCount(0);
+  await expect(sectionHeads.getByRole('heading', { name: 'Security', exact: true })).toHaveCount(0);
   // Cashier UI still gets a normal API denial for an admin-only endpoint.
   const denied = await apiRequest(request, 'GET', '/admin/roles', { token: cashier.token });
   expect(denied.status()).toBe(403);
