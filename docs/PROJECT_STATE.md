@@ -75,6 +75,7 @@
 | 10a | Frontend UI polish | Typography, spacing, states, key-screen refinements (main `28ef293`) |
 | 10b | Custom title bar + one-shot close | Tauri + frontend custom title bar and one-shot close hardening (merged `44be502`) |
 | 11 | Remaining audit items | D-06 no-auto-close documentation, Playwright E2E acceptance suite + CI, restrictive Tauri CSP, documentation update (merged `d4eaddc`) |
+| 14 | Backend keep-running + reconnect + admin controls + NSIS | SERVER keeps detached backend running on frontend close (omits `LTPOS_PARENT_PID`, uses `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP`); CLIENT one-shot close preserved; Rust `shutdown_server_backend`, `restart_server_backend`, `backend_status` commands with audit log; Tauri-only `/health` probe on launch; Admin **Server Controls** card with re-auth Portal Modal; NSIS pre-install/uninstall `taskkill` hooks |
 
 **Chunk 10b:** merged to `main` at `44be502`; the custom title bar + one-shot close is part of v1.1.0.
 
@@ -279,5 +280,6 @@ installation: `docs/DEPLOYMENT_DR.md`.
 - v0.6.4 – Chunk 20: error logging + crash report panel
 - v1.0.0 – Release-ready base: backend auto-migrate, autostart hardening, GitHub Actions Windows installer pipeline (head `0061_saved_reports` at Chunk 30b; later feature chunks advance schema to `0072_held_bills`)
 - **v1.1.0 (current, 2026-12-17)** – Feature release: Chunks 1–11 merged — security/returns/timezone/repair/day-warranty/FIFO corrections, medium audit fixes, discovery fixes, IMEI verification, item foundation, unit tracking, Reload & SIM, consumables/damage-loss, profit separation, Hold Bill, UI polish, custom title bar + one-shot close (Chunk 10b), D-06 deviation docs, Playwright E2E suite + CI, Tauri CSP, documentation. Migration head `0072_held_bills`. Release notes in `RELEASE_NOTES.md`; ready for production update pending final CI + boss manual test.
+- **Chunk 14 (2026-12-19)** – SERVER backend keep-running on frontend close (detached spawn, `LTPOS_PARENT_PID` omitted for SERVER), CLIENT one-shot close preserved, new Rust `shutdown_server_backend`/`restart_server_backend`/`backend_status` commands + file audit log (`backend-control.log`), Tauri-only launch `/health` probe/reconnection, Admin + SERVER **Server Controls** card with re-auth modal, NSIS pre-install/uninstall `taskkill` hooks, Task Scheduler (Chunk 19) verified unchanged.
 
 END OF PROJECT STATE

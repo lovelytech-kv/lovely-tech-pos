@@ -50,12 +50,12 @@ fn main() {
                 ));
             }
         })
-        // Chunk 10b — custom title bar state + one-shot close. Any close path
-        // (in-app close button, Alt+F4, taskbar close) stops the bundled
-        // backend child; the close is never prevented so the app exits cleanly.
+        // Chunk 10b/14 — custom title bar state + close handling. On SERVER,
+        // closing the frontend keeps the bundled backend running for LAN
+        // clients; on CLIENT, handle_app_close cleans up cleanly.
         .on_window_event(|window, event| match event {
             tauri::WindowEvent::CloseRequested { .. } => {
-                backend::stop_backend(window.app_handle());
+                backend::handle_app_close(window.app_handle());
             }
             tauri::WindowEvent::Resized(_) => {
                 if let Ok(maximized) = window.is_maximized() {
@@ -69,6 +69,9 @@ fn main() {
             discovery::discover_lan_servers,
             backend::start_backend,
             backend::get_machine_role,
+            backend::shutdown_server_backend,
+            backend::restart_server_backend,
+            backend::backend_status,
             window_controls::window_minimize,
             window_controls::window_toggle_maximize,
             window_controls::window_close,
@@ -79,7 +82,7 @@ fn main() {
 
     app.run(|app_handle, event| match event {
         tauri::RunEvent::Exit | tauri::RunEvent::ExitRequested { .. } => {
-            backend::stop_backend(app_handle);
+            backend::handle_app_close(app_handle);
         }
         _ => {}
     });

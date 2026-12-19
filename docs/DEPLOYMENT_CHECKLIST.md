@@ -71,6 +71,13 @@ preserved. There are no breaking changes.
 ## 2. Update / migration
 
 1. Close the POS desktop app on the SERVER (and CLIENT laptops).
+   - **Note (Chunk 14):** Server frontend close keeps the backend running
+     (intentional for client connections).
+   - **For full shutdown:** **Settings → Machine & Server → Server Controls →
+     Shutdown Server Backend** (requires Admin password re-authentication).
+   - **Before updating:** installer taskkills backend automatically
+     (`lovely-tech-backend.exe` and `lovely-tech-pos.exe` in
+     `NSIS_HOOK_PREINSTALL` and `NSIS_HOOK_PREUNINSTALL`).
 2. Run the new installer on the SERVER laptop. The installer is idempotent and
    preserves the PostgreSQL data directory.
 3. Launch **Lovely Tech POS** on the SERVER. The bundled backend:

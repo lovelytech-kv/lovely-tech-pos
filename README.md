@@ -202,6 +202,12 @@ Chunk 12 release-version assertions), frontend Vitest **309** (38 files), Rust
 - Windows startup registration and GitHub update checks.
 - Light / dark / system themes and English/Sinhala-friendly workflows.
 - Custom desktop title bar with one-shot close (Chunk 10b, merged).
+- Chunk 14: SERVER backend keeps running after frontend close (detached
+  process, no parent watchdog kill) so LAN CLIENT laptops stay connected;
+  frontend probes `/api/v1/health` on Tauri launch before spawning; Admin
+  **Server Controls** card in **Settings → Machine & Server** for explicit
+  shutdown/restart with re-authentication and audit logging; NSIS pre-install
+  and uninstall hooks terminate backend/app binaries automatically.
 - Restrictive Tauri Content-Security-Policy in `tauri.conf.json`
   (`app.security.csp`) while allowing LAN HTTP API/discovery and data: logos.
 

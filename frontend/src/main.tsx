@@ -12,6 +12,7 @@ import { AppChrome } from './components/TitleBar';
 import { RecoveryCodesDisplay } from './features/users/RecoveryCodesDisplay';
 import {
   DISCOVERY_CANDIDATES_EVENT,
+  ensureLocalBackendRunning,
   getInjectedMachineRole,
   getLastDiscoveredCandidates,
   getMachineRole as resolveMachineRole,
@@ -181,6 +182,10 @@ function App() {
       setMachineRoleState(config.machine_role);
       setMachineConfig(config);
       setSetupStateLocal(config.setup_state);
+      // Chunk 14 — probe existing backend before spawning (Tauri SERVER only).
+      if (role === 'SERVER') {
+        void ensureLocalBackendRunning(role);
+      }
     })();
 
     return () => { alive = false; };

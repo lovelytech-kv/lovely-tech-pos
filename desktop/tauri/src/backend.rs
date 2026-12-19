@@ -178,6 +178,63 @@ pub fn machine_role_name() -> &'static str {
     machine_role().as_str()
 }
 
+/// Chunk 14 — true when this machine's resolved role is SERVER.
+pub fn is_server_role() -> bool {
+    machine_role() == MachineRole::Server
+}
+
+/// Chunk 14 — SERVER keeps the backend running when the frontend closes so LAN
+/// clients remain connected. CLIENT has no local backend in normal operation
+/// (any dev override child is still stopped on close).
+fn should_stop_backend_on_close(role: MachineRole) -> bool {
+    role != MachineRole::Server
+}
+
+/// Chunk 14 — omit `LTPOS_PARENT_PID` on SERVER so `backend/run.py`'s parent
+/// watchdog does not kill the backend ~4s after the frontend shell exits.
+fn should_attach_parent_pid(role: MachineRole) -> bool {
+    role != MachineRole::Server
+}
+
+/// Windows process creation flags for the spawned backend.
+/// `CREATE_NO_WINDOW` (0x0800_0000) keeps the child windowless;
+/// `CREATE_NEW_PROCESS_GROUP` (0x0000_0200) detaches Ctrl+C / group signals so
+/// the backend survives parent shell exit cleanly.
+/// (`DETACHED_PROCESS` is intentionally omitted because Windows documents it
+/// as mutually exclusive with `CREATE_NO_WINDOW`.)
+#[cfg_attr(not(windows), allow(dead_code))]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+#[cfg_attr(not(windows), allow(dead_code))]
+const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn backend_creation_flags() -> u32 {
+    CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
+}
+
+fn backend_audit_log_file() -> PathBuf {
+    install_dir().join("logs").join("backend-control.log")
+}
+
+fn write_audit_log_to(path: &std::path::Path, action: &str, role: &str, detail: &str) {
+    use std::io::Write;
+    use std::time::{SystemTime, UNIX_EPOCH};
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(file, "[{ts}] ACTION={action} ROLE={role} {detail}");
+    }
+}
+
+fn write_audit_log(action: &str, detail: &str) {
+    write_audit_log_to(&backend_audit_log_file(), action, machine_role_name(), detail);
+}
+
 /// Exposed to the webview so `discovery.ts` can skip the loopback probe on a
 /// CLIENT when the injected `window.__LTPOS_ROLE__` was not available yet.
 #[tauri::command]
@@ -262,7 +319,8 @@ pub fn start_backend_impl(app: &AppHandle) -> Result<Option<u32>, String> {
     // frontend discovers the SERVER on the LAN. The explicit client-mode
     // marker always wins, even when a developer sets LTPOS_EMBEDDED_BACKEND=1;
     // without a marker, `Always` remains an escape hatch for dev machines.
-    if machine_role() == MachineRole::Client
+    let role = machine_role();
+    if role == MachineRole::Client
         && (client_marker_file().is_file() || !matches!(start_mode, StartMode::Always))
     {
         log(&format!(
@@ -309,17 +367,20 @@ pub fn start_backend_impl(app: &AppHandle) -> Result<Option<u32>, String> {
         .env("LTPOS_INSTALL_DIR", install_dir())
         .env("LTPOS_APP_DIR", app_install_dir)
         .env("LTPOS_BACKEND_LOG", &log_path)
-        // Chunk 35 — lets run.py notice an ungraceful shell crash and exit
-        // instead of leaving an orphaned API server behind.
-        .env("LTPOS_PARENT_PID", std::process::id().to_string());
+        .stdin(Stdio::null());
 
-    // Chunk 35 — console=False already builds a GUI-subsystem EXE; this flag
-    // remains a belt-and-braces guard for anyone building with console=True.
+    // Chunk 14 — SERVER backend must survive frontend exit, so do not attach
+    // LTPOS_PARENT_PID (run.py's watchdog exits the backend when that PID dies).
+    if should_attach_parent_pid(role) {
+        command.env("LTPOS_PARENT_PID", std::process::id().to_string());
+    }
+
+    // Chunk 14/35 — detached windowless process group so the backend survives
+    // Tauri shell exit with no console window or Ctrl+C propagation.
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
+        command.creation_flags(backend_creation_flags());
     }
 
     // Bootloader failures happen before Python configures logging, so give the
@@ -367,5 +428,278 @@ pub fn stop_backend(app: &AppHandle) {
     if let Some(mut child) = child_slot.take() {
         let _ = child.kill();
         let _ = child.wait();
+    }
+}
+
+/// Chunk 14 — window/app close handler. Keeps the backend running on SERVER so
+/// LAN clients remain connected; stops any dev-override child on non-SERVER.
+pub fn handle_app_close(app: &AppHandle) {
+    let role = machine_role();
+    if !should_stop_backend_on_close(role) {
+        log("[backend] SERVER role: keeping backend running after frontend close");
+        return;
+    }
+    stop_backend(app);
+}
+
+#[cfg(windows)]
+fn kill_backend_image() -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let output = Command::new("taskkill")
+        .args(["/F", "/IM", "lovely-tech-backend.exe"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|error| format!("Could not run taskkill: {error}"))?;
+    // Exit code 128 means no matching process was running.
+    match output.code() {
+        Some(0) | Some(128) => Ok(()),
+        Some(code) => Err(format!("taskkill exited with code {code}")),
+        None => Err("taskkill terminated unexpectedly".to_string()),
+    }
+}
+
+#[cfg(not(windows))]
+fn kill_backend_image() -> Result<(), String> {
+    Ok(())
+}
+
+/// Explicit admin action: stop the server backend (including detached processes
+/// from a previous shell session or Task Scheduler) and record an audit entry.
+#[tauri::command]
+pub fn shutdown_server_backend(app: AppHandle) -> Result<(), String> {
+    let port = backend_port();
+    stop_backend(&app);
+    if backend_already_running(port) {
+        if let Err(error) = kill_backend_image() {
+            write_audit_log(
+                "SHUTDOWN_BACKEND",
+                &format!("port={port} status=error detail={error}"),
+            );
+            return Err(error);
+        }
+    }
+    write_audit_log("SHUTDOWN_BACKEND", &format!("port={port} status=ok"));
+    log(&format!("[backend] server backend shut down (port {port})"));
+    Ok(())
+}
+
+/// Explicit admin action: stop the server backend and spawn a fresh process.
+#[tauri::command]
+pub fn restart_server_backend(app: AppHandle) -> Result<Option<u32>, String> {
+    let port = backend_port();
+    stop_backend(&app);
+    if backend_already_running(port) {
+        let _ = kill_backend_image();
+        for _ in 0..20 {
+            if !backend_already_running(port) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    match start_backend_impl(&app) {
+        Ok(pid) => {
+            write_audit_log(
+                "RESTART_BACKEND",
+                &format!("port={port} status=ok pid={pid:?}"),
+            );
+            Ok(pid)
+        }
+        Err(error) => {
+            write_audit_log(
+                "RESTART_BACKEND",
+                &format!("port={port} status=error detail={error}"),
+            );
+            Err(error)
+        }
+    }
+}
+
+fn classify_health_response(response: &str) -> &'static str {
+    let status_line = response.lines().next().unwrap_or("");
+    let mut parts = status_line.split_whitespace();
+    let version = parts.next().unwrap_or("");
+    let code = parts.next().unwrap_or("");
+    if version.starts_with("HTTP/") && code == "200" {
+        "running"
+    } else {
+        "error"
+    }
+}
+
+fn backend_status_from_port(port: u16) -> &'static str {
+    use std::io::{Read, Write};
+    let address = match ("127.0.0.1", port).to_socket_addrs() {
+        Ok(mut addresses) => match addresses.next() {
+            Some(address) => address,
+            None => return "stopped",
+        },
+        Err(_) => return "stopped",
+    };
+    let mut stream = match TcpStream::connect_timeout(&address, Duration::from_millis(500)) {
+        Ok(stream) => stream,
+        Err(_) => return "stopped",
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
+    let request = format!(
+        "GET /api/v1/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+    );
+    if stream.write_all(request.as_bytes()).is_err() {
+        return "error";
+    }
+    let mut buffer = [0u8; 512];
+    match stream.read(&mut buffer) {
+        Ok(n) if n > 0 => {
+            let text = String::from_utf8_lossy(&buffer[..n]);
+            classify_health_response(&text)
+        }
+        _ => "error",
+    }
+}
+
+/// Probe `http://127.0.0.1:<port>/api/v1/health` and return `"running"`,
+/// `"stopped"`, or `"error"`.
+#[tauri::command]
+pub fn backend_status() -> String {
+    backend_status_from_port(backend_port()).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    fn temp_install_dir(label: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("ltpos-backend-test-{label}-{nanos}"));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn is_server_role_respects_markers() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        let old_dir = std::env::var_os("LTPOS_INSTALL_DIR");
+        let old_role = std::env::var_os("LTPOS_ROLE");
+        let old_env = std::env::var_os("LTPOS_ENV_FILE");
+        let dir = temp_install_dir("roles");
+
+        std::env::set_var("LTPOS_INSTALL_DIR", &dir);
+        std::env::remove_var("LTPOS_ROLE");
+        std::env::set_var("LTPOS_ENV_FILE", dir.join("missing.env"));
+
+        // Default (no markers) -> SERVER.
+        assert!(is_server_role());
+
+        // client-mode marker -> CLIENT.
+        fs::write(dir.join("client-mode"), "1").unwrap();
+        assert!(!is_server_role());
+        assert_eq!(machine_role(), MachineRole::Client);
+
+        // server-mode marker always wins over client-mode.
+        fs::write(dir.join("server-mode"), "1").unwrap();
+        assert!(is_server_role());
+        assert_eq!(machine_role(), MachineRole::Server);
+
+        match old_dir {
+            Some(v) => std::env::set_var("LTPOS_INSTALL_DIR", v),
+            None => std::env::remove_var("LTPOS_INSTALL_DIR"),
+        }
+        match old_role {
+            Some(v) => std::env::set_var("LTPOS_ROLE", v),
+            None => std::env::remove_var("LTPOS_ROLE"),
+        }
+        match old_env {
+            Some(v) => std::env::set_var("LTPOS_ENV_FILE", v),
+            None => std::env::remove_var("LTPOS_ENV_FILE"),
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn server_close_keeps_backend_running_and_omits_parent_pid() {
+        assert!(!should_stop_backend_on_close(MachineRole::Server));
+        assert!(should_stop_backend_on_close(MachineRole::Client));
+        assert!(!should_attach_parent_pid(MachineRole::Server));
+        assert!(should_attach_parent_pid(MachineRole::Client));
+    }
+
+    #[test]
+    fn spawn_uses_detached_no_window_flags() {
+        let flags = backend_creation_flags();
+        assert_ne!(flags & CREATE_NO_WINDOW, 0);
+        assert_ne!(flags & CREATE_NEW_PROCESS_GROUP, 0);
+    }
+
+    #[test]
+    fn backend_status_classifies_http_responses_and_ports() {
+        assert_eq!(classify_health_response("HTTP/1.1 200 OK\r\n\r\n{}"), "running");
+        assert_eq!(classify_health_response("HTTP/1.0 200 OK\r\n"), "running");
+        assert_eq!(classify_health_response("HTTP/1.1 503 Unavailable\r\n"), "error");
+        assert_eq!(classify_health_response("HTTP/1.1 2000 Weird\r\n"), "error");
+        assert_eq!(classify_health_response(""), "error");
+
+        // Closed port reports "stopped".
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let closed_port = listener.local_addr().unwrap().port();
+        drop(listener);
+        assert_eq!(backend_status_from_port(closed_port), "stopped");
+
+        // Live HTTP 200 server reports "running".
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let ok_port = listener.local_addr().unwrap().port();
+        let handle = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0u8; 256];
+                let _ = stream.read(&mut buf);
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\n{\"status\":\"ok\"}");
+            }
+        });
+        assert_eq!(backend_status_from_port(ok_port), "running");
+        handle.join().unwrap();
+
+        // Live HTTP 500 server reports "error".
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let err_port = listener.local_addr().unwrap().port();
+        let handle = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0u8; 256];
+                let _ = stream.read(&mut buf);
+                let _ = stream.write_all(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n");
+            }
+        });
+        assert_eq!(backend_status_from_port(err_port), "error");
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn write_audit_log_appends_action_entry() {
+        let dir = temp_install_dir("audit");
+        let log_path = dir.join("logs").join("backend-control.log");
+        write_audit_log_to(&log_path, "SHUTDOWN_BACKEND", "SERVER", "port=8000 status=ok");
+        write_audit_log_to(&log_path, "RESTART_BACKEND", "SERVER", "port=8000 status=ok");
+        let content = fs::read_to_string(&log_path).unwrap();
+        assert!(content.contains("ACTION=SHUTDOWN_BACKEND ROLE=SERVER port=8000 status=ok"));
+        assert!(content.contains("ACTION=RESTART_BACKEND ROLE=SERVER port=8000 status=ok"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn backend_commands_are_registered_in_main() {
+        let source = include_str!("main.rs");
+        assert!(source.contains("backend::shutdown_server_backend"));
+        assert!(source.contains("backend::restart_server_backend"));
+        assert!(source.contains("backend::backend_status"));
+        assert!(source.contains("backend::handle_app_close"));
     }
 }

@@ -108,6 +108,17 @@ Function RolePageLeave
   ${EndIf}
 FunctionEnd
 
+!macro NSIS_HOOK_PREINSTALL
+  ; Chunk 14 — on SERVER, closing the frontend leaves the backend running.
+  ; Terminate any running backend/app binaries before replacing files during
+  ; install/upgrade. Exit codes (e.g. 128 when not running) are ignored.
+  DetailPrint "Stopping running Lovely Tech POS processes before install..."
+  nsExec::ExecToLog 'taskkill /F /IM lovely-tech-backend.exe'
+  Pop $0
+  nsExec::ExecToLog 'taskkill /F /IM lovely-tech-pos.exe'
+  Pop $0
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
   ; Resolve the role for silent installs where the page never ran.
   ${If} $Role == ""
@@ -153,6 +164,14 @@ FunctionEnd
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
+  ; Chunk 14 — terminate any detached backend or desktop app process before
+  ; removing files. Errors (e.g. process already stopped) are ignored.
+  DetailPrint "Stopping running Lovely Tech POS processes..."
+  nsExec::ExecToLog 'taskkill /F /IM lovely-tech-backend.exe'
+  Pop $0
+  nsExec::ExecToLog 'taskkill /F /IM lovely-tech-pos.exe'
+  Pop $0
+
   ; The role marker is configuration, not shop data; remove it so a later
   ; install asks again. The database directory is intentionally preserved.
   Delete "${LTPOS_CLIENT_MARKER}"

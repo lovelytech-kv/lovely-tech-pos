@@ -4,6 +4,7 @@ import { StartupSettings } from './StartupSettings';
 import { ShopProfile } from './ShopProfile';
 import { InvoiceTemplatesCard } from './InvoiceTemplatesCard';
 import { MachineSettings } from './MachineSettings';
+import { ServerControlsCard } from './ServerControlsCard';
 import { AccentPicker } from './AccentPicker';
 import { SessionTimeoutSettings } from './SessionTimeoutSettings';
 import { RecoveryCodesPanel } from '../users/RecoveryCodesPanel';
@@ -162,6 +163,7 @@ export function SettingsPanel({
         >
           <MachineSettings isAdmin={canManageShop} onConfigureServer={() => setShowManualConfig(true)} />
           <StartupSettings isAdmin={canManageShop} />
+          {isAdmin && <ServerControlsCard isAdmin={isAdmin} />}
         </SettingsSection>
       )}
 

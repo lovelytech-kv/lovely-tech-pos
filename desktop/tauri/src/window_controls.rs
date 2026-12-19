@@ -2,8 +2,8 @@
 //!
 //! The OS title bar is hidden (`decorations: false` in `tauri.conf.json`), so
 //! the frontend `TitleBar` drives minimize / maximize / close through these
-//! commands. Close always reuses `backend::stop_backend` so the bundled
-//! backend child process is terminated before the shell exits.
+//! commands. Chunk 14: close delegates to `backend::handle_app_close` so a
+//! SERVER keeps its backend running for LAN clients while CLIENT exits cleanly.
 
 use tauri::{Emitter, Manager, Window};
 
@@ -60,13 +60,14 @@ pub fn window_is_maximized(window: Window) -> Result<bool, String> {
         .map_err(|error| format!("Could not read the window state: {error}"))
 }
 
-/// One-shot close: stop the bundled backend child, close the window, then ask
-/// the Tauri event loop to exit with code 0 so no hidden window or background
-/// thread can keep an orphan `lovely-tech-pos.exe` alive.
+/// One-shot close: delegate backend handling to `backend::handle_app_close`
+/// (Chunk 14: SERVER keeps the backend running; CLIENT exits cleanly), close
+/// the window, then ask the Tauri event loop to exit with code 0 so no hidden
+/// window or background thread can keep an orphan `lovely-tech-pos.exe` alive.
 #[tauri::command]
 pub fn window_close(window: Window) -> Result<(), String> {
     let app = window.app_handle().clone();
-    backend::stop_backend(&app);
+    backend::handle_app_close(&app);
     if let Err(error) = window.close() {
         backend::log(&format!("[window] close request failed: {error}"));
     }

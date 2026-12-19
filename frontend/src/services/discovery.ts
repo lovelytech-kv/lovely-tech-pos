@@ -263,6 +263,60 @@ export async function probeLocalServer(): Promise<ResolvedServer | null> {
   return { baseUrl, identity };
 }
 
+/**
+ * Chunk 14 — probe an already-running local backend on launch (Tauri context only).
+ *
+ * Returns `false` immediately in browser mode or when `VITE_API_BASE` overrides
+ * the API URL. Returns `true` when `GET http://127.0.0.1:8000/api/v1/health`
+ * responds with HTTP 200 within `timeoutMs`.
+ */
+export async function probeExistingLocalBackend(timeoutMs = 500): Promise<boolean> {
+  const apiBase = import.meta.env.VITE_API_BASE;
+  if (apiBase && !apiBase.startsWith('/')) return false;
+  if (!isTauriEnvironment()) return false;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(0, timeoutMs));
+  try {
+    const res = await fetch(`${getLocalServerApiBaseUrl()}/health`, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Chunk 14 — reconnect to an already-running SERVER backend before spawning.
+ * Skipped in browser mode, when `VITE_API_BASE` is set, and on CLIENT laptops.
+ */
+export async function ensureLocalBackendRunning(
+  role?: MachineRole,
+  timeoutMs = 500,
+): Promise<'already-running' | 'spawned' | 'skipped'> {
+  const apiBase = import.meta.env.VITE_API_BASE;
+  if (apiBase && !apiBase.startsWith('/')) return 'skipped';
+  if (!isTauriEnvironment()) return 'skipped';
+
+  const resolvedRole = role ?? (await getMachineRole());
+  if (resolvedRole === 'CLIENT') return 'skipped';
+
+  const running = await probeExistingLocalBackend(timeoutMs);
+  if (running) return 'already-running';
+
+  try {
+    await invoke('start_backend');
+    return 'spawned';
+  } catch {
+    return 'skipped';
+  }
+}
+
 export interface DiscoveredServer {
   service_name: string;
   hostname: string;
