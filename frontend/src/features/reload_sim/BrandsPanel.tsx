@@ -227,7 +227,7 @@ export function BrandsPanel({ canManage }: Props) {
             Manage reload/SIM brands and their reload profit percentage. Brands in use cannot be deleted.
           </p>
         </div>
-        <button type="button" onClick={refresh} disabled={loading}>
+        <button type="button" className="btn-secondary btn-sm" onClick={refresh} disabled={loading}>
           {loading ? 'Loading…' : 'Refresh'}
         </button>
       </div>

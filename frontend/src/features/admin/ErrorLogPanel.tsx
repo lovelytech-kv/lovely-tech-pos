@@ -5,14 +5,14 @@
  * full stack/context detail, and the resolve / bulk-resolve / cleanup flows.
  * Visible only to admins (nav item is adminOnly and every API is ADMIN_PANEL).
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { Icon } from '../../components/Icon';
 import { useModal } from '../../ui/modals';
 import { toast } from '../../ui/toast';
 
 export type ErrorSource = 'FRONTEND' | 'BACKEND';
-export type ErrorSeverity = 'ERROR' | 'FATAL' | 'WARN';
+export type ErrorSeverity = 'ERROR' | 'FATAL' | 'WARN' | 'INFO';
 
 export type ErrorLogOut = {
   id: string;
@@ -69,9 +69,37 @@ function relativeTime(iso: string): string {
 }
 
 function severityClass(severity: ErrorSeverity): string {
-  if (severity === 'FATAL') return 'status-badge status-danger';
-  if (severity === 'WARN') return 'status-badge status-warning';
+  if (severity === 'FATAL') return 'status-badge status-fatal';
+  if (severity === 'ERROR') return 'status-badge status-danger';
+  if (severity === 'INFO') return 'status-badge status-info';
   return 'status-badge status-warning';
+}
+
+function sourceClass(source: ErrorSource): string {
+  return source === 'BACKEND'
+    ? 'error-source-badge error-source-backend'
+    : 'error-source-badge error-source-frontend';
+}
+
+type ErrorGroup = {
+  key: string;
+  latest: ErrorLogOut;
+  rows: ErrorLogOut[];
+};
+
+function groupErrorRows(rows: ErrorLogOut[]): ErrorGroup[] {
+  const map = new Map<string, ErrorLogOut[]>();
+  for (const row of rows) {
+    const key = `${row.source}|${row.error_type ?? ''}|${row.message}`;
+    const existing = map.get(key);
+    if (existing) existing.push(row);
+    else map.set(key, [row]);
+  }
+  return Array.from(map.entries()).map(([key, groupRows]) => ({
+    key,
+    latest: groupRows[0],
+    rows: groupRows,
+  }));
 }
 
 function truncate(value: string, max = 110): string {
@@ -87,6 +115,7 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
   const [detail, setDetail] = useState<ErrorLogOut | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
+  const [expandedGroups, setExpandedGroups] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const [filters, setFilters] = useState<Filters>({
@@ -153,6 +182,23 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
     } finally {
       setDetailLoading(false);
     }
+  }
+
+  const groups = useMemo(() => groupErrorRows(items), [items]);
+
+  function toggleGroupExpand(key: string) {
+    setExpandedGroups((current) =>
+      current.includes(key) ? current.filter((item) => item !== key) : [...current, key],
+    );
+  }
+
+  function toggleGroupSelected(rows: ErrorLogOut[]) {
+    const ids = rows.map((row) => row.id);
+    setSelected((current) => {
+      const allSelected = ids.every((id) => current.includes(id));
+      if (allSelected) return current.filter((id) => !ids.includes(id));
+      return Array.from(new Set([...current, ...ids]));
+    });
   }
 
   function toggleSelected(id: string) {
@@ -292,7 +338,7 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
             </p>
           </div>
           <div className="button-row">
-            <button type="button" onClick={() => void load(0, false)} disabled={loading}>
+            <button type="button" className="btn-secondary btn-sm" onClick={() => void load(0, false)} disabled={loading}>
               Refresh
             </button>
           </div>
@@ -356,6 +402,7 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
               <option value="ERROR">Error</option>
               <option value="FATAL">Fatal</option>
               <option value="WARN">Warning</option>
+              <option value="INFO">Info</option>
             </select>
           </label>
           <label>
@@ -399,7 +446,7 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
           <div className="button-row">
             <button
               type="button"
-              className="btn-secondary"
+              className="btn-secondary btn-sm"
               disabled={selected.length === 0 || busy}
               onClick={() => void bulkResolve()}
             >
@@ -407,7 +454,7 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
             </button>
             <button
               type="button"
-              className="btn-danger btn-md"
+              className="btn-ghost-danger btn-sm"
               disabled={busy}
               onClick={() => void cleanupResolved()}
             >
@@ -447,41 +494,98 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
                 </tr>
               </thead>
               <tbody>
-                {items.map((row) => (
-                  <tr
-                    key={row.id}
-                    className={row.resolved ? 'error-row-resolved' : undefined}
-                    onClick={() => void openDetail(row.id)}
-                  >
-                    <td onClick={(event) => event.stopPropagation()}>
-                      <input
-                        type="checkbox"
-                        aria-label={`Select error ${row.id}`}
-                        checked={selected.includes(row.id)}
-                        onChange={() => toggleSelected(row.id)}
-                      />
-                    </td>
-                    <td title={new Date(row.occurred_at).toLocaleString()}>
-                      {relativeTime(row.occurred_at)}
-                    </td>
-                    <td>
-                      <span className="feature-badge">{row.source}</span>
-                    </td>
-                    <td>
-                      <span className={severityClass(row.severity)}>{row.severity}</span>
-                    </td>
-                    <td>{row.error_type || '-'}</td>
-                    <td className="error-message-cell" title={row.message}>
-                      {truncate(row.message)}
-                    </td>
-                    <td>{row.user_display_name || '-'}</td>
-                    <td onClick={(event) => event.stopPropagation()}>
-                      <button type="button" className="btn-ghost btn-md" onClick={() => void openDetail(row.id)}>
-                        View
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {groups.map((group) => {
+                  const row = group.latest;
+                  const isMulti = group.rows.length > 1;
+                  const isExpanded = isMulti && expandedGroups.includes(group.key);
+                  const allInGroupSelected = group.rows.every((r) => selected.includes(r.id));
+                  return (
+                    <Fragment key={group.key}>
+                      <tr
+                        className={row.resolved ? 'error-row-resolved' : undefined}
+                        onClick={() => (isMulti ? toggleGroupExpand(group.key) : void openDetail(row.id))}
+                      >
+                        <td onClick={(event) => event.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            aria-label={isMulti ? `Select ${group.rows.length} grouped errors` : `Select error ${row.id}`}
+                            checked={allInGroupSelected}
+                            onChange={() => (isMulti ? toggleGroupSelected(group.rows) : toggleSelected(row.id))}
+                          />
+                        </td>
+                        <td title={new Date(row.occurred_at).toLocaleString()}>
+                          {relativeTime(row.occurred_at)}
+                        </td>
+                        <td>
+                          <span className={sourceClass(row.source)}>{row.source}</span>
+                        </td>
+                        <td>
+                          <span className={severityClass(row.severity)}>{row.severity}</span>
+                        </td>
+                        <td>{row.error_type || '-'}</td>
+                        <td className="error-message-cell" title={row.message}>
+                          <span className="error-message-wrap">
+                            {isMulti && (
+                              <span className="error-count-badge" title={`${group.rows.length} occurrences`}>
+                                {group.rows.length}x
+                              </span>
+                            )}
+                            <span>{truncate(row.message)}</span>
+                          </span>
+                        </td>
+                        <td>{row.user_display_name || '-'}</td>
+                        <td onClick={(event) => event.stopPropagation()}>
+                          <div className="button-row" style={{ flexWrap: 'nowrap' }}>
+                            {isMulti && (
+                              <button
+                                type="button"
+                                className="btn-ghost btn-sm"
+                                aria-expanded={isExpanded}
+                                onClick={() => toggleGroupExpand(group.key)}
+                              >
+                                {isExpanded ? 'Hide' : 'Expand'}
+                              </button>
+                            )}
+                            <button type="button" className="btn-ghost btn-sm" onClick={() => void openDetail(row.id)}>
+                              View
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                      {isExpanded && group.rows.map((occurrence) => (
+                        <tr
+                          key={occurrence.id}
+                          className={`error-row-child${occurrence.resolved ? ' error-row-resolved' : ''}`}
+                          onClick={() => void openDetail(occurrence.id)}
+                        >
+                          <td onClick={(event) => event.stopPropagation()}>
+                            <input
+                              type="checkbox"
+                              aria-label={`Select error ${occurrence.id}`}
+                              checked={selected.includes(occurrence.id)}
+                              onChange={() => toggleSelected(occurrence.id)}
+                            />
+                          </td>
+                          <td title={new Date(occurrence.occurred_at).toLocaleString()}>
+                            {relativeTime(occurrence.occurred_at)}
+                          </td>
+                          <td><span className={sourceClass(occurrence.source)}>{occurrence.source}</span></td>
+                          <td><span className={severityClass(occurrence.severity)}>{occurrence.severity}</span></td>
+                          <td>{occurrence.error_type || '-'}</td>
+                          <td className="error-message-cell" title={occurrence.message}>
+                            {truncate(occurrence.message)}
+                          </td>
+                          <td>{occurrence.user_display_name || '-'}</td>
+                          <td onClick={(event) => event.stopPropagation()}>
+                            <button type="button" className="btn-ghost btn-sm" onClick={() => void openDetail(occurrence.id)}>
+                              View
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -527,7 +631,7 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
                 aria-label="Close"
                 onClick={() => setDetail(null)}
               >
-                
+                <Icon name="close-x" size={18} />
               </button>
             </div>
             <div className="modal-body">

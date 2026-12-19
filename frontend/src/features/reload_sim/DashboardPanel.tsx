@@ -133,7 +133,7 @@ export function DashboardPanel({
           <h3>Dashboard</h3>
           <p className="muted">Reload and SIM activity for the selected business date range. Separate from POS reports.</p>
         </div>
-        <button type="button" onClick={refresh} disabled={loading}>
+        <button type="button" className="btn-secondary btn-sm" onClick={refresh} disabled={loading}>
           {loading ? 'Loading…' : 'Refresh'}
         </button>
       </div>
@@ -205,29 +205,29 @@ export function DashboardPanel({
       )}
 
       <h4 style={{ margin: '1rem 0 0.5rem' }}>Reload</h4>
-      <div className="report-grid">
+      <div className="report-grid reload-metric-grid">
         <div className="metric">
           <span>Total Top-ups</span>
           <b>{formatRs(reload.total_topups_amount)}</b>
         </div>
         <div className="metric">
-          <span>Top-ups from Drawer</span>
+          <span>Drawer Top-ups</span>
           <b>{formatRs(reload.total_topups_drawer_amount)}</b>
         </div>
         <div className="metric">
-          <span>Top-ups from Owner</span>
+          <span>Owner Top-ups</span>
           <b>{formatRs(reload.total_topups_owner_amount)}</b>
         </div>
         <div className="metric">
-          <span>Total Customer Sales</span>
+          <span>Customer Sales</span>
           <b>{formatRs(reload.total_customer_sales_amount)}</b>
         </div>
         <div className="metric">
-          <span>Customer Sales — Cash</span>
+          <span>Cash Sales</span>
           <b>{formatRs(reload.total_customer_cash_amount)}</b>
         </div>
         <div className="metric">
-          <span>Customer Sales — Online</span>
+          <span>Online Sales</span>
           <b>{formatRs(reload.total_customer_online_amount)}</b>
         </div>
       </div>

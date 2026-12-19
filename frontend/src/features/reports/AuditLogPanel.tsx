@@ -29,7 +29,7 @@ export function AuditLogPanel({ onError }: { onError: (message: string) => void 
           <h3>Audit Report</h3>
           <p className="muted">Recent security, stock, sale and admin configuration changes.</p>
         </div>
-        <button type="button" className="ghost btn-sm" disabled={loading} onClick={() => void load()}>
+        <button type="button" className="btn-secondary btn-sm" disabled={loading} onClick={() => void load()}>
           {loading ? 'Refreshing…' : 'Refresh'}
         </button>
       </div>

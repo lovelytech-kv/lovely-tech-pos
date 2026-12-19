@@ -343,7 +343,7 @@ export function CustomReports({ isAdmin, onError }: Props) {
             </p>
           </div>
           <div className="button-row">
-            <button className="btn-ghost btn-md" disabled={loading} onClick={() => void loadTemplates()}>{loading ? 'Refreshing…' : 'Refresh'}</button>
+            <button type="button" className="btn-secondary btn-sm" disabled={loading} onClick={() => void loadTemplates()}>{loading ? 'Refreshing…' : 'Refresh'}</button>
             <button className="btn-primary btn-md" onClick={openBuilder}>New Report</button>
           </div>
         </div>

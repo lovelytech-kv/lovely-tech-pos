@@ -33,6 +33,7 @@ export function SimHistoryPanel({
           </div>
           <button
             type="button"
+            className="btn-secondary btn-sm"
             onClick={() => setRefreshToken((token) => token + 1)}
           >
             Refresh

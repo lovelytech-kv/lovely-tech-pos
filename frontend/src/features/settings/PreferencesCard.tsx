@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { Icon } from '../../components/Icon';
 import { toast } from '../../ui/toast';
 import {
   DEFAULT_POS_PREFERENCES,
@@ -70,7 +69,6 @@ export function PreferencesCard() {
             <h3>Default discount method</h3>
             <p className="muted">Choose the discount input style selected when POS opens.</p>
           </div>
-          <span className="settings-symbol"><Icon name="sliders" size={20} /></span>
         </div>
         <div className="settings-radio-row" role="radiogroup" aria-label="Default discount method">
           {DISCOUNT_OPTIONS.map((option) => (
@@ -101,7 +99,6 @@ export function PreferencesCard() {
             <h3>Invoice auto-print</h3>
             <p className="muted">Automatically open the receipt print dialog after completing a sale.</p>
           </div>
-          <span className="settings-symbol"><Icon name="print" size={20} /></span>
         </div>
         <label className="check settings-pref-check">
           <input
@@ -120,7 +117,6 @@ export function PreferencesCard() {
             <h3>Default payment method</h3>
             <p className="muted">Pre-selected payment method when POS opens for a new sale.</p>
           </div>
-          <span className="settings-symbol"><Icon name="cash" size={20} /></span>
         </div>
         <div className="settings-radio-row" role="radiogroup" aria-label="Default payment method">
           {PAYMENT_OPTIONS.map((option) => (

@@ -28,7 +28,6 @@ export function AccentPicker() {
             <h3>Accent color</h3>
             <p className="muted">Change the primary accent color of the UI.</p>
           </div>
-          <span className="settings-symbol"><Icon name="sparkle" size={20} /></span>
         </div>
         <div
           style={{
@@ -71,7 +70,6 @@ export function AccentPicker() {
           <h3>Accent color</h3>
           <p className="muted">Choose the primary accent used across the app.</p>
         </div>
-        <span className="settings-symbol"><Icon name="sparkle" size={20} /></span>
       </div>
 
       <div

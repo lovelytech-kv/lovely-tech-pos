@@ -253,7 +253,7 @@ export function ReturnsWorkspace({ isAdmin, onError }: Props) {
 
   return (
     <section className="workspace">
-      <div className="split">
+      <div className="split returns-split">
         <div className="glass panel">
           <div className="section-head">
             <div>
@@ -261,7 +261,7 @@ export function ReturnsWorkspace({ isAdmin, onError }: Props) {
               <h2>Return / Exchange</h2>
               <p className="muted">Find the original sale, select returned quantities, complete the return, then process refund or exchange.</p>
             </div>
-            <button className="ghost btn-sm" onClick={() => { setSale(null); setLines([]); setLastResult(null); }}>Reset</button>
+            <button className="btn-secondary btn-sm" onClick={() => { setSale(null); setLines([]); setLastResult(null); }}>Reset</button>
           </div>
 
           <div className="search-row">
@@ -310,7 +310,7 @@ export function ReturnsWorkspace({ isAdmin, onError }: Props) {
                 <input {...moneyInputProps(returnCharge, setReturnCharge)} placeholder="Return charge" />
                 <input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Required return reason" />
               </div>
-              <button disabled={busy} onClick={() => void completeReturn()}>{busy ? 'Processing return…' : 'Complete Return'}</button>
+              <button className="btn-primary btn-md" disabled={busy} onClick={() => void completeReturn()}>{busy ? 'Processing return…' : 'Complete Return'}</button>
             </>
           )}
 
@@ -327,7 +327,7 @@ export function ReturnsWorkspace({ isAdmin, onError }: Props) {
           </div>
           <div className="search-row">
             <input value={returnId} onChange={(event) => setReturnId(event.target.value)} placeholder="Return ID" />
-            <button onClick={() => void loadReturn()}>Load Return</button>
+            <button className="btn-secondary btn-md" onClick={() => void loadReturn()}>Load Return</button>
           </div>
 
           {returnInfo ? (
@@ -348,7 +348,7 @@ export function ReturnsWorkspace({ isAdmin, onError }: Props) {
                 <input {...moneyInputProps(refundAmount, setRefundAmount)} placeholder="Refund amount" />
                 <input value={refundReference} onChange={(event) => setRefundReference(event.target.value)} placeholder="Reference (optional)" />
               </div>
-              <button disabled={!moneyPositive(refundAmount) || Number(refundAmount) > Number(returnInfo.remaining_refund)} onClick={() => void recordRefund()}>Record Refund Payment</button>
+              <button className="btn-primary btn-md" disabled={!moneyPositive(refundAmount) || Number(refundAmount) > Number(returnInfo.remaining_refund)} onClick={() => void recordRefund()}>Record Refund Payment</button>
               <div className="list-stack">
                 {refunds.map((payment) => (
                   <div className="stock-row" key={payment.payment_id}>
@@ -781,17 +781,19 @@ function ExchangeWorkspacePanel({ onError }: { onError: (message: string) => voi
             <h2>Process exchange</h2>
             <p className="muted">Return items and sell replacements in one guided flow. The return, replacement sale and exchange link are created atomically.</p>
           </div>
-          <button type="button" onClick={startExchange}>
+        </div>
+        <div className="returns-exchange-cta">
+          <button type="button" className="btn-primary btn-md" onClick={startExchange}>
             <Icon name="return-undo" size={16} /> Process Exchange
           </button>
         </div>
 
-        <div className="section-head" style={{ marginTop: '0.5rem' }}>
+        <div className="section-head returns-history-head">
           <div>
             <h3 style={{ margin: 0 }}>Exchange history</h3>
             <p className="muted">Latest 20 exchanges for this branch.</p>
           </div>
-          <button type="button" className="ghost btn-sm" disabled={historyBusy} onClick={() => void loadHistory()}>
+          <button type="button" className="btn-secondary btn-sm" disabled={historyBusy} onClick={() => void loadHistory()}>
             {historyBusy ? 'Refreshing…' : 'Refresh'}
           </button>
         </div>

@@ -233,7 +233,7 @@ export function StockMovements({ isAdmin = false, onError }: Props) {
             <p className="muted">Every quantity change with its reference, user and reason - so a stock count can always be explained.</p>
           </div>
           <div className="button-row">
-            <button className="btn-ghost btn-md" disabled={loading} onClick={() => void load(offset)}>{loading ? 'Refreshing...' : 'Refresh'}</button>
+            <button type="button" className="btn-secondary btn-sm" disabled={loading} onClick={() => void load(offset)}>{loading ? 'Refreshing...' : 'Refresh'}</button>
             <button className="btn-secondary btn-md" disabled={!!exporting || !!rangeError} onClick={() => void exportMovements('xlsx')}>{exporting === 'xlsx' ? 'Exporting...' : 'Export Excel'}</button>
             <button className="btn-secondary btn-md" disabled={!!exporting || !!rangeError} onClick={() => void exportMovements('pdf')}>{exporting === 'pdf' ? 'Exporting...' : 'Export PDF'}</button>
           </div>
@@ -268,7 +268,7 @@ export function StockMovements({ isAdmin = false, onError }: Props) {
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => { if (event.key === 'Enter') applyFilters(); }}
-              placeholder="Item code or description"
+              placeholder="Code or name"
             />
           </label>
           <div className="stock-movement-filter-actions">
@@ -314,7 +314,7 @@ export function StockMovements({ isAdmin = false, onError }: Props) {
                         <b>{row.item_code}</b>
                         <small>{row.description}</small>
                       </td>
-                      <td><span className={`movement-badge movement-${row.tone}`}>{row.movement_label}</span></td>
+                      <td><span className={`movement-badge movement-${row.tone} movement-type-${String(row.movement_type || '').toLowerCase()}`}>{row.movement_label}</span></td>
                       <td className={`num movement-qty ${inMove ? 'movement-qty-in' : 'movement-qty-out'}`}>{signedQty(row.quantity_delta)}</td>
                       <td className="movement-ref">{row.reference || '-'}</td>
                       <td>{row.user || '-'}</td>

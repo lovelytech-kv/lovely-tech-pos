@@ -143,7 +143,7 @@ export function StartupSettings({ isAdmin }: { isAdmin: boolean }) {
   if (loading) {
     return (
       <div className="glass-panel settings-card" style={{ gridColumn: '1 / -1' }}>
-        <div className="settings-card-title"><div><h3>Windows Startup</h3><p className="muted">Loading…</p></div><span className="settings-symbol"><Icon name="monitor" size={20} /></span></div>
+        <div className="settings-card-title"><div><h3>Windows Startup</h3><p className="muted">Loading…</p></div></div>
         <div style={{ textAlign: 'center', padding: '1rem' }}><span className="spinner" /></div>
       </div>
     );
@@ -152,7 +152,7 @@ export function StartupSettings({ isAdmin }: { isAdmin: boolean }) {
   if (loadError || !status) {
     return (
       <div className="glass-panel settings-card" style={{ gridColumn: '1 / -1' }}>
-        <div className="settings-card-title"><div><h3>Windows Startup</h3><p className="muted">Could not read this machine's startup setting.</p></div><span className="settings-symbol"><Icon name="monitor" size={20} /></span></div>
+        <div className="settings-card-title"><div><h3>Windows Startup</h3><p className="muted">Could not read this machine's startup setting.</p></div></div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
           <p className="muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>{loadError || 'Startup settings unavailable'}</p>
           <button type="button" className="btn-secondary" onClick={() => void load()}>Retry</button>
@@ -187,7 +187,6 @@ export function StartupSettings({ isAdmin }: { isAdmin: boolean }) {
               : 'Starts this POS window when the Windows user signs in. The server runs on the SERVER laptop.'}
           </p>
         </div>
-        <span className="settings-symbol"><Icon name="monitor" size={20} /></span>
       </div>
 
       <label className="toggle-row" style={{ marginTop: 0 }}>

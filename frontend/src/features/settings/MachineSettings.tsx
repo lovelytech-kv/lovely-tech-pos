@@ -370,7 +370,7 @@ export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boole
   if (loading) {
     return (
       <div className="glass-panel settings-card" style={{ gridColumn: '1 / -1' }}>
-        <div className="settings-card-title"><div><h3>This Machine</h3><p className="muted">Loading…</p></div><span className="settings-symbol"><Icon name="monitor" size={20} /></span></div>
+        <div className="settings-card-title"><div><h3>This Machine</h3><p className="muted">Loading…</p></div></div>
         <div style={{ textAlign: 'center', padding: '1rem' }}><span className="spinner" /></div>
       </div>
     );
@@ -378,7 +378,7 @@ export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boole
   if (loadError || !identity) {
     return (
       <div className="glass-panel settings-card" style={{ gridColumn: '1 / -1' }}>
-        <div className="settings-card-title"><div><h3>This Machine</h3><p className="muted">Could not load machine identity.</p></div><span className="settings-symbol"><Icon name="monitor" size={20} /></span></div>
+        <div className="settings-card-title"><div><h3>This Machine</h3><p className="muted">Could not load machine identity.</p></div></div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
           <p className="muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>{loadError ?? 'Machine identity not available'}</p>
           <button type="button" className="btn-secondary" onClick={() => void load()}>Retry</button>
@@ -405,7 +405,6 @@ export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boole
             <h3>This Machine</h3>
             <p className="muted">SERVER: stores all shop data. CLIENT: connects to a SERVER laptop over the LAN.</p>
           </div>
-          <span className="settings-symbol"><Icon name="monitor" size={20} /></span>
         </div>
         <div style={{ display: 'grid', gap: '0.85rem' }}>
           <div className="machine-info-grid">
@@ -471,7 +470,7 @@ export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boole
           <div className="setup-form-row" style={{ marginTop: '0.25rem' }}>
             <label>Machine Name <span className="muted" style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}>(optional, max 100)</span></label>
             <input value={name} onChange={(e) => setName(e.target.value)} onBlur={() => setNameTouched(true)} maxLength={100} disabled={!isAdmin || savingName} placeholder="e.g. Cashier Desk 1" className={nameTouched && nameErr ? 'input-error' : ''} />
-            <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{name.length}/100</small>
+            {name.length >= 80 && <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{name.length}/100</small>}
             {nameTouched && nameErr && <span className="field-error">{nameErr}</span>}
           </div>
 
@@ -540,7 +539,7 @@ export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boole
               <div className="field">
                 <label>Machine Name (optional)</label>
                 <input type="text" value={newName} onChange={(e) => setNewName(e.target.value)} onBlur={() => setRoleTouched((t) => ({ ...t, newName: true }))} maxLength={100} disabled={savingRole} placeholder="e.g. Cashier Desk 1" className={(roleTouched.newName || roleSubmitAttempted) && roleNameErr ? 'input-error' : ''} />
-                <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{newName.length}/100</small>
+                {newName.length >= 80 && <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{newName.length}/100</small>}
                 {(roleTouched.newName || roleSubmitAttempted) && roleNameErr && <span className="field-error">{roleNameErr}</span>}
               </div>
             </div>
@@ -580,7 +579,7 @@ export function MachineSettings({ isAdmin, onConfigureServer }: { isAdmin: boole
                   <input type="text" value={reconnectUrl} onChange={(e) => { setReconnectUrl(e.target.value); setReconnectConn(null); }} onBlur={() => setReconnectTouched((t) => ({ ...t, url: true }))} placeholder="http://192.168.1.10:8000" maxLength={255} className={(reconnectTouched.url || reconnectSubmitted) && reconnectUrlErr ? 'input-error' : ''} />
                   <button type="button" className="btn-secondary" onClick={() => void testReconnect()} disabled={!canReconnectTest}>{reconnectTesting ? 'Testing…' : 'Test'}</button>
                 </div>
-                <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{reconnectUrl.length}/255</small>
+                {reconnectUrl.length >= 204 && <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{reconnectUrl.length}/255</small>}
                 {(reconnectTouched.url || reconnectSubmitted) && reconnectUrlErr && <span className="field-error">{reconnectUrlErr}</span>}
               </div>
               <div className="field">

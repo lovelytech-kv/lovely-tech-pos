@@ -84,7 +84,7 @@ export function UserTargetsPanel({ onError }: { onError: (message: string) => vo
           <h3 id="user-targets-title">Sales targets</h3>
           <p className="muted">Set daily or monthly targets that cashier and admin performance is measured against.</p>
         </div>
-        <button type="button" className="ghost" onClick={() => void load()} disabled={loading}>
+        <button type="button" className="btn-secondary btn-sm" onClick={() => void load()} disabled={loading}>
           {loading ? 'Refreshing…' : 'Refresh'}
         </button>
       </div>

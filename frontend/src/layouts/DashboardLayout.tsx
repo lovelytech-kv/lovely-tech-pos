@@ -167,7 +167,12 @@ export function DashboardLayout({ user, activeKey, onNavigate, onLogout, childre
       </aside>
 
       <section className="v0-main">
-        <AppHeader title={activeLabel} user={user} onLogout={onLogout}>
+        <AppHeader
+          title={activeLabel}
+          user={user}
+          onLogout={onLogout}
+          hideDateTime={activeKey === 'Dashboard'}
+        >
           <ThemeToggle />
           {headerActions}
         </AppHeader>

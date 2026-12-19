@@ -177,7 +177,6 @@ export function AboutCard({ isAdmin = false }: { isAdmin?: boolean }) {
           <h3>About</h3>
           <p className="muted">Software information, version and update status.</p>
         </div>
-        <span className="settings-symbol"><Icon name="info-circle" size={20} /></span>
       </div>
 
       <div style={{ display: 'grid', gap: '1rem' }}>
@@ -231,7 +230,6 @@ export function AboutCard({ isAdmin = false }: { isAdmin?: boolean }) {
                 {update.rate_limited ? ' · GitHub rate limit reached' : ''}
               </p>
             </div>
-            <span className="settings-symbol" style={{ width: 36, height: 36 }}><Icon name="refresh" size={18} /></span>
           </div>
 
           {updateAvailable ? (

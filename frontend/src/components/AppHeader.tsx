@@ -11,6 +11,7 @@ type AppHeaderProps = {
   title: string;
   user: HeaderUser;
   onLogout?: () => void;
+  hideDateTime?: boolean;
   children?: ReactNode;
 };
 
@@ -42,7 +43,7 @@ function pad2(value: number): string {
   return String(value).padStart(2, '0');
 }
 
-export function AppHeader({ title, user, onLogout, children }: AppHeaderProps) {
+export function AppHeader({ title, user, onLogout, hideDateTime = false, children }: AppHeaderProps) {
   const [now, setNow] = useState<Date>(() => nowServer());
   const [expectedCash, setExpectedCash] = useState<string | number | null>(null);
 
@@ -105,14 +106,18 @@ export function AppHeader({ title, user, onLogout, children }: AppHeaderProps) {
       <div className="app-header-title">
         <h1 title={title}>{title}</h1>
         <div className="header-datetime">
-          <span className="header-date-pill">
-            <Icon name="calendar" size={15} className="header-date-pill-icon" />
-            <time className="header-date-pill-text" dateTime={localDate} title={dateTitle}>{dateLabel}</time>
-          </span>
-          <span className="header-time-pill">
-            <Icon name="clock" size={20} className="header-time-pill-icon" />
-            <time className="header-time-pill-text" dateTime={`${localDate}T${isoTime}`} title={timeLabel}>{timeLabel}</time>
-          </span>
+          {!hideDateTime && (
+            <>
+              <span className="header-date-pill">
+                <Icon name="calendar" size={15} className="header-date-pill-icon" />
+                <time className="header-date-pill-text" dateTime={localDate} title={dateTitle}>{dateLabel}</time>
+              </span>
+              <span className="header-time-pill">
+                <Icon name="clock" size={20} className="header-time-pill-icon" />
+                <time className="header-time-pill-text" dateTime={`${localDate}T${isoTime}`} title={timeLabel}>{timeLabel}</time>
+              </span>
+            </>
+          )}
           {expectedCashLabel !== null && (
             <span
               className="header-cash-pill"

@@ -48,6 +48,16 @@ const labelStyle: React.CSSProperties = {
   color: 'var(--muted)',
 };
 
+function formatPhoneDisplay(raw: string | null | undefined): string {
+  const value = (raw ?? '').trim();
+  if (!value) return '—';
+  const digits = value.replace(/\D/g, '');
+  if (digits.length === 10 && digits.startsWith('0')) {
+    return `${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6)}`;
+  }
+  return value;
+}
+
 function readFileAsLogo(file: File): Promise<LogoState> {
   return new Promise((resolve, reject) => {
     if (!ALLOWED_MIMES.includes(file.type)) {
@@ -235,7 +245,6 @@ export function ShopProfile({ isAdmin }: { isAdmin: boolean }) {
       <div className="glass-panel settings-card" style={{ gridColumn: '1 / -1' }}>
         <div className="settings-card-title">
           <div><h3>Shop Profile</h3><p className="muted">Loading…</p></div>
-          <span className="settings-symbol"><Icon name="store" size={20} /></span>
         </div>
         <div style={{ textAlign: 'center', padding: '1rem' }}><span className="spinner" /></div>
       </div>
@@ -249,7 +258,6 @@ export function ShopProfile({ isAdmin }: { isAdmin: boolean }) {
           <h3>Shop Profile</h3>
           <p className="muted">Name, contact and branding shown on receipts, login and header. Only admin can edit.</p>
         </div>
-        <span className="settings-symbol"><Icon name="store" size={20} /></span>
       </div>
 
       <div style={{ display: 'grid', gap: '1rem' }}>
@@ -303,7 +311,7 @@ export function ShopProfile({ isAdmin }: { isAdmin: boolean }) {
           ) : (
             <b style={{ color: 'var(--text)', fontSize: 'var(--text-sm)' }}>{profile?.name || '—'}</b>
           )}
-          {isAdmin && <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{name.length}/150</small>}
+          {isAdmin && name.length >= 120 && <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{name.length}/150</small>}
         </label>
 
         <label style={labelStyle}>
@@ -313,19 +321,26 @@ export function ShopProfile({ isAdmin }: { isAdmin: boolean }) {
           ) : (
             <b style={{ color: 'var(--text)', fontSize: 'var(--text-sm)', whiteSpace: 'pre-wrap' }}>{profile?.address || '—'}</b>
           )}
-          {isAdmin && <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{address.length}/255</small>}
+          {isAdmin && address.length >= 204 && <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{address.length}/255</small>}
         </label>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
           <label style={labelStyle}>
             Phone
-            {isAdmin ? <input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={50} placeholder="Phone" style={inputStyle} /> : <b style={{ color: 'var(--text)', fontSize: 'var(--text-sm)' }}>{profile?.phone || '—'}</b>}
-            {isAdmin && <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{phone.length}/50</small>}
+            {isAdmin ? (
+              <input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={50} placeholder="071 229 0008" style={inputStyle} />
+            ) : (
+              <b style={{ color: 'var(--text)', fontSize: 'var(--text-sm)' }}>{formatPhoneDisplay(profile?.phone)}</b>
+            )}
+            {isAdmin && phone.trim() && formatPhoneDisplay(phone) !== phone.trim() && (
+              <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>Displays as {formatPhoneDisplay(phone)}</small>
+            )}
+            {isAdmin && phone.length >= 40 && <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{phone.length}/50</small>}
           </label>
           <label style={labelStyle}>
             Email
             {isAdmin ? <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={120} placeholder="Email" style={inputStyle} /> : <b style={{ color: 'var(--text)', fontSize: 'var(--text-sm)' }}>{profile?.email || '—'}</b>}
-            {isAdmin && <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{email.length}/120</small>}
+            {isAdmin && email.length >= 96 && <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>{email.length}/120</small>}
           </label>
         </div>
 
@@ -334,7 +349,7 @@ export function ShopProfile({ isAdmin }: { isAdmin: boolean }) {
           {isAdmin ? (
             <>
               <input value={invoicePrefix} onChange={(e) => setInvoicePrefix(e.target.value)} maxLength={20} placeholder="INV" style={inputStyle} />
-              <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>Used as the display prefix for new invoices (e.g. INV-000123 → LT-000123)</small>
+              <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>Used as the display prefix for new invoices (e.g. INV-000123 → LVT-000123)</small>
             </>
           ) : (
             <b style={{ color: 'var(--text)', fontSize: 'var(--text-sm)' }}>{profile?.invoice_prefix || 'INV'}</b>

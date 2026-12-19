@@ -267,7 +267,7 @@ export function ReloadTopupsPanel({
           <p className="muted">Agent wallet top-ups recorded from the cash drawer or owner personal funds.</p>
         </div>
         {!hideFilters && (
-          <button type="button" onClick={refresh} disabled={loading}>
+          <button type="button" className="btn-secondary btn-sm" onClick={refresh} disabled={loading}>
             {loading ? 'Loading…' : 'Refresh'}
           </button>
         )}

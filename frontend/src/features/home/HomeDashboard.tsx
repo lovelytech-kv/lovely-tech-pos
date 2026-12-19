@@ -373,9 +373,9 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
         )}
         <div className="metric metric-animated">
           <span>Sales Today</span>
-          <b>{salesSummary ? salesSummary.sales_count ?? 0 : '—'}</b>
+          <b>{salesSummary ? `${salesSummary.sales_count ?? 0} ${(salesSummary.sales_count ?? 0) === 1 ? 'bill' : 'bills'}` : '0 bills'}</b>
           <small style={{ fontSize: 'var(--text-xs)', color: 'var(--muted)' }}>
-            {salesSummary ? `Rs. ${money(salesSummary.sales_total)}` : 'No data'}
+            {salesSummary ? `Rs. ${money(salesSummary.sales_total)}` : 'Rs. 0.00'}
           </small>
         </div>
         <div className="metric metric-animated">
@@ -392,7 +392,7 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
         )}
         <div className="metric metric-animated">
           <span>Cash In Hand</span>
-          <b>{cashInHand != null ? `Rs. ${money(cashInHand)}` : '—'}</b>
+          <b>{`Rs. ${money(cashInHand ?? 0)}`}</b>
           <small style={{ fontSize: 'var(--text-xs)', color: 'var(--muted)' }}>Expected at day-end</small>
         </div>
       </div>
@@ -405,14 +405,7 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
             <h2 style={{ margin: '4px 0 0', fontSize: 'var(--text-lg)', letterSpacing: '-0.02em' }}>Common tasks</h2>
           </div>
         </div>
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-            gap: '0.75rem',
-            marginTop: '1rem',
-          }}
-        >
+        <div className="home-quick-actions-grid">
           {QUICK_ACTIONS.map((a) => (
             <button
               key={a.key}

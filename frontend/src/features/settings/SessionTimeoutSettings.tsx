@@ -105,7 +105,7 @@ export function SessionTimeoutSettings({ isAdmin }: { isAdmin: boolean }) {
   if (loading) {
     return (
       <div className="glass-panel settings-card" style={{ gridColumn: '1 / -1' }}>
-        <div className="settings-card-title"><div><h3>Session Timeout</h3><p className="muted">Loading…</p></div><span className="settings-symbol"><Icon name="clock" size={20} /></span></div>
+        <div className="settings-card-title"><div><h3>Session Timeout</h3><p className="muted">Loading…</p></div></div>
         <div style={{ textAlign: 'center', padding: '1rem' }}><span className="spinner" /></div>
       </div>
     );
@@ -120,7 +120,6 @@ export function SessionTimeoutSettings({ isAdmin }: { isAdmin: boolean }) {
           <h3>Session Timeout</h3>
           <p className="muted">Controls when users are automatically logged out. Active users are never kicked out mid-action.</p>
         </div>
-        <span className="settings-symbol"><Icon name="clock" size={20} /></span>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>

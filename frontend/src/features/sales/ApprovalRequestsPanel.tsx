@@ -48,7 +48,7 @@ export function ApprovalRequestsPanel({ onError }: { onError: (message: string) 
       </summary>
       <div style={{ marginTop: 'var(--space-3)' }}>
         <div className="button-row" style={{ marginBottom: 'var(--space-2)' }}>
-          <button type="button" className="ghost btn-sm" disabled={loading} onClick={() => void load()}>
+          <button type="button" className="btn-secondary btn-sm" disabled={loading} onClick={() => void load()}>
             {loading ? 'Refreshing…' : 'Refresh'}
           </button>
         </div>
