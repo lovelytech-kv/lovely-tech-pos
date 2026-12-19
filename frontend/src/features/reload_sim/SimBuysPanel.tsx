@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import { moneyAdd } from '../../services/money';
 import { moneyInputProps, intInputProps } from '../../utils/numberInput';
@@ -6,11 +6,14 @@ import { toast } from '../../ui/toast';
 import { Modal } from '../../ui/Modal';
 import { Icon } from '../../components/Icon';
 import {
-  BrandPicker,
   DateRangeFilter,
+  HISTORY_PAGE_SIZE,
+  HistoryPagination,
+  SERVER_PAGE_SIZE,
   VERSION_CONFLICT_MESSAGE,
   formatRs,
   isVersionConflict,
+  matchesSearch,
   previewTotal,
   queryString,
   todayIso,
@@ -32,15 +35,6 @@ type SimBuyRow = {
   version: number;
 };
 
-type CreateForm = {
-  brand_id: string;
-  unit_buy_price: string;
-  quantity: string;
-  drawer_effect: boolean;
-  business_date: string;
-  notes: string;
-};
-
 type EditForm = {
   brand_id: string;
   unit_buy_price: string;
@@ -51,36 +45,47 @@ type EditForm = {
   version: number;
 };
 
-function emptyCreateForm(): CreateForm {
-  return {
-    brand_id: '',
-    unit_buy_price: '',
-    quantity: '1',
-    drawer_effect: true,
-    business_date: todayIso(),
-    notes: '',
-  };
-}
-
 export function SimBuysPanel({
   canEdit,
   onError,
+  dateFrom: controlledFrom,
+  dateTo: controlledTo,
+  brandFilter: controlledBrand,
+  searchQuery: controlledSearch,
+  brands: controlledBrands,
+  refreshToken = 0,
+  hideFilters = false,
 }: {
   canEdit: boolean;
   onError?: (message: string) => void;
+  dateFrom?: string;
+  dateTo?: string;
+  brandFilter?: string;
+  searchQuery?: string;
+  brands?: ReloadSimBrand[];
+  refreshToken?: number;
+  hideFilters?: boolean;
 }) {
-  const brands = useReloadSimBrands();
-  const [dateFrom, setDateFrom] = useState(todayIso);
-  const [dateTo, setDateTo] = useState(todayIso);
-  const [brandFilter, setBrandFilter] = useState('');
+  const fetchedBrands = useReloadSimBrands();
+  const brands = controlledBrands ?? fetchedBrands;
+
+  const [localDateFrom, setLocalDateFrom] = useState(todayIso);
+  const [localDateTo, setLocalDateTo] = useState(todayIso);
+  const [localBrandFilter, setLocalBrandFilter] = useState('');
+  const [localSearch, setLocalSearch] = useState('');
+
+  const dateFrom = controlledFrom ?? localDateFrom;
+  const dateTo = controlledTo ?? localDateTo;
+  const brandFilter = controlledBrand ?? localBrandFilter;
+  const searchQuery = controlledSearch ?? localSearch;
+
   const [rows, setRows] = useState<SimBuyRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMoreServer, setHasMoreServer] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
-
-  const [form, setForm] = useState<CreateForm>(() => emptyCreateForm());
-  const [formError, setFormError] = useState('');
-  const [creating, setCreating] = useState(false);
+  const [page, setPage] = useState(1);
 
   const [editing, setEditing] = useState<SimBuyRow | null>(null);
   const [editForm, setEditForm] = useState<EditForm | null>(null);
@@ -91,6 +96,10 @@ export function SimBuysPanel({
   function refresh() {
     setReloadKey((key) => key + 1);
   }
+
+  useEffect(() => {
+    setPage(1);
+  }, [dateFrom, dateTo, brandFilter, searchQuery]);
 
   useEffect(() => {
     let alive = true;
@@ -105,10 +114,15 @@ export function SimBuysPanel({
       date_from: dateFrom,
       date_to: dateTo,
       brand_id: brandFilter,
+      limit: String(SERVER_PAGE_SIZE),
+      offset: '0',
     });
     api<SimBuyRow[]>(`/reload-sim/sim-buys?${qs}`)
       .then((data) => {
-        if (alive) setRows(Array.isArray(data) ? data : []);
+        if (!alive) return;
+        const list = Array.isArray(data) ? data : [];
+        setRows(list);
+        setHasMoreServer(list.length === SERVER_PAGE_SIZE);
       })
       .catch((err) => {
         if (!alive) return;
@@ -123,71 +137,58 @@ export function SimBuysPanel({
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dateFrom, dateTo, brandFilter, reloadKey]);
+  }, [dateFrom, dateTo, brandFilter, reloadKey, refreshToken]);
 
-  const totalPreview = useMemo(
-    () => previewTotal(form.unit_buy_price, form.quantity),
-    [form.unit_buy_price, form.quantity],
+  async function loadMoreFromServer() {
+    if (loadingMore || !hasMoreServer) return;
+    setLoadingMore(true);
+    try {
+      const qs = queryString({
+        date_from: dateFrom,
+        date_to: dateTo,
+        brand_id: brandFilter,
+        limit: String(SERVER_PAGE_SIZE),
+        offset: String(rows.length),
+      });
+      const data = await api<SimBuyRow[]>(`/reload-sim/sim-buys?${qs}`);
+      const list = Array.isArray(data) ? data : [];
+      setRows((prev) => {
+        const seen = new Set(prev.map((row) => row.id));
+        return [...prev, ...list.filter((row) => !seen.has(row.id))];
+      });
+      setHasMoreServer(list.length === SERVER_PAGE_SIZE);
+    } catch (err) {
+      const message = (err as Error).message || 'Could not load more SIM buys.';
+      onError?.(message);
+      toast.error(message);
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  const filteredRows = useMemo(
+    () =>
+      rows.filter((row) =>
+        matchesSearch(searchQuery, [row.brand_name, row.notes, row.created_by, row.business_date]),
+      ),
+    [rows, searchQuery],
   );
+
   const editPreview = useMemo(
     () => (editForm ? previewTotal(editForm.unit_buy_price, editForm.quantity) : '0.00'),
     [editForm],
   );
   const totalFiltered = useMemo(
-    () => rows.reduce((sum, row) => moneyAdd(sum, row.total_cost ?? 0), '0.00'),
-    [rows],
+    () => filteredRows.reduce((sum, row) => moneyAdd(sum, row.total_cost ?? 0), '0.00'),
+    [filteredRows],
   );
 
-  async function createSimBuy(event?: FormEvent) {
-    event?.preventDefault();
-    if (creating) return;
-    setFormError('');
-    if (!form.brand_id) {
-      setFormError('Select a brand');
-      return;
-    }
-    if (!form.unit_buy_price.trim() || !(Number(form.unit_buy_price) > 0)) {
-      setFormError('Unit buy price must be greater than 0');
-      return;
-    }
-    const quantity = Number(form.quantity);
-    if (!Number.isInteger(quantity) || quantity <= 0) {
-      setFormError('Quantity must be a positive integer');
-      return;
-    }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(form.business_date)) {
-      setFormError('Enter a valid business date');
-      return;
-    }
-    setCreating(true);
-    try {
-      await api('/reload-sim/sim-buys', {
-        method: 'POST',
-        body: JSON.stringify({
-          brand_id: form.brand_id,
-          unit_buy_price: form.unit_buy_price,
-          quantity,
-          drawer_effect: form.drawer_effect,
-          business_date: form.business_date,
-          notes: form.notes.trim() || null,
-        }),
-      });
-      setForm((current) => ({
-        ...current,
-        unit_buy_price: '',
-        quantity: '1',
-        notes: '',
-      }));
-      toast.success('SIM buy recorded');
-      refresh();
-    } catch (err) {
-      const message = (err as Error).message || 'Could not record SIM buy';
-      setFormError(message);
-      toast.error(message);
-    } finally {
-      setCreating(false);
-    }
-  }
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / HISTORY_PAGE_SIZE));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const pageRows = useMemo(
+    () => filteredRows.slice((safePage - 1) * HISTORY_PAGE_SIZE, safePage * HISTORY_PAGE_SIZE),
+    [filteredRows, safePage],
+  );
 
   function openEdit(row: SimBuyRow) {
     setEditing(row);
@@ -280,13 +281,15 @@ export function SimBuysPanel({
     <section className="glass panel" aria-label="SIM buys">
       <div className="section-head">
         <div>
-          <span className="eyebrow">SIM</span>
+          <span className="eyebrow">SIM HISTORY</span>
           <h3>SIM Buys</h3>
           <p className="muted">SIM stock purchases. Total cost is computed as unit buy price × quantity by the server.</p>
         </div>
-        <button type="button" onClick={refresh} disabled={loading}>
-          {loading ? 'Loading…' : 'Refresh'}
-        </button>
+        {!hideFilters && (
+          <button type="button" onClick={refresh} disabled={loading}>
+            {loading ? 'Loading…' : 'Refresh'}
+          </button>
+        )}
       </div>
 
       <div className="status-strip" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
@@ -296,15 +299,27 @@ export function SimBuysPanel({
         </div>
       </div>
 
-      <DateRangeFilter
-        dateFrom={dateFrom}
-        dateTo={dateTo}
-        onFromChange={setDateFrom}
-        onToChange={setDateTo}
-        brandId={brandFilter}
-        onBrandChange={setBrandFilter}
-        brands={brands}
-      />
+      {!hideFilters && (
+        <>
+          <DateRangeFilter
+            dateFrom={dateFrom}
+            dateTo={dateTo}
+            onFromChange={setLocalDateFrom}
+            onToChange={setLocalDateTo}
+            brandId={brandFilter}
+            onBrandChange={setLocalBrandFilter}
+            brands={brands}
+          />
+          <div className="search-row" style={{ marginTop: 'var(--space-2)' }}>
+            <input
+              aria-label="Search SIM buys"
+              placeholder="Search notes or brand…"
+              value={localSearch}
+              onChange={(event) => setLocalSearch(event.target.value)}
+            />
+          </div>
+        </>
+      )}
 
       {loadError && (
         <div className="error-banner" role="alert">
@@ -313,130 +328,64 @@ export function SimBuysPanel({
         </div>
       )}
 
-      <form onSubmit={(event) => void createSimBuy(event)}>
-        <div className="form-grid compact">
-          <BrandPicker
-            label="Brand"
-            value={form.brand_id}
-            onChange={(value) => setForm((current) => ({ ...current, brand_id: value }))}
-            brands={brands}
-          />
-          <label>
-            Unit Buy Price (Rs.)
-            <input
-              {...moneyInputProps(form.unit_buy_price, (value) =>
-                setForm((current) => ({ ...current, unit_buy_price: value })),
-              )}
-              aria-label="Unit Buy Price (Rs.)"
-              placeholder="0.00"
-            />
-          </label>
-          <label>
-            Quantity
-            <input
-              {...intInputProps(form.quantity, (value) =>
-                setForm((current) => ({ ...current, quantity: value })),
-              )}
-              aria-label="Quantity"
-            />
-          </label>
-          <label>
-            Business Date
-            <input
-              type="date"
-              aria-label="Business Date"
-              value={form.business_date}
-              onChange={(event) =>
-                setForm((current) => ({ ...current, business_date: event.target.value }))
-              }
-            />
-          </label>
-          <label>
-            Notes
-            <input
-              aria-label="Notes"
-              value={form.notes}
-              placeholder="Optional"
-              onChange={(event) =>
-                setForm((current) => ({ ...current, notes: event.target.value }))
-              }
-            />
-          </label>
-          <div style={{ alignSelf: 'end' }}>
-            <button type="submit" className="primary" disabled={creating}>
-              {creating ? 'Saving…' : 'Add SIM Buy'}
-            </button>
-          </div>
-        </div>
-        <div className="cash-total-box">
-          <span>Total Cost</span>
-          <strong>{formatRs(totalPreview)}</strong>
-        </div>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={form.drawer_effect}
-            onChange={(event) =>
-              setForm((current) => ({ ...current, drawer_effect: event.target.checked }))
-            }
-          />
-          Deduct from cash drawer
-        </label>
-        {form.drawer_effect && (
-          <p className="muted" style={{ fontSize: 'var(--text-xs)', marginTop: 0 }}>
-            This amount will be subtracted from today&apos;s cash drawer expected balance.
-          </p>
-        )}
-        {formError && <p className="field-error" role="alert">{formError}</p>}
-      </form>
-
       {loading && rows.length === 0 ? (
         <p className="muted"><span className="spinner" /> Loading SIM buys…</p>
-      ) : rows.length === 0 ? (
+      ) : filteredRows.length === 0 ? (
         <p className="muted">No SIM buys for this range.</p>
       ) : (
-        <div className="data-table-wrap">
-          <table className="data-table data-table--compact data-table--wide">
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Brand</th>
-                <th className="num">Unit Buy Price</th>
-                <th className="num">Qty</th>
-                <th className="num">Total</th>
-                <th>Drawer Effect</th>
-                <th>Notes</th>
-                <th>Created By</th>
-                {canEdit && <th className="actions">Actions</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.id}>
-                  <td>{row.business_date}</td>
-                  <td>{row.brand_name || '—'}</td>
-                  <td className="num">{formatRs(row.unit_buy_price)}</td>
-                  <td className="num">{row.quantity}</td>
-                  <td className="num">{formatRs(row.total_cost)}</td>
-                  <td>{row.drawer_effect ? 'Deduct' : 'No'}</td>
-                  <td>{row.notes || '—'}</td>
-                  <td>{row.created_by || '—'}</td>
-                  {canEdit && (
-                    <td className="actions">
-                      <button
-                        type="button"
-                        className="btn-secondary btn-sm"
-                        onClick={() => openEdit(row)}
-                      >
-                        Edit
-                      </button>
-                    </td>
-                  )}
+        <>
+          <div className="data-table-wrap">
+            <table className="data-table data-table--compact data-table--wide">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Brand</th>
+                  <th className="num">Unit Price</th>
+                  <th className="num">Qty</th>
+                  <th className="num">Total</th>
+                  <th>Drawer Effect</th>
+                  <th>Notes</th>
+                  <th>Created By</th>
+                  {canEdit && <th className="actions">Actions</th>}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {pageRows.map((row) => (
+                  <tr key={row.id}>
+                    <td>{row.business_date}</td>
+                    <td>{row.brand_name || '—'}</td>
+                    <td className="num">{formatRs(row.unit_buy_price)}</td>
+                    <td className="num">{row.quantity}</td>
+                    <td className="num">{formatRs(row.total_cost)}</td>
+                    <td>{row.drawer_effect ? 'Deduct' : 'No'}</td>
+                    <td>{row.notes || '—'}</td>
+                    <td>{row.created_by || '—'}</td>
+                    {canEdit && (
+                      <td className="actions">
+                        <button
+                          type="button"
+                          className="btn-secondary btn-sm"
+                          onClick={() => openEdit(row)}
+                        >
+                          Edit
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <HistoryPagination
+            page={safePage}
+            totalItems={filteredRows.length}
+            onPageChange={setPage}
+            hasMoreServer={hasMoreServer}
+            loadingMore={loadingMore}
+            onLoadMoreServer={() => void loadMoreFromServer()}
+            label="SIM buys"
+          />
+        </>
       )}
 
       {editing && editForm && (
@@ -453,7 +402,7 @@ export function SimBuysPanel({
                 <Icon name="close-x" size={16} />
               </button>
             </div>
-            <div className="modal-body" style={{ display: 'grid', gap: '0.75rem' }}>
+            <div className="modal-body" style={{ display: 'grid', gap: 'var(--space-3)' }}>
               {editError && (
                 <div className="error-banner" role="alert">
                   <span>{editError}</span>

@@ -14,9 +14,11 @@ import { useMyPermissions } from '../../hooks/useMyPermissions';
 import { BrandsPanel } from './BrandsPanel';
 import { DashboardPanel } from './DashboardPanel';
 import { ReloadCustomerSalesPanel } from './ReloadCustomerSalesPanel';
+import { ReloadHistoryPanel } from './ReloadHistoryPanel';
 import { ReloadSimWorkspace } from './ReloadSimWorkspace';
 import { ReloadTopupsPanel } from './ReloadTopupsPanel';
 import { SimBuysPanel } from './SimBuysPanel';
+import { SimHistoryPanel } from './SimHistoryPanel';
 import { SimSalesPanel } from './SimSalesPanel';
 import { reloadSimAccess } from './reloadSimShared';
 import { UserPermissionsModal } from '../users/UserPermissionsModal';
@@ -42,9 +44,9 @@ function methodOf(init?: RequestInit): string {
   return init?.method ?? 'GET';
 }
 
-async function waitForBrandOptions() {
+async function waitForBrandOptionsIn(container: HTMLElement) {
   await waitFor(() => {
-    const select = screen.getByLabelText('Brand') as HTMLSelectElement;
+    const select = within(container).getByLabelText('Brand') as HTMLSelectElement;
     expect(Array.from(select.options).some((option) => option.value === 'b1')).toBe(true);
   });
 }
@@ -59,7 +61,7 @@ afterEach(() => {
 });
 
 // ---------------------------------------------------------------------------
-// Part A — tab visibility and workspace sub-navigation
+// Part A — tab visibility and workspace sub-navigation (Chunk 13b-8 Option A)
 // ---------------------------------------------------------------------------
 describe('Chunk 7b Part A — Reload & SIM tab and workspace', () => {
   it('shows the tab for a cashier with RELOAD_SIM_VIEW and hides it without the permission', () => {
@@ -98,7 +100,7 @@ describe('Chunk 7b Part A — Reload & SIM tab and workspace', () => {
     });
   });
 
-  it('defaults to Dashboard and switches sub-sections', async () => {
+  it('defaults to Dashboard and switches sub-sections (Option A)', async () => {
     apiMock.mockImplementation(async (path: string) => {
       if (path.startsWith('/reload-sim/dashboard')) return { reload: {}, sim: {} };
       if (path.startsWith('/reload-sim/wallet-balance')) return [];
@@ -119,17 +121,28 @@ describe('Chunk 7b Part A — Reload & SIM tab and workspace', () => {
       />,
     );
     const tabs = screen.getAllByRole('tab');
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['Dashboard', 'Reload', 'SIM', 'Brands']);
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      'Dashboard',
+      'Reload History',
+      'SIM History',
+      'Brands',
+    ]);
     expect(screen.getByRole('tab', { name: 'Dashboard' })).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByText('Total Top-ups')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add Topup' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Enter Customer Sales' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add SIM Buy' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add SIM Sale' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Reload' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Reload History' }));
     expect(await screen.findByRole('heading', { name: 'Reload Top-ups' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Reload Customer Sales (Day-End Totals)' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Reload Customer Sales' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add Topup' })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'SIM' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'SIM History' }));
     expect(await screen.findByRole('heading', { name: 'SIM Buys' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'SIM Sales' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add SIM Buy' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: 'Brands' }));
     expect(await screen.findByRole('heading', { name: /Reload & SIM Brands/ })).toBeInTheDocument();
@@ -139,6 +152,7 @@ describe('Chunk 7b Part A — Reload & SIM tab and workspace', () => {
     apiMock.mockImplementation(async (path: string) => {
       if (path.startsWith('/reload-sim/dashboard')) return { reload: {}, sim: {} };
       if (path.startsWith('/reload-sim/wallet-balance')) return [];
+      if (path.startsWith('/reload-sim/brands')) return BRANDS;
       return [];
     });
     renderPanel(
@@ -150,8 +164,8 @@ describe('Chunk 7b Part A — Reload & SIM tab and workspace', () => {
       />,
     );
     expect(screen.queryByRole('tab', { name: 'Brands' })).not.toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Reload' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'SIM' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Reload History' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'SIM History' })).toBeInTheDocument();
     expect(await screen.findByText('Total Top-ups')).toBeInTheDocument();
   });
 });
@@ -315,9 +329,9 @@ describe('Chunk 7b Part B — Brands panel', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Part C — Reload top-ups
+// Part C — Reload top-ups (history list + dashboard quick action modal)
 // ---------------------------------------------------------------------------
-describe('Chunk 7b Part C — Reload top-ups panel', () => {
+describe('Chunk 7b Part C — Reload top-ups panel & modal', () => {
   const topupRow = {
     id: 't1',
     brand_id: 'b1',
@@ -330,7 +344,7 @@ describe('Chunk 7b Part C — Reload top-ups panel', () => {
     version: 4,
   };
 
-  it('loads and filters the top-up list', async () => {
+  it('loads and filters the top-up list with no inline add form', async () => {
     const listCalls: string[] = [];
     apiMock.mockImplementation(async (path: string, init?: RequestInit) => {
       if (path.startsWith('/reload-sim/brands') && methodOf(init) === 'GET') return BRANDS;
@@ -341,9 +355,10 @@ describe('Chunk 7b Part C — Reload top-ups panel', () => {
       return [];
     });
     renderPanel(<ReloadTopupsPanel canEdit={false} />);
-    await waitForBrandOptions();
     expect(await screen.findByText('float')).toBeInTheDocument();
     expect(screen.getAllByText('Rs. 150.00').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByRole('button', { name: 'Add Top-up' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('From date'), { target: { value: '2026-01-01' } });
     fireEvent.change(screen.getByLabelText('To date'), { target: { value: '2026-01-31' } });
@@ -360,12 +375,17 @@ describe('Chunk 7b Part C — Reload top-ups panel', () => {
     );
   });
 
-  it('allows a cashier to create with source DRAWER and OWNER and hides Edit', async () => {
+  it('allows a cashier to create top-ups via Dashboard quick action modal and refreshes dashboard', async () => {
     const posts: any[] = [];
+    let dashboardCalls = 0;
     apiMock.mockImplementation(async (path: string, init?: RequestInit) => {
       const method = methodOf(init);
+      if (path.startsWith('/reload-sim/dashboard')) {
+        dashboardCalls += 1;
+        return { reload: {}, sim: {} };
+      }
+      if (path.startsWith('/reload-sim/wallet-balance')) return [];
       if (path.startsWith('/reload-sim/brands') && method === 'GET') return BRANDS;
-      if (path.startsWith('/reload-sim/topups') && method === 'GET') return [topupRow];
       if (path === '/reload-sim/topups' && method === 'POST') {
         const body = jsonBody(init);
         posts.push(body);
@@ -373,16 +393,18 @@ describe('Chunk 7b Part C — Reload top-ups panel', () => {
       }
       return [];
     });
-    renderPanel(<ReloadTopupsPanel canEdit={false} />);
-    await waitForBrandOptions();
-    await screen.findByText('float');
-    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    renderPanel(<DashboardPanel canViewProfit={false} />);
+    await screen.findByText('Total Top-ups');
+    const initialCalls = dashboardCalls;
 
-    fireEvent.change(screen.getByLabelText('Brand'), { target: { value: 'b1' } });
-    fireEvent.change(screen.getByLabelText('Amount (Rs.)'), { target: { value: '100' } });
-    fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'DRAWER' } });
-    fireEvent.change(screen.getByLabelText('Notes'), { target: { value: 'drawer float' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add Top-up' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Topup' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add Topup' });
+    await waitForBrandOptionsIn(dialog);
+    fireEvent.change(within(dialog).getByLabelText('Brand'), { target: { value: 'b1' } });
+    fireEvent.change(within(dialog).getByLabelText('Amount (Rs.)'), { target: { value: '100' } });
+    fireEvent.change(within(dialog).getByLabelText('Source'), { target: { value: 'DRAWER' } });
+    fireEvent.change(within(dialog).getByLabelText('Notes'), { target: { value: 'drawer float' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save Topup' }));
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0]).toMatchObject({
       brand_id: 'b1',
@@ -391,10 +413,16 @@ describe('Chunk 7b Part C — Reload top-ups panel', () => {
       notes: 'drawer float',
     });
     expect(posts[0].business_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    await waitFor(() => expect(dashboardCalls).toBeGreaterThan(initialCalls));
+    expect(screen.queryByRole('dialog', { name: 'Add Topup' })).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'OWNER' } });
-    fireEvent.change(screen.getByLabelText('Amount (Rs.)'), { target: { value: '250' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add Top-up' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Topup' }));
+    const dialog2 = await screen.findByRole('dialog', { name: 'Add Topup' });
+    await waitForBrandOptionsIn(dialog2);
+    fireEvent.change(within(dialog2).getByLabelText('Brand'), { target: { value: 'b1' } });
+    fireEvent.change(within(dialog2).getByLabelText('Source'), { target: { value: 'OWNER' } });
+    fireEvent.change(within(dialog2).getByLabelText('Amount (Rs.)'), { target: { value: '250' } });
+    fireEvent.click(within(dialog2).getByRole('button', { name: 'Save Topup' }));
     await waitFor(() => expect(posts).toHaveLength(2));
     expect(posts[1]).toMatchObject({ amount: '250', source: 'OWNER', notes: null });
   });
@@ -452,7 +480,7 @@ describe('Chunk 7b Part C — Reload top-ups panel', () => {
 // ---------------------------------------------------------------------------
 // Part D — Reload customer sales
 // ---------------------------------------------------------------------------
-describe('Chunk 7b Part D — Reload customer sales panel', () => {
+describe('Chunk 7b Part D — Reload customer sales panel & modal', () => {
   const saleRow = {
     id: 's1',
     brand_id: 'b1',
@@ -465,12 +493,13 @@ describe('Chunk 7b Part D — Reload customer sales panel', () => {
     version: 2,
   };
 
-  it('creates CASH and ONLINE totals and sends the selected payment method', async () => {
+  it('creates CASH and ONLINE totals via Dashboard modal and sends the selected payment method', async () => {
     const posts: any[] = [];
     apiMock.mockImplementation(async (path: string, init?: RequestInit) => {
       const method = methodOf(init);
+      if (path.startsWith('/reload-sim/dashboard')) return { reload: {}, sim: {} };
+      if (path.startsWith('/reload-sim/wallet-balance')) return [];
       if (path.startsWith('/reload-sim/brands') && method === 'GET') return BRANDS;
-      if (path.startsWith('/reload-sim/customer-sales') && method === 'GET') return [];
       if (path === '/reload-sim/customer-sales' && method === 'POST') {
         const body = jsonBody(init);
         posts.push(body);
@@ -478,18 +507,22 @@ describe('Chunk 7b Part D — Reload customer sales panel', () => {
       }
       return [];
     });
-    renderPanel(<ReloadCustomerSalesPanel canEdit={false} />);
-    await waitForBrandOptions();
+    renderPanel(<DashboardPanel canViewProfit={false} />);
+    await screen.findByText('Total Top-ups');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Enter Customer Sales' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Enter Customer Sales' });
+    await waitForBrandOptionsIn(dialog);
     expect(
-      screen.getByText(
+      within(dialog).getByText(
         'Enter the total reload amount sold to customers for this brand and payment method. POS cash drawer includes CASH totals only.',
       ),
     ).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Brand'), { target: { value: 'b1' } });
-    fireEvent.change(screen.getByLabelText('Amount (Rs.)'), { target: { value: '200' } });
-    fireEvent.change(screen.getByLabelText('Notes'), { target: { value: 'day end' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add Customer Sale' }));
+    fireEvent.change(within(dialog).getByLabelText('Brand'), { target: { value: 'b1' } });
+    fireEvent.change(within(dialog).getByLabelText('Amount (Rs.)'), { target: { value: '200' } });
+    fireEvent.change(within(dialog).getByLabelText('Notes'), { target: { value: 'day end' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save Customer Sale' }));
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0]).toMatchObject({
       brand_id: 'b1',
@@ -498,9 +531,13 @@ describe('Chunk 7b Part D — Reload customer sales panel', () => {
       notes: 'day end',
     });
 
-    fireEvent.click(screen.getByRole('radio', { name: 'ONLINE' }));
-    fireEvent.change(screen.getByLabelText('Amount (Rs.)'), { target: { value: '350' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add Customer Sale' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Enter Customer Sales' }));
+    const dialog2 = await screen.findByRole('dialog', { name: 'Enter Customer Sales' });
+    await waitForBrandOptionsIn(dialog2);
+    fireEvent.change(within(dialog2).getByLabelText('Brand'), { target: { value: 'b1' } });
+    fireEvent.click(within(dialog2).getByRole('radio', { name: 'ONLINE' }));
+    fireEvent.change(within(dialog2).getByLabelText('Amount (Rs.)'), { target: { value: '350' } });
+    fireEvent.click(within(dialog2).getByRole('button', { name: 'Save Customer Sale' }));
     await waitFor(() => expect(posts).toHaveLength(2));
     expect(posts[1]).toMatchObject({ payment_method: 'ONLINE', amount: '350' });
   });
@@ -508,20 +545,24 @@ describe('Chunk 7b Part D — Reload customer sales panel', () => {
   it('shows the duplicate-entry error on 409', async () => {
     apiMock.mockImplementation(async (path: string, init?: RequestInit) => {
       const method = methodOf(init);
+      if (path.startsWith('/reload-sim/dashboard')) return { reload: {}, sim: {} };
+      if (path.startsWith('/reload-sim/wallet-balance')) return [];
       if (path.startsWith('/reload-sim/brands') && method === 'GET') return BRANDS;
-      if (path.startsWith('/reload-sim/customer-sales') && method === 'GET') return [];
       if (path === '/reload-sim/customer-sales' && method === 'POST') {
         throw new Error('Entry already exists for this brand/payment/date, use edit');
       }
       return [];
     });
-    renderPanel(<ReloadCustomerSalesPanel canEdit={false} />);
-    await waitForBrandOptions();
-    fireEvent.change(screen.getByLabelText('Brand'), { target: { value: 'b1' } });
-    fireEvent.change(screen.getByLabelText('Amount (Rs.)'), { target: { value: '200' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add Customer Sale' }));
+    renderPanel(<DashboardPanel canViewProfit={false} />);
+    await screen.findByText('Total Top-ups');
+    fireEvent.click(screen.getByRole('button', { name: 'Enter Customer Sales' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Enter Customer Sales' });
+    await waitForBrandOptionsIn(dialog);
+    fireEvent.change(within(dialog).getByLabelText('Brand'), { target: { value: 'b1' } });
+    fireEvent.change(within(dialog).getByLabelText('Amount (Rs.)'), { target: { value: '200' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save Customer Sale' }));
     expect(
-      await screen.findByText(
+      await within(dialog).findByText(
         'An entry already exists for this brand/payment/date — edit the existing entry instead',
       ),
     ).toBeInTheDocument();
@@ -610,7 +651,7 @@ describe('Chunk 7b Part D — Reload customer sales panel', () => {
 // ---------------------------------------------------------------------------
 // Part E — SIM buys
 // ---------------------------------------------------------------------------
-describe('Chunk 7b Part E — SIM buys panel', () => {
+describe('Chunk 7b Part E — SIM buys panel & modal', () => {
   const buyRow = {
     id: 'sb1',
     brand_id: 'b1',
@@ -625,12 +666,13 @@ describe('Chunk 7b Part E — SIM buys panel', () => {
     version: 5,
   };
 
-  it('creates a SIM buy with preview total and drawer-effect payload', async () => {
+  it('creates a SIM buy via Dashboard modal with preview total and drawer-effect payload', async () => {
     const posts: any[] = [];
     apiMock.mockImplementation(async (path: string, init?: RequestInit) => {
       const method = methodOf(init);
+      if (path.startsWith('/reload-sim/dashboard')) return { reload: {}, sim: {} };
+      if (path.startsWith('/reload-sim/wallet-balance')) return [];
       if (path.startsWith('/reload-sim/brands') && method === 'GET') return BRANDS;
-      if (path.startsWith('/reload-sim/sim-buys') && method === 'GET') return [];
       if (path === '/reload-sim/sim-buys' && method === 'POST') {
         const body = jsonBody(init);
         posts.push(body);
@@ -638,15 +680,19 @@ describe('Chunk 7b Part E — SIM buys panel', () => {
       }
       return [];
     });
-    renderPanel(<SimBuysPanel canEdit={false} />);
-    await waitForBrandOptions();
-    expect(screen.getByText(/This amount will be subtracted from today's cash drawer expected balance/)).toBeInTheDocument();
+    renderPanel(<DashboardPanel canViewProfit={false} />);
+    await screen.findByText('Total Top-ups');
 
-    fireEvent.change(screen.getByLabelText('Brand'), { target: { value: 'b1' } });
-    fireEvent.change(screen.getByLabelText('Unit Buy Price (Rs.)'), { target: { value: '100' } });
-    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '3' } });
-    expect(screen.getByText('Rs. 300.00')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add SIM Buy' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add SIM Buy' });
+    await waitForBrandOptionsIn(dialog);
+    expect(within(dialog).getByText(/This amount will be subtracted from today's cash drawer expected balance/)).toBeInTheDocument();
+
+    fireEvent.change(within(dialog).getByLabelText('Brand'), { target: { value: 'b1' } });
+    fireEvent.change(within(dialog).getByLabelText('Unit Buy Price (Rs.)'), { target: { value: '100' } });
+    fireEvent.change(within(dialog).getByLabelText('Quantity'), { target: { value: '3' } });
+    expect(within(dialog).getByText('Rs. 300.00')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save SIM Buy' }));
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0]).toMatchObject({
       brand_id: 'b1',
@@ -657,12 +703,16 @@ describe('Chunk 7b Part E — SIM buys panel', () => {
     });
     expect(posts[0].total_cost).toBeUndefined();
 
-    fireEvent.click(screen.getByLabelText('Deduct from cash drawer'));
-    expect(screen.queryByText(/This amount will be subtracted from today's cash drawer expected balance/)).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Unit Buy Price (Rs.)'), { target: { value: '50' } });
-    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '2' } });
-    expect(screen.getByText('Rs. 100.00')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add SIM Buy' }));
+    const dialog2 = await screen.findByRole('dialog', { name: 'Add SIM Buy' });
+    await waitForBrandOptionsIn(dialog2);
+    fireEvent.click(within(dialog2).getByLabelText('Deduct from cash drawer'));
+    expect(within(dialog2).queryByText(/This amount will be subtracted from today's cash drawer expected balance/)).not.toBeInTheDocument();
+    fireEvent.change(within(dialog2).getByLabelText('Brand'), { target: { value: 'b1' } });
+    fireEvent.change(within(dialog2).getByLabelText('Unit Buy Price (Rs.)'), { target: { value: '50' } });
+    fireEvent.change(within(dialog2).getByLabelText('Quantity'), { target: { value: '2' } });
+    expect(within(dialog2).getByText('Rs. 100.00')).toBeInTheDocument();
+    fireEvent.click(within(dialog2).getByRole('button', { name: 'Save SIM Buy' }));
     await waitFor(() => expect(posts).toHaveLength(2));
     expect(posts[1]).toMatchObject({ quantity: 2, drawer_effect: false });
   });
@@ -670,21 +720,25 @@ describe('Chunk 7b Part E — SIM buys panel', () => {
   it('shows the server 400 error when total validation fails', async () => {
     apiMock.mockImplementation(async (path: string, init?: RequestInit) => {
       const method = methodOf(init);
+      if (path.startsWith('/reload-sim/dashboard')) return { reload: {}, sim: {} };
+      if (path.startsWith('/reload-sim/wallet-balance')) return [];
       if (path.startsWith('/reload-sim/brands') && method === 'GET') return BRANDS;
-      if (path.startsWith('/reload-sim/sim-buys') && method === 'GET') return [];
       if (path === '/reload-sim/sim-buys' && method === 'POST') {
         throw new Error('total_cost must equal unit_buy_price x quantity');
       }
       return [];
     });
-    renderPanel(<SimBuysPanel canEdit={false} />);
-    await waitForBrandOptions();
-    fireEvent.change(screen.getByLabelText('Brand'), { target: { value: 'b1' } });
-    fireEvent.change(screen.getByLabelText('Unit Buy Price (Rs.)'), { target: { value: '100' } });
-    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '2' } });
+    renderPanel(<DashboardPanel canViewProfit={false} />);
+    await screen.findByText('Total Top-ups');
     fireEvent.click(screen.getByRole('button', { name: 'Add SIM Buy' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add SIM Buy' });
+    await waitForBrandOptionsIn(dialog);
+    fireEvent.change(within(dialog).getByLabelText('Brand'), { target: { value: 'b1' } });
+    fireEvent.change(within(dialog).getByLabelText('Unit Buy Price (Rs.)'), { target: { value: '100' } });
+    fireEvent.change(within(dialog).getByLabelText('Quantity'), { target: { value: '2' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save SIM Buy' }));
     expect(
-      await screen.findByText('total_cost must equal unit_buy_price x quantity'),
+      await within(dialog).findByText('total_cost must equal unit_buy_price x quantity'),
     ).toBeInTheDocument();
   });
 
@@ -731,7 +785,7 @@ describe('Chunk 7b Part E — SIM buys panel', () => {
 // ---------------------------------------------------------------------------
 // Part F — SIM sales
 // ---------------------------------------------------------------------------
-describe('Chunk 7b Part F — SIM sales panel', () => {
+describe('Chunk 7b Part F — SIM sales panel & modal', () => {
   const saleRow = {
     id: 'ss1',
     brand_id: 'b1',
@@ -746,12 +800,13 @@ describe('Chunk 7b Part F — SIM sales panel', () => {
     version: 3,
   };
 
-  it('creates CASH and ONLINE sales with preview total and drawer hints', async () => {
+  it('creates CASH and ONLINE sales via Dashboard modal with preview total and drawer hints', async () => {
     const posts: any[] = [];
     apiMock.mockImplementation(async (path: string, init?: RequestInit) => {
       const method = methodOf(init);
+      if (path.startsWith('/reload-sim/dashboard')) return { reload: {}, sim: {} };
+      if (path.startsWith('/reload-sim/wallet-balance')) return [];
       if (path.startsWith('/reload-sim/brands') && method === 'GET') return BRANDS;
-      if (path.startsWith('/reload-sim/sim-sales') && method === 'GET') return [];
       if (path === '/reload-sim/sim-sales' && method === 'POST') {
         const body = jsonBody(init);
         posts.push(body);
@@ -759,15 +814,18 @@ describe('Chunk 7b Part F — SIM sales panel', () => {
       }
       return [];
     });
-    renderPanel(<SimSalesPanel canEdit={false} />);
-    await waitForBrandOptions();
+    renderPanel(<DashboardPanel canViewProfit={false} />);
+    await screen.findByText('Total Top-ups');
 
-    fireEvent.change(screen.getByLabelText('Brand'), { target: { value: 'b1' } });
-    fireEvent.change(screen.getByLabelText('Unit Sale Price (Rs.)'), { target: { value: '150' } });
-    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '2' } });
-    expect(screen.getByText('Rs. 300.00')).toBeInTheDocument();
-    expect(screen.getByText(/included in cash drawer expected balance/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add SIM Sale' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add SIM Sale' });
+    await waitForBrandOptionsIn(dialog);
+    fireEvent.change(within(dialog).getByLabelText('Brand'), { target: { value: 'b1' } });
+    fireEvent.change(within(dialog).getByLabelText('Unit Sale Price (Rs.)'), { target: { value: '150' } });
+    fireEvent.change(within(dialog).getByLabelText('Quantity'), { target: { value: '2' } });
+    expect(within(dialog).getByText('Rs. 300.00')).toBeInTheDocument();
+    expect(within(dialog).getByText(/included in cash drawer expected balance/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save SIM Sale' }));
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0]).toMatchObject({
       brand_id: 'b1',
@@ -776,12 +834,16 @@ describe('Chunk 7b Part F — SIM sales panel', () => {
       payment_method: 'CASH',
     });
 
-    fireEvent.click(screen.getByRole('radio', { name: 'ONLINE' }));
-    expect(screen.getByText(/not included in cash drawer/)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Unit Sale Price (Rs.)'), { target: { value: '80' } });
-    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '4' } });
-    expect(screen.getByText('Rs. 320.00')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add SIM Sale' }));
+    const dialog2 = await screen.findByRole('dialog', { name: 'Add SIM Sale' });
+    await waitForBrandOptionsIn(dialog2);
+    fireEvent.click(within(dialog2).getByRole('radio', { name: 'ONLINE' }));
+    expect(within(dialog2).getByText(/not included in cash drawer/)).toBeInTheDocument();
+    fireEvent.change(within(dialog2).getByLabelText('Brand'), { target: { value: 'b1' } });
+    fireEvent.change(within(dialog2).getByLabelText('Unit Sale Price (Rs.)'), { target: { value: '80' } });
+    fireEvent.change(within(dialog2).getByLabelText('Quantity'), { target: { value: '4' } });
+    expect(within(dialog2).getByText('Rs. 320.00')).toBeInTheDocument();
+    fireEvent.click(within(dialog2).getByRole('button', { name: 'Save SIM Sale' }));
     await waitFor(() => expect(posts).toHaveLength(2));
     expect(posts[1]).toMatchObject({
       unit_sale_price: '80',
@@ -879,6 +941,7 @@ describe('Chunk 7b Part G — Reload & SIM dashboard', () => {
       if (path.startsWith('/reload-sim/wallet-balance')) {
         return [{ brand_id: 'b1', brand_name: 'Dialog', wallet_running_balance: '450.00' }];
       }
+      if (path.startsWith('/reload-sim/brands')) return BRANDS;
       return [];
     });
     renderPanel(<DashboardPanel canViewProfit={false} />);
@@ -900,6 +963,7 @@ describe('Chunk 7b Part G — Reload & SIM dashboard', () => {
     apiMock.mockImplementation(async (path: string) => {
       if (path.startsWith('/reload-sim/dashboard')) return dashboardData;
       if (path.startsWith('/reload-sim/wallet-balance')) return [];
+      if (path.startsWith('/reload-sim/brands')) return BRANDS;
       return [];
     });
     renderPanel(<DashboardPanel canViewProfit />);
@@ -936,6 +1000,7 @@ describe('Chunk 7b Part G — Reload & SIM dashboard', () => {
         };
       }
       if (path.startsWith('/reload-sim/wallet-balance')) return [];
+      if (path.startsWith('/reload-sim/brands')) return BRANDS;
       return [];
     });
     const view = renderPanel(<DashboardPanel canViewProfit={false} />);
@@ -967,6 +1032,7 @@ describe('Chunk 7b Part G — Reload & SIM dashboard', () => {
         };
       }
       if (path.startsWith('/reload-sim/wallet-balance')) return [];
+      if (path.startsWith('/reload-sim/brands')) return BRANDS;
       return [];
     });
     renderPanel(<DashboardPanel canViewProfit={false} />);
@@ -974,6 +1040,21 @@ describe('Chunk 7b Part G — Reload & SIM dashboard', () => {
     expect(screen.getByText('No SIM activity for this range.')).toBeInTheDocument();
     expect(screen.getByText('No wallet balances.')).toBeInTheDocument();
     expect(screen.getAllByText('Rs. 0.00').length).toBeGreaterThanOrEqual(8);
+  });
+
+  it('hides quick action buttons when canAdd is false', async () => {
+    apiMock.mockImplementation(async (path: string) => {
+      if (path.startsWith('/reload-sim/dashboard')) return { reload: {}, sim: {} };
+      if (path.startsWith('/reload-sim/wallet-balance')) return [];
+      if (path.startsWith('/reload-sim/brands')) return BRANDS;
+      return [];
+    });
+    renderPanel(<DashboardPanel canViewProfit={false} canAdd={false} />);
+    await screen.findByText('Total Top-ups');
+    expect(screen.queryByRole('button', { name: 'Add Topup' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Enter Customer Sales' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add SIM Buy' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add SIM Sale' })).not.toBeInTheDocument();
   });
 });
 
@@ -1064,5 +1145,121 @@ describe('Chunk 7b Part H — Reload & SIM permissions in Users screen', () => {
       expect(result.current).toEqual(['RELOAD_SIM_VIEW', 'RELOAD_SIM_EDIT']),
     );
     expect(apiMock).toHaveBeenCalledWith('/permissions/mine');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Chunk 13b-8 — History tabs: search, type filter, pagination, no inline forms
+// ---------------------------------------------------------------------------
+describe('Chunk 13b-8 — Reload & SIM history panels', () => {
+  it('filters Reload History by type and search query and paginates >25 rows', async () => {
+    const topups = Array.from({ length: 30 }, (_, index) => ({
+      id: `t-${index}`,
+      brand_id: index === 28 ? 'b2' : 'b1',
+      brand_name: index === 28 ? 'Mobitel' : 'Dialog',
+      amount: '100.00',
+      source: 'DRAWER',
+      business_date: '2026-01-15',
+      notes: index === 28 ? 'special-note-28' : `topup-${index}`,
+      created_by: 'admin',
+      version: 1,
+    }));
+    const sales = [
+      {
+        id: 'cs-1',
+        brand_id: 'b1',
+        brand_name: 'Dialog',
+        payment_method: 'CASH',
+        amount: '500.00',
+        business_date: '2026-01-15',
+        notes: 'end-of-day-sale',
+        created_by: 'admin',
+        version: 1,
+      },
+    ];
+    apiMock.mockImplementation(async (path: string) => {
+      if (path.startsWith('/reload-sim/brands')) return BRANDS;
+      if (path.startsWith('/reload-sim/topups')) return topups;
+      if (path.startsWith('/reload-sim/customer-sales')) return sales;
+      return [];
+    });
+
+    renderPanel(<ReloadHistoryPanel canEdit />);
+    expect(await screen.findByText('topup-0')).toBeInTheDocument();
+    expect(screen.getByText('end-of-day-sale')).toBeInTheDocument();
+    expect(screen.queryByText('special-note-28')).not.toBeInTheDocument();
+    expect(screen.getByText('Showing 1–25 of 30')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('special-note-28')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Search reload history'), {
+      target: { value: 'special-note-28' },
+    });
+    expect(await screen.findByText('special-note-28')).toBeInTheDocument();
+    expect(screen.queryByText('topup-0')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Search reload history'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Filter by type'), {
+      target: { value: 'CUSTOMER_SALES' },
+    });
+    expect(screen.queryByRole('heading', { name: 'Reload Top-ups' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Reload Customer Sales' })).toBeInTheDocument();
+  });
+
+  it('filters SIM History by type and search query and hides edit for cashier', async () => {
+    apiMock.mockImplementation(async (path: string) => {
+      if (path.startsWith('/reload-sim/brands')) return BRANDS;
+      if (path.startsWith('/reload-sim/sim-buys')) {
+        return [
+          {
+            id: 'sb-1',
+            brand_id: 'b1',
+            brand_name: 'Dialog',
+            unit_buy_price: '100.00',
+            quantity: 5,
+            total_cost: '500.00',
+            drawer_effect: true,
+            business_date: '2026-01-15',
+            notes: 'buy-batch-alpha',
+            created_by: 'cashier1',
+            version: 1,
+          },
+        ];
+      }
+      if (path.startsWith('/reload-sim/sim-sales')) {
+        return [
+          {
+            id: 'ss-1',
+            brand_id: 'b2',
+            brand_name: 'Mobitel',
+            unit_sale_price: '200.00',
+            quantity: 2,
+            total_amount: '400.00',
+            payment_method: 'ONLINE',
+            business_date: '2026-01-15',
+            notes: 'sale-batch-beta',
+            created_by: 'cashier1',
+            version: 1,
+          },
+        ];
+      }
+      return [];
+    });
+
+    renderPanel(<SimHistoryPanel canEdit={false} />);
+    expect(await screen.findByText('buy-batch-alpha')).toBeInTheDocument();
+    expect(screen.getByText('sale-batch-beta')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Search SIM history'), {
+      target: { value: 'Mobitel' },
+    });
+    expect(screen.queryByText('buy-batch-alpha')).not.toBeInTheDocument();
+    expect(screen.getByText('sale-batch-beta')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Filter by type'), { target: { value: 'BUYS' } });
+    expect(screen.queryByRole('heading', { name: 'SIM Sales' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'SIM Buys' })).toBeInTheDocument();
   });
 });

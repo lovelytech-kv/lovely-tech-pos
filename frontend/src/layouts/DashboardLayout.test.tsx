@@ -89,4 +89,41 @@ describe('Chunk 13c — DashboardLayout top bar', () => {
     expect(offlineStatus.querySelector('.online-dot')).toBeInTheDocument();
     expect(screen.queryByText('LAN offline')).not.toBeInTheDocument();
   });
+
+  it('Chunk 13b-8 — removes duplicate sidebar top brand while keeping toggle and nav items', async () => {
+    const onNavigate = vi.fn();
+    render(
+      <ThemeProvider>
+        <ShopProvider>
+          <DashboardLayout
+            user={{ display_name: 'Admin User', role: 'ADMIN', branch_id: 'MAIN' }}
+            activeKey="Dashboard"
+            onNavigate={onNavigate}
+            onLogout={vi.fn()}
+            serverPermissions={[]}
+          >
+            <div>Workspace content</div>
+          </DashboardLayout>
+        </ShopProvider>
+      </ThemeProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByRole('status', { name: 'LAN connected' })).toBeInTheDocument());
+    const sidebar = document.querySelector('aside.v0-sidebar') as HTMLElement;
+    expect(sidebar).toBeInTheDocument();
+    expect(sidebar.querySelector('.v0-brand')).toBeNull();
+    expect(sidebar.querySelector('.brand-mark')).toBeNull();
+    expect(sidebar.querySelector('.brand-text')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Go to dashboard' })).not.toBeInTheDocument();
+    expect(sidebar).not.toHaveTextContent(/POS System/i);
+
+    const toggle = screen.getByRole('button', { name: /sidebar/i });
+    expect(toggle).toBeInTheDocument();
+    const initialLabel = toggle.getAttribute('aria-label');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-label')).not.toBe(initialLabel);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Items' }));
+    expect(onNavigate).toHaveBeenCalledWith('Items');
+  });
 });

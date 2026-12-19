@@ -1,6 +1,15 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../api/client';
-import { formatRs, todayIso } from './reloadSimShared';
+import { Icon } from '../../components/Icon';
+import { formatRs, todayIso, useReloadSimBrands } from './reloadSimShared';
+import {
+  AddCustomerSaleModal,
+  AddSimBuyModal,
+  AddSimSaleModal,
+  AddTopupModal,
+} from './ReloadSimEntryModals';
+
+type QuickActionModal = 'topup' | 'customer-sale' | 'sim-buy' | 'sim-sale' | null;
 
 type ReloadBrandRow = {
   brand_id: string;
@@ -54,11 +63,15 @@ type WalletRow = {
 
 export function DashboardPanel({
   canViewProfit,
+  canAdd = true,
   onError,
 }: {
   canViewProfit: boolean;
+  canAdd?: boolean;
   onError?: (message: string) => void;
 }) {
+  const brands = useReloadSimBrands();
+  const [activeModal, setActiveModal] = useState<QuickActionModal>(null);
   const [dateFrom, setDateFrom] = useState(todayIso);
   const [dateTo, setDateTo] = useState(todayIso);
   const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
@@ -124,6 +137,44 @@ export function DashboardPanel({
           {loading ? 'Loading…' : 'Refresh'}
         </button>
       </div>
+
+      {canAdd && (
+        <div
+          className="button-row"
+          role="group"
+          aria-label="Reload & SIM quick actions"
+          style={{ flexWrap: 'wrap', marginBottom: 'var(--space-3)' }}
+        >
+          <button
+            type="button"
+            className="btn-primary btn-sm"
+            onClick={() => setActiveModal('topup')}
+          >
+            <Icon name="plus" size={14} /> Add Topup
+          </button>
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            onClick={() => setActiveModal('customer-sale')}
+          >
+            <Icon name="plus" size={14} /> Enter Customer Sales
+          </button>
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            onClick={() => setActiveModal('sim-buy')}
+          >
+            <Icon name="plus" size={14} /> Add SIM Buy
+          </button>
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            onClick={() => setActiveModal('sim-sale')}
+          >
+            <Icon name="plus" size={14} /> Add SIM Sale
+          </button>
+        </div>
+      )}
 
       <div className="form-grid compact">
         <label>
@@ -310,6 +361,35 @@ export function DashboardPanel({
           </div>
         )}
       </div>
+
+      {canAdd && activeModal === 'topup' && (
+        <AddTopupModal
+          brands={brands}
+          onClose={() => setActiveModal(null)}
+          onSaved={refresh}
+        />
+      )}
+      {canAdd && activeModal === 'customer-sale' && (
+        <AddCustomerSaleModal
+          brands={brands}
+          onClose={() => setActiveModal(null)}
+          onSaved={refresh}
+        />
+      )}
+      {canAdd && activeModal === 'sim-buy' && (
+        <AddSimBuyModal
+          brands={brands}
+          onClose={() => setActiveModal(null)}
+          onSaved={refresh}
+        />
+      )}
+      {canAdd && activeModal === 'sim-sale' && (
+        <AddSimSaleModal
+          brands={brands}
+          onClose={() => setActiveModal(null)}
+          onSaved={refresh}
+        />
+      )}
     </section>
   );
 }

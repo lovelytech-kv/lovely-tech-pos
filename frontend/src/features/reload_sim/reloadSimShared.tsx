@@ -205,3 +205,100 @@ export const DUPLICATE_CUSTOMER_SALE_MESSAGE =
 
 export const VERSION_CONFLICT_MESSAGE =
   'This entry changed elsewhere. Reload the data and try again.';
+
+export const HISTORY_PAGE_SIZE = 25;
+export const SERVER_PAGE_SIZE = 200;
+
+export function matchesSearch(
+  query: string,
+  fields: Array<string | number | null | undefined>,
+): boolean {
+  const term = query.trim().toLowerCase();
+  if (!term) return true;
+  return fields.some((value) =>
+    value !== null && value !== undefined && String(value).toLowerCase().includes(term),
+  );
+}
+
+export function HistoryPagination({
+  page,
+  totalItems,
+  pageSize = HISTORY_PAGE_SIZE,
+  onPageChange,
+  hasMoreServer = false,
+  loadingMore = false,
+  onLoadMoreServer,
+  label,
+}: {
+  page: number;
+  totalItems: number;
+  pageSize?: number;
+  onPageChange: (nextPage: number) => void;
+  hasMoreServer?: boolean;
+  loadingMore?: boolean;
+  onLoadMoreServer?: () => void;
+  label: string;
+}) {
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const start = totalItems === 0 ? 0 : (safePage - 1) * pageSize + 1;
+  const end = Math.min(totalItems, safePage * pageSize);
+
+  if (totalItems === 0 && !hasMoreServer) return null;
+
+  return (
+    <div
+      className="history-pagination"
+      style={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 'var(--space-2)',
+        marginTop: 'var(--space-3)',
+        fontSize: 'var(--text-xs)',
+      }}
+      aria-label={`${label} pagination`}
+    >
+      <span className="muted">
+        Showing {start}–{end} of {totalItems}
+        {hasMoreServer ? '+' : ''}
+      </span>
+      <div className="button-row">
+        {totalPages > 1 && (
+          <>
+            <button
+              type="button"
+              className="btn-secondary btn-sm"
+              disabled={safePage <= 1}
+              onClick={() => onPageChange(safePage - 1)}
+            >
+              Previous
+            </button>
+            <span className="muted" style={{ alignSelf: 'center' }}>
+              Page {safePage} of {totalPages}
+            </span>
+            <button
+              type="button"
+              className="btn-secondary btn-sm"
+              disabled={safePage >= totalPages}
+              onClick={() => onPageChange(safePage + 1)}
+            >
+              Next
+            </button>
+          </>
+        )}
+        {hasMoreServer && onLoadMoreServer && (
+          <button
+            type="button"
+            className="ghost btn-sm"
+            disabled={loadingMore}
+            onClick={onLoadMoreServer}
+          >
+            {loadingMore ? 'Loading more…' : 'Load more'}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

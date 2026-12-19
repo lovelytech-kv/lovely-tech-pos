@@ -1,21 +1,26 @@
 import { useEffect, useState } from 'react';
 import { BrandsPanel } from './BrandsPanel';
 import { DashboardPanel } from './DashboardPanel';
-import { ReloadCustomerSalesPanel } from './ReloadCustomerSalesPanel';
-import { ReloadTopupsPanel } from './ReloadTopupsPanel';
-import { SimBuysPanel } from './SimBuysPanel';
-import { SimSalesPanel } from './SimSalesPanel';
+import { ReloadHistoryPanel } from './ReloadHistoryPanel';
+import { SimHistoryPanel } from './SimHistoryPanel';
 
-type SectionKey = 'Dashboard' | 'Reload' | 'SIM' | 'Brands';
+type SectionKey = 'Dashboard' | 'Reload History' | 'SIM History' | 'Brands';
 
 type Props = {
   isAdmin: boolean;
+  canAdd?: boolean;
   canEdit: boolean;
   canManageBrands: boolean;
   onError: (message: string) => void;
 };
 
-export function ReloadSimWorkspace({ isAdmin, canEdit, canManageBrands, onError }: Props) {
+export function ReloadSimWorkspace({
+  isAdmin,
+  canAdd = true,
+  canEdit,
+  canManageBrands,
+  onError,
+}: Props) {
   const [section, setSection] = useState<SectionKey>('Dashboard');
 
   useEffect(() => {
@@ -24,8 +29,8 @@ export function ReloadSimWorkspace({ isAdmin, canEdit, canManageBrands, onError 
 
   const sections: Array<{ key: SectionKey; label: string }> = [
     { key: 'Dashboard', label: 'Dashboard' },
-    { key: 'Reload', label: 'Reload' },
-    { key: 'SIM', label: 'SIM' },
+    { key: 'Reload History', label: 'Reload History' },
+    { key: 'SIM History', label: 'SIM History' },
     ...(canManageBrands ? [{ key: 'Brands' as const, label: 'Brands' }] : []),
   ];
 
@@ -39,7 +44,7 @@ export function ReloadSimWorkspace({ isAdmin, canEdit, canManageBrands, onError 
             <span className="eyebrow">RELOAD &amp; SIM</span>
             <h2>Reload &amp; SIM</h2>
             <p className="muted">
-              Reload wallet top-ups, reload customer sales, SIM stock buys/sales and separate Reload &amp; SIM dashboards.
+              Quick-add entries from the Dashboard, browse Reload &amp; SIM history, and manage brands.
             </p>
           </div>
         </div>
@@ -60,19 +65,13 @@ export function ReloadSimWorkspace({ isAdmin, canEdit, canManageBrands, onError 
       </div>
 
       {section === 'Dashboard' && (
-        <DashboardPanel canViewProfit={canViewProfit} onError={onError} />
+        <DashboardPanel canViewProfit={canViewProfit} canAdd={canAdd} onError={onError} />
       )}
-      {section === 'Reload' && (
-        <>
-          <ReloadTopupsPanel canEdit={canEdit} onError={onError} />
-          <ReloadCustomerSalesPanel canEdit={canEdit} onError={onError} />
-        </>
+      {section === 'Reload History' && (
+        <ReloadHistoryPanel canEdit={canEdit} onError={onError} />
       )}
-      {section === 'SIM' && (
-        <>
-          <SimBuysPanel canEdit={canEdit} onError={onError} />
-          <SimSalesPanel canEdit={canEdit} onError={onError} />
-        </>
+      {section === 'SIM History' && (
+        <SimHistoryPanel canEdit={canEdit} onError={onError} />
       )}
       {section === 'Brands' && canManageBrands && (
         <BrandsPanel canManage={canManageBrands} onError={onError} />

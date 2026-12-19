@@ -39,10 +39,9 @@ export function DashboardLayout({ user, activeKey, onNavigate, onLogout, childre
   const [collapsed, setCollapsed] = useState<boolean>(loadSidebarCollapsed);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const isAdmin = user.role.toUpperCase() === 'ADMIN';
-  const { getShopName, getLogoDataUrl } = useShopProfile();
+  const { getShopName } = useShopProfile();
 
   const shopName = getShopName();
-  const logoUrl = getLogoDataUrl();
 
   const role = isAdmin ? 'ADMIN' : 'CASHIER';
   const localPermissions: Permission[] = loadPermissions()[role] ?? getDefaultPermissions(role);
@@ -86,14 +85,6 @@ export function DashboardLayout({ user, activeKey, onNavigate, onLogout, childre
     <main className={`v0-shell${collapsed ? ' sidebar-collapsed' : ''}`}>
       <aside className={`v0-sidebar glass-card${collapsed ? ' is-collapsed' : ''}`}>
         <div className="v0-sidebar-head">
-          <button className="v0-brand" onClick={() => navigateTo('Dashboard')} aria-label="Go to dashboard" title={shopName}>
-            {logoUrl ? (
-              <img src={logoUrl} alt="" style={{ width: 39, height: 39, borderRadius: 12, objectFit: 'contain', background: 'var(--surface-2)' }} />
-            ) : (
-              <span className="brand-mark">{shopName.slice(0, 2).toUpperCase()}</span>
-            )}
-            <span className="brand-text"><strong>{shopName}</strong><small>POS System</small></span>
-          </button>
           <button
             className="v0-sidebar-toggle"
             onClick={() => setCollapsed((value) => !value)}

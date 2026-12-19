@@ -249,14 +249,14 @@ html,body,#root{height:100%;max-height:100%}
 .v0-shell.sidebar-collapsed{grid-template-columns:var(--sidebar-width-collapsed) minmax(0,1fr)}
 .v0-sidebar{width:100%;padding: var(--space-4) var(--space-3);transition:padding var(--transition-normal)}
 .v0-sidebar.is-collapsed{padding: var(--space-3) var(--space-2)}
-.v0-sidebar-head{display:flex;align-items:center;justify-content:space-between;gap: var(--space-2);padding-bottom: var(--space-3);border-bottom:1px solid #ededee}
+.v0-sidebar-head{display:flex;align-items:center;justify-content:flex-end;gap: var(--space-2);padding-bottom: var(--space-2);border-bottom:1px solid #ededee}
 .v0-sidebar-head .v0-brand{border-bottom:0;padding: var(--space-1) 2px;min-width:0;flex:1 1 auto}
 .v0-brand .brand-text{min-width:0;overflow:hidden}
 .v0-brand .brand-text strong,.v0-brand .brand-text small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .v0-sidebar-toggle{flex:0 0 auto;width:28px;height:28px;display:grid;place-items:center;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);color:var(--muted);font-size:var(--text-sm);line-height:1;transition:color var(--transition-fast),border-color var(--transition-fast),background var(--transition-fast)}
 .v0-sidebar-toggle:hover{color:var(--accent);border-color:var(--accent);background:rgba(var(--accent-rgb),.06)}
 .v0-nav .nav-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.v0-sidebar.is-collapsed .v0-sidebar-head{flex-direction:column-reverse;justify-content:center;gap: var(--space-2);padding-bottom: var(--space-2)}
+.v0-sidebar.is-collapsed .v0-sidebar-head{flex-direction:column;justify-content:center;gap: var(--space-2);padding-bottom: var(--space-2)}
 .v0-sidebar.is-collapsed .v0-brand{flex:0 0 auto;justify-content:center;padding: 2px}
 .v0-sidebar.is-collapsed .brand-text{display:none}
 .v0-sidebar.is-collapsed .v0-sidebar-label{height:1px;margin: var(--space-3) var(--space-2) var(--space-2);padding: 0;background:var(--line);overflow:hidden;color:transparent;font-size:0;letter-spacing:0}
@@ -4140,6 +4140,7 @@ button[aria-label*="close" i]:hover svg,
 /* ============ CHUNK 17d - MOBILE SECONDARY NAV (below 900px) ============ */
 .v0-mobile-more-toggle{display:none}
 @media(max-width:900px){
+  .v0-sidebar-head{display:none}
   .v0-sidebar-toggle{display:none}
   .v0-sidebar.is-collapsed .v0-sidebar-head{flex-direction:row;justify-content:space-between}
   .v0-sidebar.is-collapsed .v0-brand{justify-content:flex-start}
