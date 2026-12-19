@@ -506,7 +506,7 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
                 : 'Your sales history. Search, filter, view details or start a return.'}
             </p>
           </div>
-          <button className="ghost btn-sm" onClick={() => void fetchSales(false)} disabled={loading}>
+          <button type="button" className="btn-secondary btn-sm" onClick={() => void fetchSales(false)} disabled={loading}>
             {loading ? 'Refreshing…' : 'Refresh'}
           </button>
         </div>
@@ -568,9 +568,10 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
         </div>
 
         <div style={{ marginTop: '0.5rem', display: 'grid', gap: '0.35rem' }}>
-          <span className="eyebrow" style={{ fontSize: 'var(--text-xs)' }}>Customer filter</span>
+          <label className="sales-filter-label" htmlFor="sales-customer-filter">Customer filter</label>
           <div className="search-row" style={{ margin: 0 }}>
             <input
+              id="sales-customer-filter"
               value={customerQuery}
               onChange={(e) => {
                 const value = e.target.value;
@@ -656,8 +657,8 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
                         tabIndex={0}
                         aria-label={`View sale ${s.invoice_no}`}
                       >
-                        <td><b>{s.invoice_no}</b></td>
-                        <td>{new Date(s.sale_datetime).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</td>
+                        <td className="col-nowrap"><b>{s.invoice_no}</b></td>
+                        <td className="col-nowrap">{new Date(s.sale_datetime).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</td>
                         <td>{customerText(s.customer_name, s.customer_contact)}</td>
                         <td className="sales-item-description" title={summary.title}>
                           {summary.display}
@@ -669,8 +670,8 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
                           <div className="button-row sales-history-actions">
                             <button type="button" className="btn-ghost btn-sm" onClick={() => void openSale(s)}>View</button>
                             <button type="button" className="btn-ghost btn-sm" onClick={() => void reprintSale(s)}>Reprint</button>
-                            {canCreateReturn && !s.is_voided && <button type="button" className="btn-secondary btn-sm" onClick={() => startReturn(s)}>Return</button>}
-                            {isAdmin && !s.is_voided && <button type="button" className="btn-danger btn-sm" onClick={() => void openSale(s)}>Void</button>}
+                            {canCreateReturn && !s.is_voided && <button type="button" className="btn-ghost btn-sm" onClick={() => startReturn(s)}>Return</button>}
+                            {isAdmin && !s.is_voided && <button type="button" className="btn-ghost-danger btn-sm" onClick={() => void openSale(s)}>Void</button>}
                           </div>
                         </td>
                       </tr>
@@ -777,15 +778,17 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
               {selectedDetail?.return_info && <p className="muted">Return information: {selectedDetail.return_info}</p>}
             </div>
             <div className="modal-actions sales-detail-actions">
-              <label className="muted sales-paper-select">
-                Paper
-                <select value={paperSize} onChange={(e) => setPaperSize(e.target.value as PaperSize)}>
-                  <option value="80mm">80mm thermal</option><option value="A4">A4</option><option value="A5">A5</option><option value="A6">A6</option>
-                </select>
-              </label>
-              <button type="button" className="btn-ghost btn-sm" onClick={() => selectedDetail && void printReceipt(selectedDetail)} disabled={!selectedDetail}>Reprint</button>
-              {canCreateReturn && !selectedItem.is_voided && <button type="button" className="btn-secondary btn-sm" onClick={goToReturn}>Return</button>}
-              {isAdmin && !selectedItem.is_voided && <button type="button" className="btn-danger btn-sm" onClick={() => void voidSale()} disabled={!selectedDetail}>Void</button>}
+              <div className="sales-detail-actions-left">
+                <label className="muted sales-paper-select">
+                  Paper
+                  <select value={paperSize} onChange={(e) => setPaperSize(e.target.value as PaperSize)}>
+                    <option value="80mm">80mm thermal</option><option value="A4">A4</option><option value="A5">A5</option><option value="A6">A6</option>
+                  </select>
+                </label>
+                <button type="button" className="btn-secondary btn-sm" onClick={() => selectedDetail && void printReceipt(selectedDetail)} disabled={!selectedDetail}>Reprint</button>
+                {canCreateReturn && !selectedItem.is_voided && <button type="button" className="btn-secondary btn-sm" onClick={goToReturn}>Return</button>}
+                {isAdmin && !selectedItem.is_voided && <button type="button" className="btn-ghost-danger btn-sm" onClick={() => void voidSale()} disabled={!selectedDetail}>Void</button>}
+              </div>
               <button type="button" className="btn-ghost btn-md" onClick={closeDetail}>Close</button>
             </div>
           </div>

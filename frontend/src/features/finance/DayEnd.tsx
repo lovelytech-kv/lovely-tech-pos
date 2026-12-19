@@ -147,7 +147,7 @@ export function DayEnd({ isAdmin = false, onError }: Props) {
   const open = Boolean(status?.day_session_id) && (status?.status === 'OPEN' || status?.status === 'SHIFT_ENDED');
 
   return <section className="glass panel day-end-card">
-    <div className="section-head"><div><h2>Cash / Day Start · Shift End · Day End</h2><p className="muted">One workflow for the physical cash drawer and business-day lifecycle.</p></div><button onClick={load}>Refresh</button></div>
+    <div className="section-head"><div><h2>Cash / Day Start · Shift End · Day End</h2><p className="muted">One workflow for the physical cash drawer and business-day lifecycle.</p></div><button type="button" className="btn-secondary btn-sm" onClick={load}>Refresh</button></div>
     <div className="day-card">
       <span>Business Date</span><b>{status?.business_date || today()}</b>
       <span>Status</span><b>{status?.status || 'NOT_STARTED'}</b>

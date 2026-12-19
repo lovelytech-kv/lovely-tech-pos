@@ -54,7 +54,10 @@ describe('Chunk 13c — DashboardLayout top bar', () => {
     expect(connectionStatus).toHaveAttribute('title', 'LAN connected');
     expect(connectionStatus).toHaveClass('connection-online');
     expect(connectionStatus.querySelector('.online-dot')).toBeInTheDocument();
-    expect(screen.queryByText('LAN connected')).not.toBeInTheDocument();
+    const label = connectionStatus.querySelector('.v0-connection-label');
+    expect(label).toBeInTheDocument();
+    expect(label).toHaveTextContent('LAN connected');
+    expect(screen.queryByRole('button', { name: /Refresh permissions/i })).not.toBeInTheDocument();
     expect(document.querySelector('.header-status')).toBeNull();
     expect(screen.queryByText(/^(Online|Offline|Checking…)$/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Extra action' })).toBeInTheDocument();
@@ -87,7 +90,10 @@ describe('Chunk 13c — DashboardLayout top bar', () => {
     expect(offlineStatus).toHaveClass('connection-offline');
     expect(offlineStatus).toHaveAttribute('title', 'LAN offline');
     expect(offlineStatus.querySelector('.online-dot')).toBeInTheDocument();
-    expect(screen.queryByText('LAN offline')).not.toBeInTheDocument();
+    const label = offlineStatus.querySelector('.v0-connection-label');
+    expect(label).toBeInTheDocument();
+    expect(label).toHaveTextContent('LAN offline');
+    expect(screen.queryByRole('button', { name: /Refresh permissions/i })).not.toBeInTheDocument();
   });
 
   it('Chunk 13b-8 — removes duplicate sidebar top brand while keeping toggle and nav items', async () => {

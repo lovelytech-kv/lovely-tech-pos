@@ -283,7 +283,7 @@ export function SimSalesPanel({
           <p className="muted">SIM units sold to customers. Total amount is computed by the server.</p>
         </div>
         {!hideFilters && (
-          <button type="button" onClick={refresh} disabled={loading}>
+          <button type="button" className="btn-secondary btn-sm" onClick={refresh} disabled={loading}>
             {loading ? 'Loading…' : 'Refresh'}
           </button>
         )}

@@ -214,7 +214,6 @@ export function ServerControlsCard({ isAdmin }: { isAdmin: boolean }) {
           <h3>Server Controls</h3>
           <p className="muted">Manage the local backend process on this SERVER machine.</p>
         </div>
-        <span className="settings-symbol"><Icon name="shield-check" size={20} /></span>
       </div>
 
       <div style={{ display: 'grid', gap: '0.75rem' }}>

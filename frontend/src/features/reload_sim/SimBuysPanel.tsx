@@ -286,7 +286,7 @@ export function SimBuysPanel({
           <p className="muted">SIM stock purchases. Total cost is computed as unit buy price × quantity by the server.</p>
         </div>
         {!hideFilters && (
-          <button type="button" onClick={refresh} disabled={loading}>
+          <button type="button" className="btn-secondary btn-sm" onClick={refresh} disabled={loading}>
             {loading ? 'Loading…' : 'Refresh'}
           </button>
         )}

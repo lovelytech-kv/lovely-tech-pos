@@ -1229,7 +1229,6 @@ useEffect(() => {
           <Icon name="search" size={18} className="sales-search-icon" />
           <input
             ref={searchInputRef}
-            autoFocus
             value={q}
             onChange={e => setQ(e.target.value)}
             role="combobox"
@@ -1315,11 +1314,6 @@ useEffect(() => {
           <div className="sales-kbd-bar">
             <span><kbd>F2</kbd> Search · <kbd>F4</kbd> Payment · <kbd>Enter</kbd> Add / Complete · <kbd>Esc</kbd> Clear cart</span>
           </div>
-          {canAddItem && (
-            <button type="button" className="btn-ghost btn-sm sales-add-item-shortcut" onClick={() => onNavigate('Items')}>
-              + Add Item
-            </button>
-          )}
         </div>
         {recentItems.length > 0 && (
           <div className="sales-recent">
@@ -1359,12 +1353,19 @@ useEffect(() => {
         <div className="sales-panel sales-cart-panel">
           <div className="sales-panel-header">
             <h2>CART <span className="sales-cart-count">({cart.length} {cart.length === 1 ? 'item' : 'items'})</span></h2>
-            <button
-              type="button"
-              className="btn-ghost btn-sm sales-clear-btn"
-              disabled={cartEmpty || busy}
-              onClick={clearCartAndTotals}
-            >Clear</button>
+            <div className="sales-cart-header-actions">
+              {canAddItem && (
+                <button type="button" className="btn-secondary btn-sm" onClick={() => onNavigate('Items')}>
+                  + Add Item
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn-ghost btn-sm sales-clear-btn"
+                disabled={cartEmpty || busy}
+                onClick={clearCartAndTotals}
+              >Clear</button>
+            </div>
           </div>
 
           <div className="sales-customer-bar">
@@ -1703,7 +1704,18 @@ useEffect(() => {
 
           {!splitMode && showCashReceived && (
             <div className={`payment-method sales-cash-box${Number(cash) > 0 ? ' active' : ''}${defaultPaymentMethod === 'CASH' ? ' is-default' : ''}`}>
-              <label htmlFor="pos-cash-received"><Icon name="cash" size={15} /> Cash received <span>Rs.</span></label>
+              <div className="sales-cash-label-row">
+                <label htmlFor="pos-cash-received"><Icon name="cash" size={15} /> Cash received <span>Rs.</span></label>
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm sales-exact-btn"
+                  disabled={cartEmpty || busy || Number(total) <= 0}
+                  onClick={() => setCash(Number(total).toFixed(2))}
+                  title="Fill exact bill total"
+                >
+                  Exact
+                </button>
+              </div>
               <input
                 id="pos-cash-received"
                 ref={cashInputRef}
@@ -1717,7 +1729,7 @@ useEffect(() => {
               />
               <div className="sales-change-row">
                 <span>Change</span>
-                <b className="sales-change-amount">Rs. {money(changeDue.toFixed(2))}</b>
+                <b className={`sales-change-amount${changeDue > 0 ? ' is-positive' : ''}`}>Rs. {money(changeDue.toFixed(2))}</b>
               </div>
             </div>
           )}
@@ -1977,7 +1989,7 @@ function ExpensesTab({isAdmin,onError}:{isAdmin:boolean;onError:(x:string)=>void
   }
   async function save(){if(!amount)return;setBusy(true);try{const path=mode==='EXPENSE'?'/admin/expenses':'/admin/other-income';const body=mode==='EXPENSE'?{category_id:category,expense_date:date,amount,payment_method:method,description:description||null,deduct_from_drawer:method==='CASH'&&deductFromDrawer}:{income_date:date,amount,payment_method:method,description:description||null,deduct_from_drawer:method==='CASH'&&deductFromDrawer};const r=await api(path,{method:'POST',body:JSON.stringify(body)});setLast({...r,mode});setAmount('');setDescription('');setDeductFromDrawer(false)}catch(e){onError((e as Error).message)}finally{setBusy(false)}}
   return <section className="glass panel">
-    <div className="section-head"><h2>Expenses / Other Income</h2><button onClick={load}>Refresh</button></div>
+    <div className="section-head"><h2>Expenses / Other Income</h2><button type="button" className="btn-secondary btn-sm" onClick={load}>Refresh</button></div>
     <div className="button-row"><button className={mode==='EXPENSE'?'':'ghost'} onClick={()=>setMode('EXPENSE')}>Expense</button><button className={mode==='INCOME'?'':'ghost'} onClick={()=>setMode('INCOME')}>Other Income</button></div>
     <div className="form-grid compact">
       {mode==='EXPENSE'&&<div className="category-select-row"><select value={category} onChange={e=>setCategory(e.target.value)} aria-label="Expense category"><option value="">Category</option>{cats.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>{isAdmin&&<button type="button" className="ghost btn-sm" onClick={()=>void addCategory()} title="Create a new expense category">+ New Category</button>}</div>}
@@ -2246,7 +2258,7 @@ function DocumentsTab({onError}:{onError:(x:string)=>void}){
         <h2>Documents / History</h2>
         <p className="muted">Browse all sale, repair, repair-payment and settlement documents. Filter by date/type or search, then reprint.</p>
       </div>
-      <button onClick={() => void load(false)} disabled={busy}>{busy ? 'Refreshing…' : 'Refresh'}</button>
+      <button type="button" className="btn-secondary btn-sm" onClick={() => void load(false)} disabled={busy}>{busy ? 'Refreshing…' : 'Refresh'}</button>
     </div>
 
     <div className="form-grid compact" style={{ marginBottom: '0.5rem' }}>
@@ -2380,4 +2392,4 @@ function DocumentsTab({onError}:{onError:(x:string)=>void}){
   </section>;
 }
 
-const Metric=({t,v}:{t:string,v:any})=><div className="metric metric-animated"><span><i><Icon name="dot" size={14} /></i>{t}</span><b>{v}</b></div>;
+const Metric=({t,v}:{t:string,v:any})=><div className="metric metric-animated"><span>{t}</span><b>{v}</b></div>;

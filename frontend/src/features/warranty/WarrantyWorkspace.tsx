@@ -443,7 +443,7 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
             <h2>Create and manage claims</h2>
             <p className="muted">Claims hold the reported quantity. Admin decisions are version-protected, so a stale screen cannot approve the same claim twice.</p>
           </div>
-          <button className="ghost btn-sm" onClick={() => void loadClaims()}>Refresh</button>
+          <button type="button" className="btn-secondary btn-sm" onClick={() => void loadClaims()}>Refresh</button>
         </div>
 
         <details className="warranty-manual-claim">

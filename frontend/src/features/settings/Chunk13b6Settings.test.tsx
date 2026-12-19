@@ -131,9 +131,11 @@ describe('Chunk 13b-6 — Settings cleanup, permissions, compact & preferences',
   it('persists compact density toggle and updates data-density attribute', () => {
     renderSettings(false, []);
 
-    const checkbox = screen.getByRole('checkbox', { name: /Comfortable/i });
+    const checkbox = screen.getByRole('checkbox', { name: /Compact mode/i });
+    expect(checkbox).not.toBeChecked();
     fireEvent.click(checkbox);
 
+    expect(checkbox).toBeChecked();
     expect(document.documentElement.dataset.density).toBe('compact');
     expect(localStorage.getItem('ltpos_density')).toBe('compact');
   });

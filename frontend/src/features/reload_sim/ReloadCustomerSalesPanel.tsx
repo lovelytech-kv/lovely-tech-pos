@@ -290,7 +290,7 @@ export function ReloadCustomerSalesPanel({
           <p className="muted">Daily total reload amounts sold to customers, recorded per brand and payment method.</p>
         </div>
         {!hideFilters && (
-          <button type="button" onClick={refresh} disabled={loading}>
+          <button type="button" className="btn-secondary btn-sm" onClick={refresh} disabled={loading}>
             {loading ? 'Loading…' : 'Refresh'}
           </button>
         )}
