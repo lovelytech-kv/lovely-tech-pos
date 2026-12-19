@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { Icon } from '../../components/Icon';
 import { ApprovalRequestsPanel } from './ApprovalRequestsPanel';
-import { money } from '../../services/money';
+import { formatQty, money } from '../../services/money';
 import { useModal } from '../../ui/modals';
 import { toast } from '../../ui/toast';
 import { printHtml } from '../../lib/printHtml';
@@ -43,7 +43,8 @@ type SaleLine = {
   sale_line_id: string;
   item_id: string;
   item_code: string;
-  description: string;
+  description?: string | null;
+  item_description?: string | null;
   quantity: string | number;
   unit_price: string | number;
   discount: string | number;
@@ -733,8 +734,8 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
                     <tbody>
                       {detailLines.map((line) => (
                         <tr key={line.sale_line_id}>
-                          <td><b>{line.description}</b><small className="muted">{line.item_code}</small></td>
-                          <td>{line.quantity}</td>
+                          <td><b>{line.description || line.item_description || line.item_code || 'Item'}</b><small className="muted">{line.item_code}</small></td>
+                          <td>{formatQty(line.quantity)}</td>
                           <td className="num">Rs. {money(line.unit_price)}</td>
                           <td className="num">Rs. {money(line.discount)}</td>
                           <td className="num">Rs. {money(line.final_total)}</td>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, checkServerHealth } from '../../api/client';
 import { Icon, type IconName } from '../../components/Icon';
-import { money } from '../../services/money';
+import { formatQty, money } from '../../services/money';
 import { todayLocal } from '../../utils/date';
 import { nowServer } from '../../lib/time';
 import { useShopProfile } from '../settings/ShopContext';
@@ -586,7 +586,7 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
               pendingCosts.slice(0, 5).map((p: any) => (
                 <div key={p.purchase_line_id} className="stock-row" style={{ fontSize: 'var(--text-sm)' }}>
                   <span>
-                    {p.reference_no || 'Purchase'} · Qty {p.quantity}
+                    {p.reference_no || 'Purchase'} · Qty {formatQty(p.quantity)}
                   </span>
                   <b>{p.purchase_date}</b>
                 </div>

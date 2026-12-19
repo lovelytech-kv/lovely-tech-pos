@@ -51,7 +51,7 @@ def _audit(db: Session, user: User, action_type: str, row: PhoneModel, *,
 
 @router.get("")
 def list_phone_models(brand_id: str | None = None, q: str = "", include_inactive: bool = False,
-                      user: User = Depends(require_any_permission("ITEM_VIEW", "ITEM_EDIT", "ITEM_ADD", "STOCK_VIEW")),
+                      user: User = Depends(require_any_permission("ITEM_VIEW", "ITEM_EDIT", "ITEM_ADD", "ITEM_CATEGORY_MANAGE", "STOCK_VIEW")),
                       db: Session = Depends(db_session)):
     stmt = select(PhoneModel).options(joinedload(PhoneModel.brand))
     if brand_id:
@@ -72,7 +72,7 @@ def list_phone_models(brand_id: str | None = None, q: str = "", include_inactive
 
 @router.post("")
 def create_phone_model(payload: dict,
-                       user: User = Depends(require_permission("ITEM_EDIT")),
+                       user: User = Depends(require_permission("ITEM_CATEGORY_MANAGE")),
                        db: Session = Depends(db_session)):
     raw_brand = payload.get("brand_id")
     name = str(payload.get("name", "")).strip()
@@ -117,7 +117,7 @@ def create_phone_model(payload: dict,
 
 @router.put("/{model_id}")
 def update_phone_model(model_id: str, payload: dict,
-                       user: User = Depends(require_permission("ITEM_EDIT")),
+                       user: User = Depends(require_permission("ITEM_CATEGORY_MANAGE")),
                        db: Session = Depends(db_session)):
     row = db.scalar(select(PhoneModel).where(PhoneModel.id == _parse_uuid(model_id)).with_for_update())
     if not row:
@@ -177,7 +177,7 @@ def update_phone_model(model_id: str, payload: dict,
 
 @router.delete("/{model_id}")
 def delete_phone_model(model_id: str,
-                       user: User = Depends(require_permission("ITEM_EDIT")),
+                       user: User = Depends(require_permission("ITEM_CATEGORY_MANAGE")),
                        db: Session = Depends(db_session)):
     row = db.scalar(select(PhoneModel).where(PhoneModel.id == _parse_uuid(model_id)).with_for_update())
     if not row:

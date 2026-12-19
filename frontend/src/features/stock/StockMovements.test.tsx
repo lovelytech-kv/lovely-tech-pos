@@ -71,12 +71,12 @@ describe('Stock movements audit view', () => {
 
     const saleRow = screen.getByText('PHN-01').closest('tr') as HTMLElement;
     expect(within(saleRow).getByText('Sale Out')).toBeInTheDocument();
-    expect(within(saleRow).getByText('-1.00')).toBeInTheDocument();
+    expect(within(saleRow).getByText('-1')).toBeInTheDocument();
     expect(within(saleRow).getByText('LVT-001')).toBeInTheDocument();
     expect(within(saleRow).getByText('Cashier One')).toBeInTheDocument();
 
     const adjustmentRow = screen.getByText('CHR-02').closest('tr') as HTMLElement;
-    expect(within(adjustmentRow).getByText('+3.00')).toBeInTheDocument();
+    expect(within(adjustmentRow).getByText('+3')).toBeInTheDocument();
     expect(within(adjustmentRow).getByText('Physical count correction')).toBeInTheDocument();
 
     expect(screen.getByText('Stock In')).toBeInTheDocument();

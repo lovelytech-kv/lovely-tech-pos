@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
-import { money, moneyAdd, moneyTimesQty } from '../../services/money';
+import { formatQty, money, moneyAdd, moneyTimesQty } from '../../services/money';
 import { todayLocal } from '../../utils/date';
 import { moneyInputProps, intInputProps } from '../../utils/numberInput';
 import { toast } from '../../ui/toast';
@@ -962,7 +962,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                                           type="button"
                                           onClick={() => void pickLineItem(line.key, item)}
                                         >
-                                          <b>{item.item_code}</b> · {item.description} <small>stock {item.stock}</small>
+                                          <b>{item.item_code}</b> · {item.description} <small>stock {formatQty(item.stock)}</small>
                                         </button>
                                       ))}
                                     </div>
@@ -1039,7 +1039,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
             <aside className="glass panel purchase-summary">
               <h3>Summary</h3>
               <div className="purchase-summary-row"><span>Lines</span><b>{lines.length}</b></div>
-              <div className="purchase-summary-row"><span>Total quantity</span><b>{totals.quantity}</b></div>
+              <div className="purchase-summary-row"><span>Total quantity</span><b>{formatQty(totals.quantity)}</b></div>
               {isAdmin ? (
                 <>
                   <div className="purchase-summary-row"><span>Subtotal</span><b>Rs. {totals.subtotal}</b></div>
@@ -1056,7 +1056,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
             <div className="purchase-sticky-meta">
               <span><b>{lines.length}</b> line{lines.length === 1 ? '' : 's'}</span>
               <span aria-hidden="true">·</span>
-              <span><b>{totals.quantity}</b> qty</span>
+              <span><b>{formatQty(totals.quantity)}</b> qty</span>
               {isAdmin && (
                 <>
                   <span aria-hidden="true">·</span>
@@ -1098,7 +1098,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
             <button type="button" className="btn-secondary btn-sm" onClick={() => void loadHistory()} disabled={historyLoading}>{historyLoading ? 'Loading…' : 'Refresh'}</button>
           </div>
           <div className="purchase-history-filters">
-            <input value={filterSearch} onChange={(event) => setFilterSearch(event.target.value)} placeholder="Search invoice, supplier, item name or code" aria-label="Search purchases" />
+            <input value={filterSearch} onChange={(event) => setFilterSearch(event.target.value)} placeholder="Search invoice, supplier, item..." aria-label="Search purchases" />
             <label>From<input type="date" value={filterFrom} onChange={(event) => setFilterFrom(event.target.value)} /></label>
             <label>To<input type="date" value={filterTo} onChange={(event) => setFilterTo(event.target.value)} /></label>
             <label>Supplier
@@ -1142,7 +1142,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                       <td>{row.purchase_date}</td>
                       <td>{row.supplier_name || '—'}</td>
                       <td>{row.reference_no || '—'}</td>
-                      <td className="num">{row.line_count} · {money(row.total_quantity)} qty</td>
+                      <td className="num">{row.line_count} · {formatQty(row.total_quantity)} qty</td>
                       {isAdmin && <td className="num">{row.total_cost == null ? '—' : `Rs. ${money(row.total_cost)}`}</td>}
                       <td>{statusBadge(row)}</td>
                     </tr>
@@ -1194,7 +1194,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                     {detail.lines.map(line => (
                       <tr key={line.purchase_line_id}>
                         <td><b>{line.item_code}</b> · {line.item_description}</td>
-                        <td className="num">{money(line.quantity)}</td>
+                        <td className="num">{formatQty(line.quantity)}</td>
                         {isAdmin && (
                           <td className="num">
                             {line.unit_cost == null ? (

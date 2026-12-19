@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { api } from '../../api/client';
-import { money } from '../../services/money';
+import { formatQty, money } from '../../services/money';
 import { moneyInputProps } from '../../utils/numberInput';
 import { toast } from '../../ui/toast';
 import { useModal } from '../../ui/modals';
@@ -114,8 +114,9 @@ function stockFilterMatch(filter: StockFilter, stock: number | null, threshold: 
 export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError: (message: string) => void }) {
   const modal = useModal();
   const permissions = useMyPermissions();
-  const canAddItem = isAdmin || (permissions ?? []).some((code) => code === 'ITEM_ADD' || code === 'ITEM_EDIT');
+  const canAddItem = isAdmin || (permissions ?? []).includes('ITEM_ADD');
   const canEditItem = isAdmin || (permissions ?? []).includes('ITEM_EDIT');
+  const canManageCategories = isAdmin || (permissions ?? []).includes('ITEM_CATEGORY_MANAGE');
   const [posRows, setPosRows] = useState<ItemRow[]>([]);
   const [repairRows, setRepairRows] = useState<ItemRow[]>([]);
   const [consumableRows, setConsumableRows] = useState<ItemRow[]>([]);
@@ -363,8 +364,8 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
             </p>
           </div>
           <div className="button-row">
-            {canEditItem && <button className="ghost btn-sm" onClick={openMasterManager}>Manage Categories &amp; Types</button>}
-            {isAdmin && <button className="ghost btn-sm" onClick={() => setBrandManagerOpen(true)}>Manage Brands &amp; Models</button>}
+            {canManageCategories && <button className="ghost btn-sm" onClick={openMasterManager}>Manage Categories &amp; Types</button>}
+            {canManageCategories && <button className="ghost btn-sm" onClick={() => setBrandManagerOpen(true)}>Manage Brands &amp; Models</button>}
             {canAddItem && <button className="btn-primary btn-md" onClick={() => addItem()}><Icon name="plus" size={15} /> Add Item</button>}
             <span className="feature-badge">FIFO • IMEI • BARCODE</span>
           </div>
@@ -543,7 +544,7 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
                         <span className="chip-tooltip" role="tooltip">
                           <span className="chip-tooltip-line">
                             <span className="label">Stock</span>
-                            <span className="value">{stock} unit{stock === 1 ? '' : 's'}</span>
+                            <span className="value">{formatQty(stock)} unit{stock === 1 ? '' : 's'}</span>
                           </span>
                           <span className="chip-tooltip-line">
                             <span className="label">Alert at</span>
@@ -594,7 +595,7 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
             const tone = stockTone(stock, threshold);
             const stockTitle = stock === null
               ? 'Stock unavailable'
-              : `Stock: ${stock} unit${stock === 1 ? '' : 's'}\nAlert at ≤${threshold}`;
+              : `Stock: ${formatQty(stock)} unit${stock === 1 ? '' : 's'}\nAlert at ≤${threshold}`;
             return (
               <div key={item.item_id} className="items-list-row">
                 <button type="button" className="items-list-main" onClick={() => openItem(item)}>
@@ -607,7 +608,7 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
                   </span>
                 </button>
                 <span className="items-list-category">{categoryNames.get(item.category_id) ?? 'Uncategorized'}</span>
-                <span className={`items-list-stock tone-${tone}`} title={stockTitle}>{stock === null ? '—' : `${stock} in stock`}</span>
+                <span className={`items-list-stock tone-${tone}`} title={stockTitle}>{stock === null ? '—' : `${formatQty(stock)} in stock`}</span>
                 <span className="items-list-price">{item.master_sale_price == null ? 'No price' : `Rs. ${money(item.master_sale_price)}`}</span>
                 {canEditItem && (
                   item.is_active ? (

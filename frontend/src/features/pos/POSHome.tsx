@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { api, apiBlob, serverLogout } from '../../api/client';
-import { money, moneyAdd, moneySub, moneyTimesQty, moneyPositive } from '../../services/money';
+import { formatCurrency, formatQty, money, moneyAdd, moneySub, moneyTimesQty, moneyPositive } from '../../services/money';
 import { DashboardLayout } from '../../layouts/DashboardLayout';
 import { RepairForm } from '../repairs/RepairForm';
 import { RepairWorkspace } from '../repairs/RepairWorkspace';
@@ -18,7 +18,7 @@ import { HomeDashboard } from '../home/HomeDashboard';
 import { SalesHistory } from '../sales/SalesHistory';
 import { UserManagement } from '../users/UserManagement';
 import { moneyInputProps } from '../../utils/numberInput';
-import { todayLocal } from '../../utils/date';
+import { formatDateLocal, formatDateTimeLocal, todayLocal } from '../../utils/date';
 import { nowServer } from '../../lib/time';
 import { notifyCashChanged } from '../../lib/cashEvents';
 import { filterForExtension, saveBlob } from '../../lib/saveFile';
@@ -278,26 +278,39 @@ function customerEventDetailRows(event: CustomerEvent): Array<[string, string]> 
   return rows;
 }
 
-function CustomersTab({onError}:{onError:(x:string)=>void}){
-  const [q,setQ]=useState(''),[rows,setRows]=useState<any[]>([]),[selected,setSelected]=useState<any|null>(null),[history,setHistory]=useState<any|null>(null),[busy,setBusy]=useState(false),[selectedEvent,setSelectedEvent]=useState<CustomerEvent|null>(null);
+export function CustomersTab({onError}:{onError:(x:string)=>void}){
+  const [q,setQ]=useState(''),[rows,setRows]=useState<any[]>([]),[selected,setSelected]=useState<any|null>(null),[history,setHistory]=useState<any|null>(null),[busy,setBusy]=useState(false),[loading,setLoading]=useState(false),[loaded,setLoaded]=useState(false),[lastQuery,setLastQuery]=useState(''),[selectedEvent,setSelectedEvent]=useState<CustomerEvent|null>(null);
   const [form,setForm]=useState({name:'',contact_no:'',notes:'',version:0});
-  async function search(){try{setRows(await api<any[]>(`/customers?q=${encodeURIComponent(q.trim())}`))}catch(e){onError((e as Error).message)}}
+  async function search(termOverride?:string){
+    const term=(termOverride!==undefined?termOverride:q).trim();
+    try{
+      setLoading(true);
+      const result=await api<any[]>(`/customers?q=${encodeURIComponent(term)}`);
+      setRows(Array.isArray(result)?result:[]);
+      setLastQuery(term);
+      setLoaded(true);
+    }catch(e){onError((e as Error).message)}
+    finally{setLoading(false)}
+  }
+  useEffect(()=>{void search('')},[]);
+  function startNew(){setSelected(null);setForm({name:'',contact_no:'',notes:'',version:0});setHistory(null);setSelectedEvent(null)}
   async function open(c:any){setSelected(c);setForm({name:c.name||'',contact_no:c.contact_no||'',notes:c.notes||'',version:Number(c.version||0)});setHistory(null);setSelectedEvent(null)}
   async function save(){if(!selected)return;try{setBusy(true);const r=await api<any>(`/customers/${selected.customer_id}`,{method:'PUT',body:JSON.stringify(form)});setSelected(r);setRows(x=>x.map(c=>c.customer_id===r.customer_id?r:c));setForm({name:r.name||'',contact_no:r.contact_no||'',notes:r.notes||'',version:r.version});toast.success('Customer updated.')}catch(e){onError((e as Error).message)}finally{setBusy(false)}}
-  async function create(){try{setBusy(true);const r=await api<any>('/customers',{method:'POST',body:JSON.stringify({name:form.name||null,contact_no:form.contact_no||null,notes:form.notes||null})});await search();open(r)}catch(e){onError((e as Error).message)}finally{setBusy(false)}}
+  async function create(){try{setBusy(true);const r=await api<any>('/customers',{method:'POST',body:JSON.stringify({name:form.name||null,contact_no:form.contact_no||null,notes:form.notes||null})});await search(q);open(r);toast.success('Customer created.')}catch(e){onError((e as Error).message)}finally{setBusy(false)}}
   async function loadHistory(){if(!selected)return;try{setHistory(await api<any>(`/customers/${selected.customer_id}/history`))}catch(e){onError((e as Error).message)}}
   const timeline=history?buildCustomerTimeline(history):[];
   const selectedMeta=selectedEvent?CUSTOMER_EVENT_META[selectedEvent.kind]:null;
+  const canCreate=!busy&&(form.name.trim()!==''||form.contact_no.trim()!=='');
   return <section className="split">
     <div className="glass panel">
-      <div className="section-head"><div><span className="eyebrow">CUSTOMERS</span><h2>Customer directory</h2><p className="muted">Customer details are optional. History covers sales, returns, repairs, warranty claims and settlements.</p></div><button type="button" className="btn-secondary btn-sm" onClick={search}>Search</button></div>
-      <div className="search-row"><input value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>e.key==='Enter'&&search()} placeholder="Name or contact number"/><button type="button" className="btn-primary btn-md" onClick={search}>Find</button></div>
-      <div className="list-stack">{rows.map(c=><button className="list-row customer-row" key={c.customer_id} onClick={()=>open(c)}><span><b>{c.name||'Unnamed customer'}</b><small>{c.contact_no||'No contact'} · Version {c.version}</small></span><span><Icon name="chevron-right" size={16} /></span></button>)}{rows.length===0&&<div className="empty-state"><b>No customers loaded</b><span className="muted">Search by name or contact number to view customers.</span></div>}</div>
+      <div className="section-head"><div><span className="eyebrow">CUSTOMERS</span><h2>Directory</h2><p className="muted">History covers sales, returns, repairs, warranty claims and settlements.</p></div></div>
+      <div className="search-row"><input value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>e.key==='Enter'&&void search()} placeholder="Search by name or contact number" aria-label="Search customers"/>{q&&<button type="button" className="btn-ghost btn-md" onClick={()=>{setQ('');void search('')}}>Clear</button>}<button type="button" className="btn-primary btn-md" disabled={loading} onClick={()=>void search()}>{loading?'Finding…':'Find'}</button></div>
+      <div className="list-stack">{rows.map(c=><button type="button" className={`list-row customer-row${selected?.customer_id===c.customer_id?' is-selected':''}`} key={c.customer_id} onClick={()=>open(c)}><span><b>{c.name||'Unnamed customer'}</b><small>{c.contact_no||'No contact'} · Version {c.version}</small></span><span><Icon name="chevron-right" size={16} /></span></button>)}{loading&&rows.length===0&&<div className="empty-state"><b>Loading customers…</b><span className="muted">Fetching directory records.</span></div>}{!loading&&loaded&&rows.length===0&&<div className="empty-state"><b>{lastQuery?`No customers match "${lastQuery}"`:'No customers yet'}</b><span className="muted">{lastQuery?'Try a different name or contact number.':'Create a customer using the form on the right.'}</span></div>}</div>
     </div>
     <div className="glass panel">
-      <div className="section-head"><div><span className="eyebrow">CUSTOMER PROFILE</span><h2>{selected?selected.name||selected.contact_no||'Customer':'Create customer'}</h2></div>{selected&&<button type="button" className="btn-secondary btn-sm" onClick={loadHistory}>History</button>}</div>
+      <div className="section-head"><div><span className="eyebrow">PROFILE</span><h2>{selected?selected.name||selected.contact_no||'Customer':'New customer'}</h2></div><div className="button-row">{selected&&<button type="button" className="btn-ghost btn-sm" onClick={startNew}>New</button>}{selected&&<button type="button" className="btn-secondary btn-sm" onClick={loadHistory}>History</button>}</div></div>
       <div className="form-grid compact"><input placeholder="Name" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/><input placeholder="Contact no." value={form.contact_no} onChange={e=>setForm({...form,contact_no:e.target.value})}/><textarea className="wide-field" placeholder="Notes" value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})}/></div>
-      {selected?<button type="button" className="btn-primary btn-md" disabled={busy} onClick={save}>Save Customer</button>:<button type="button" className="btn-primary btn-md" disabled={busy||(!form.name.trim()&&!form.contact_no.trim())} onClick={create}>Create Customer</button>}
+      <div className="customer-form-actions">{selected?<button type="button" className="btn-primary btn-md" disabled={busy} onClick={save}>Save Customer</button>:<button type="button" className="btn-primary btn-md" disabled={!canCreate} onClick={create}>Create Customer</button>}{!selected&&!canCreate&&!busy&&<small className="customer-form-hint">Enter a name or contact number to enable Create Customer.</small>}</div>
       {selected&&<p className="muted">Optimistic lock version: {form.version}. A stale save is rejected by the backend.</p>}
       {history&&<div className="history-card">
         <h3>History</h3>
@@ -686,7 +699,7 @@ useEffect(() => {
     }
     const existing = cartRef.current.find(x => x.line_id === item.item_id);
     if (existing) {
-      const newQty = moneyAdd(existing.quantity, '1');
+      const newQty = formatQty(moneyAdd(existing.quantity, '1'));
       setCart(c => applyDiscountAmountToCart(
         c.map(x => x.line_id === item.item_id ? { ...x, quantity: newQty } : x),
         billDiscountMode,
@@ -988,7 +1001,7 @@ useEffect(() => {
         tracking_method: trackingMethod,
         warranty_default: warrantyDefault,
         line_id: `${itemId}:${crypto.randomUUID()}`,
-        quantity: raw.quantity != null && String(raw.quantity) !== '' ? String(raw.quantity) : '1',
+        quantity: raw.quantity != null && String(raw.quantity) !== '' ? formatQty(raw.quantity) : '1',
         price: raw.unit_price != null && String(raw.unit_price) !== '' ? String(raw.unit_price) : (salePrice != null ? String(salePrice) : ''),
         discount: raw.discount != null && String(raw.discount) !== '' ? String(raw.discount) : '0',
         serialized_unit_id: raw.serialized_unit_id || undefined,
@@ -1527,7 +1540,7 @@ useEffect(() => {
                             step="1"
                             aria-label={`Quantity for ${x.description}`}
                             className="cart-cell-input cart-qty-input"
-                            value={x.quantity}
+                            value={formatQty(x.quantity)}
                             disabled={isUnitTrackedItem(x)}
                             onChange={e => {
                               const raw = e.target.value;
@@ -2191,7 +2204,62 @@ function DailyBarChart({title,points}:{title:string;points:any[]}){
  const max=Math.max(1,...values.map(p=>Math.abs(p.amount)));
  return <div className="glass panel"><div className="section-head"><h3>{title}</h3><span className="muted">{any?`${values.length} days`:'No data'}</span></div>{!any?<p className="muted">No data for this date range.</p>:<div className="daily-chart">{values.map(p=><div className="daily-bar-row" key={p.date}><span className="daily-date">{p.date.slice(5)}</span><div className="daily-track"><i className={p.amount<0?'negative':'positive'} style={{width:`${Math.max(2,Math.abs(p.amount)/max*100)}%`}}/></div><b>Rs. {money(p.amount)}</b></div>)}</div>}</div>
 }
-function ReportRows({title,rows,fields}:{title:string;rows:any[];fields:string[]}){return <div className="glass panel"><div className="section-head"><h3>{title}</h3><span className="muted">{rows.length} rows</span></div>{rows.length===0?<p className="muted">No records for this date range.</p>:rows.map((r,i)=><div className="stock-row" key={r.id||r.purchase_line_id||r.claim_id||r.repair_id||`${title}-${i}`}><span>{fields.slice(0,Math.ceil(fields.length/2)).map(f=><span key={f}>{f.replaceAll('_',' ')}: {String(r[f]??'—')} · </span>)}</span><b>{fields.slice(Math.ceil(fields.length/2)).map(f=>`${f.replaceAll('_',' ')}: ${r[f]??'—'}`).join(' · ')}</b></div>)}</div>}
+function formatReportCell(field:string,value:unknown):string{
+ if(value===null||value===undefined||value==='')return '—';
+ if(field==='sale_datetime'||field==='date_in'||field==='created_at')return formatDateTimeLocal(String(value));
+ if(field==='purchase_date')return formatDateLocal(String(value));
+ if(field==='grand_total'||field==='unit_cost'||field==='total_amount'||field==='labour_amount'||field==='payments_total'){
+  const num=Number(value);
+  if(Number.isFinite(num))return formatCurrency(value as string|number);
+ }
+ if(field==='quantity'||field==='stock')return formatQty(value as string|number);
+ if(field==='status'||field==='decision'||field==='outcome'){
+  const text=String(value).trim();
+  if(!text)return '—';
+  return text.toLowerCase().replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
+ }
+ return String(value);
+}
+const REPORT_FIELD_LABELS:Record<string,string>={
+ invoice_no:'Invoice',
+ sale_datetime:'Date / Time',
+ cashier_name:'Cashier',
+ grand_total:'Total',
+ item_code:'Code',
+ description:'Description',
+ stock:'Stock',
+ purchase_date:'Date',
+ reference_no:'Reference',
+ item_id:'Item',
+ quantity:'Qty',
+ unit_cost:'Unit Cost',
+ repair_no:'Repair No',
+ date_in:'Date In',
+ status:'Status',
+ total_amount:'Total',
+ labour_amount:'Labour',
+ payments_total:'Paid',
+ claim_no:'Claim No',
+ created_at:'Created',
+ decision:'Decision',
+ outcome:'Outcome',
+};
+const REPORT_NUMERIC_FIELDS=new Set(['grand_total','unit_cost','total_amount','labour_amount','payments_total','quantity','stock']);
+const REPORT_NOWRAP_FIELDS=new Set(['invoice_no','sale_datetime','purchase_date','repair_no','date_in','claim_no','created_at','item_code','grand_total','unit_cost','total_amount','labour_amount','payments_total','quantity','stock']);
+function ReportRows({title,rows,fields}:{title:string;rows:any[];fields:string[]}){
+ return <div className="glass panel">
+  <div className="section-head"><h3>{title}</h3><span className="muted">{rows.length} {rows.length===1?'row':'rows'}</span></div>
+  {rows.length===0?<p className="muted">No records for this date range.</p>:<div className="report-table-wrap">
+   <table className="report-table">
+    <thead><tr>{fields.map(f=><th key={f} className={REPORT_NUMERIC_FIELDS.has(f)?'num':undefined}>{REPORT_FIELD_LABELS[f]??f.replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase())}</th>)}</tr></thead>
+    <tbody>{rows.map((r,i)=><tr key={r.id||r.sale_id||r.purchase_line_id||r.claim_id||r.repair_id||`${title}-${i}`}>{fields.map(f=>{
+     const classes=[REPORT_NUMERIC_FIELDS.has(f)?'num':'',REPORT_NOWRAP_FIELDS.has(f)?'col-nowrap':''].filter(Boolean).join(' ')||undefined;
+     return <td key={f} className={classes}>{formatReportCell(f,r[f])}</td>;
+    })}</tr>)}</tbody>
+   </table>
+  </div>}
+ </div>;
+}
 
 function DocumentsTab({onError}:{onError:(x:string)=>void}){
   const shop = useShopProfile();

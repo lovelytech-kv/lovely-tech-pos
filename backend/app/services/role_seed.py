@@ -39,6 +39,7 @@ PERMISSIONS: list[tuple[str, str, str]] = [
     ('ITEM_ADD', 'Add Item', 'Create item master records'),
     ('ITEM_EDIT', 'Item Master Edit', 'Create and edit item master records and barcodes'),
     ('ITEM_DELETE', 'Delete Item', 'Deactivate an item master record'),
+    ('ITEM_CATEGORY_MANAGE', 'Manage Categories & Brands', 'Create, edit and delete item categories, types, brands and phone models'),
     ('PURCHASE_COST', 'Purchase Cost', 'Enter/edit buy cost'),
     ('TARGET_MANAGE', 'Manage Targets', 'Create/update daily and monthly targets'),
     ('ADMIN_PANEL', 'Admin Panel', 'Manage users, roles and settings'),
@@ -88,6 +89,26 @@ def ensure_permissions(db: Session) -> dict[str, Permission]:
             existing[code] = permission
     db.flush()
     return existing
+
+
+def ensure_admin_permissions(db: Session) -> dict[str, Permission]:
+    """Ensure all canonical permissions exist and are granted to ADMIN.
+
+    Unlike ``seed_default_roles``, this never modifies CASHIER role grants or
+    per-user overrides, so it is safe to call from read endpoints on upgraded DBs.
+    """
+    permission_map = ensure_permissions(db)
+    admin = _role(db, 'ADMIN')
+    if admin is not None:
+        existing_grants = {
+            rp.permission_id
+            for rp in db.scalars(select(RolePermission).where(RolePermission.role_id == admin.id))
+        }
+        for permission in permission_map.values():
+            if permission.id not in existing_grants:
+                db.add(RolePermission(role_id=admin.id, permission_id=permission.id))
+        db.flush()
+    return permission_map
 
 
 def ensure_role(db: Session, code: str, name: str) -> Role:

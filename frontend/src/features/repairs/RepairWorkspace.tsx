@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
-import { money } from '../../services/money';
+import { formatQty, money } from '../../services/money';
 import { moneyInputProps, intInputProps } from '../../utils/numberInput';
 import { escapeHtml } from '../../utils/escapeHtml';
 import { useModal } from '../../ui/modals';
@@ -919,7 +919,7 @@ function RepairDetailPanel({
           <div className="stock-row" key={part.id}>
             <span>
               <b>{part.item_code || part.item_id}</b>
-              {part.description ? ` · ${part.description}` : ''} · Qty {part.quantity} · {part.status}
+              {part.description ? ` · ${part.description}` : ''} · Qty {formatQty(part.quantity)} · {part.status}
               {(part.serial_number || part.serialized_unit_id) && (
                 <> <span className="unit-code-chip">{part.serial_number || part.serialized_unit_id}</span></>
               )}
@@ -992,7 +992,7 @@ function RepairDetailPanel({
           <div className="stock-row" key={consumable.id}>
             <span>
               <b>{consumable.item_code || consumable.item_id}</b>
-              {consumable.description ? ` · ${consumable.description}` : ''} · Qty {consumable.quantity}
+              {consumable.description ? ` · ${consumable.description}` : ''} · Qty {formatQty(consumable.quantity)}
               {consumable.notes ? ` · ${consumable.notes}` : ''}
             </span>
             {isAdmin && consumable.fifo_cost != null && (

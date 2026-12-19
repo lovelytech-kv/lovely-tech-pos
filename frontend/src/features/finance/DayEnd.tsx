@@ -1,10 +1,39 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { Icon } from '../../components/Icon';
-import { todayLocal } from '../../utils/date';
+import { formatDateTimeLocal, todayLocal } from '../../utils/date';
 import { moneyInputProps, intInputProps } from '../../utils/numberInput';
 import { useModal } from '../../ui/modals';
 import { notifyCashChanged } from '../../lib/cashEvents';
+import { toast } from '../../ui/toast';
+
+const DAY_STATUS_LABELS: Record<string, string> = {
+  NOT_STARTED: 'Not Started',
+  OPEN: 'Open',
+  SHIFT_ENDED: 'Shift Ended',
+  CLOSED: 'Closed',
+};
+
+function formatDayStatus(raw?: string | null): string {
+  const key = String(raw || 'NOT_STARTED').trim().toUpperCase();
+  if (DAY_STATUS_LABELS[key]) return DAY_STATUS_LABELS[key];
+  return key.toLowerCase().replaceAll('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function drillBadgeClass(status?: string | null): string {
+  const key = String(status || '').trim().toUpperCase();
+  if (key === 'PASS' || key === 'OK' || key === 'PASSED') return 'status-badge status-success';
+  if (key === 'FAIL' || key === 'FAILED' || key === 'ERROR') return 'status-badge status-danger';
+  return 'status-badge status-info';
+}
+
+function formatDrillStatusLabel(status?: string | null): string {
+  const key = String(status || '').trim().toUpperCase();
+  if (!key || key === 'NEVER') return 'Never run';
+  if (key === 'PASS' || key === 'OK' || key === 'PASSED') return 'Pass';
+  if (key === 'FAIL' || key === 'FAILED') return 'Fail';
+  return key.charAt(0) + key.slice(1).toLowerCase();
+}
 
 const DENOMS = [5000, 2000, 1000, 500, 100, 50, 20] as const;
 const today = () => todayLocal();
@@ -23,6 +52,8 @@ export function DayEnd({ isAdmin = false, onError }: Props) {
   const [cashIn, setCashIn] = useState('');
   const [busy, setBusy] = useState(false);
   const [backupMsg, setBackupMsg] = useState('');
+  const [drillBusy, setDrillBusy] = useState(false);
+  const [drillError, setDrillError] = useState('');
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const [cashCountStarted, setCashCountStarted] = useState(false);
@@ -143,6 +174,40 @@ export function DayEnd({ isAdmin = false, onError }: Props) {
     catch (e) { onError?.((e as Error).message); } finally { setBusy(false); }
   }
 
+  async function runRestoreDrill() {
+    if (!isAdmin || drillBusy) return;
+    const password = await modal.prompt({
+      title: 'Admin re-authentication',
+      message: 'Enter admin password to run the backup restore drill.',
+      placeholder: 'Password',
+      confirmText: 'Run drill',
+      type: 'password',
+    });
+    if (!password) return;
+    setDrillBusy(true);
+    setDrillError('');
+    try {
+      const result = await api<{ ok: boolean; status: string; elapsed_seconds?: number; failure_reason?: string | null; log_excerpt?: string | null }>(
+        `/backup/run-drill?admin_password=${encodeURIComponent(password)}`,
+        { method: 'POST' },
+      );
+      if (result.ok) {
+        toast.success(`Restore drill passed (${Number(result.elapsed_seconds ?? 0).toFixed(1)}s).`);
+      } else {
+        const msg = result.failure_reason || 'Restore drill failed. Check PostgreSQL tools (pg_restore/psql) and Backup settings.';
+        setDrillError(msg);
+        toast.error(msg);
+      }
+      await load();
+    } catch (e) {
+      const msg = (e as Error).message || 'Could not run restore drill.';
+      setDrillError(msg);
+      onError?.(msg);
+    } finally {
+      setDrillBusy(false);
+    }
+  }
+
   const closed = status?.status === 'CLOSED';
   const open = Boolean(status?.day_session_id) && (status?.status === 'OPEN' || status?.status === 'SHIFT_ENDED');
 
@@ -150,14 +215,34 @@ export function DayEnd({ isAdmin = false, onError }: Props) {
     <div className="section-head"><div><span className="eyebrow">CASH &amp; DAY</span><h2>Cash / Day Start · Shift End · Day End</h2><p className="muted">One workflow for the physical cash drawer and business-day lifecycle.</p></div><button type="button" className="btn-secondary btn-sm" onClick={load}>Refresh</button></div>
     <div className="day-card">
       <span>Business Date</span><b>{status?.business_date || today()}</b>
-      <span>Status</span><b>{status?.status || 'NOT_STARTED'}</b>
+      <span>Status</span><b>{formatDayStatus(status?.status)}</b>
       <span>Expected Cash</span><b>Rs. {Number(status?.expected_cash || 0).toFixed(2)}</b>
       {cashCountStarted && <>
         <span>Expected Variance</span><b>Rs. {(counted - Number(status?.expected_cash || 0)).toFixed(2)}</b>
       </>}
-      <span>Backup</span><b>{backup?.status || '—'}{backup?.last_backup_time ? ` · ${new Date(backup.last_backup_time).toLocaleString()}` : ''}</b>
+      <span>Backup</span><b>{backup?.status || '—'}{backup?.last_backup_time ? ` · ${formatDateTimeLocal(backup.last_backup_time)}` : ''}</b>
     </div>
-    <p className="muted">Last restore drill: {backup?.last_drill?.status === 'NEVER' || !backup?.last_drill ? 'Never run' : `${new Date(backup.last_drill.timestamp).toLocaleString()} — ${backup.last_drill.status}${backup.last_drill.duration_seconds != null ? ` (${Number(backup.last_drill.duration_seconds).toFixed(1)}s)` : ''}`} <span className="restore-drill-info" title="Restore Drill tests if your backup can be safely restored. Click 'Run Drill' in Backup settings to test." aria-label="Restore Drill tests if your backup can be safely restored. Click 'Run Drill' in Backup settings to test."><Icon name="info-circle" size={14} /></span></p>
+    <div className="day-drill-row">
+      <div className="day-drill-meta">
+        <span className="day-drill-label">Last restore drill</span>
+        <span className={drillBadgeClass(backup?.last_drill?.status)}>
+          {formatDrillStatusLabel(backup?.last_drill?.status)}
+        </span>
+        {backup?.last_drill?.status && backup.last_drill.status !== 'NEVER' && (
+          <span className="muted">
+            {formatDateTimeLocal(backup.last_drill.timestamp)}
+            {backup.last_drill.duration_seconds != null ? ` (${Number(backup.last_drill.duration_seconds).toFixed(1)}s)` : ''}
+          </span>
+        )}
+        <span className="restore-drill-info" title="Restore Drill tests if your backup can be safely restored without touching live data." aria-label="Restore Drill tests if your backup can be safely restored without touching live data."><Icon name="info-circle" size={14} /></span>
+      </div>
+      {isAdmin && (
+        <button type="button" className="btn-secondary btn-sm" disabled={drillBusy} onClick={() => void runRestoreDrill()}>
+          {drillBusy ? 'Running drill…' : 'Run drill'}
+        </button>
+      )}
+      {drillError && <p className="day-drill-error" role="alert">{drillError}</p>}
+    </div>
 
     {backupMsg && <div className="glass panel" role="status" aria-live="polite"><b><Icon name="hourglass" size={15} /> {backupMsg}</b></div>}
 

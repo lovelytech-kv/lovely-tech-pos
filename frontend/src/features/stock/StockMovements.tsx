@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, apiBlob } from '../../api/client';
-import { money } from '../../services/money';
-import { todayLocal } from '../../utils/date';
+import { formatQty } from '../../services/money';
+import { formatDateTimeLocal, todayLocal } from '../../utils/date';
 import { filterForExtension, saveBlob } from '../../lib/saveFile';
 import { printHtml } from '../../lib/printHtml';
 import { unitLabelHTML } from './unitLabel';
@@ -59,15 +59,13 @@ function monthStart() {
 }
 
 function formatDateTime(value?: string | null) {
-  if (!value) return '-';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+  return formatDateTimeLocal(value);
 }
 
 function signedQty(value: string | number) {
   const amount = Number(value);
   if (Number.isNaN(amount)) return String(value);
-  return `${amount > 0 ? '+' : ''}${money(amount)}`;
+  return `${amount > 0 ? '+' : ''}${formatQty(amount)}`;
 }
 
 export function StockMovements({ isAdmin = false, onError }: Props) {
@@ -240,8 +238,8 @@ export function StockMovements({ isAdmin = false, onError }: Props) {
         </div>
 
         <div className="report-grid stock-movement-summary">
-          <div className="metric metric-animated"><span>Stock In</span><b className="movement-qty-in">+{money(summary.total_in)}</b></div>
-          <div className="metric metric-animated"><span>Stock Out</span><b className="movement-qty-out">-{money(summary.total_out)}</b></div>
+          <div className="metric metric-animated"><span>Stock In</span><b className="movement-qty-in">+{formatQty(summary.total_in)}</b></div>
+          <div className="metric metric-animated"><span>Stock Out</span><b className="movement-qty-out">-{formatQty(summary.total_out)}</b></div>
           <div className="metric metric-animated"><span>Net Change</span><b>{signedQty(summary.net)}</b></div>
           <div className="metric metric-animated"><span>Movements</span><b>{total}</b></div>
         </div>

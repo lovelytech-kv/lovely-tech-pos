@@ -49,7 +49,7 @@ def _audit(db: Session, user: User, action_type: str, row: Brand, *,
 
 @router.get("")
 def list_brands(q: str = "", include_inactive: bool = False,
-                user: User = Depends(require_any_permission("ITEM_VIEW", "ITEM_EDIT", "ITEM_ADD", "STOCK_VIEW")),
+                user: User = Depends(require_any_permission("ITEM_VIEW", "ITEM_EDIT", "ITEM_ADD", "ITEM_CATEGORY_MANAGE", "STOCK_VIEW")),
                 db: Session = Depends(db_session)):
     stmt = select(Brand)
     if not include_inactive:
@@ -63,7 +63,7 @@ def list_brands(q: str = "", include_inactive: bool = False,
 
 @router.post("")
 def create_brand(payload: dict,
-                 user: User = Depends(require_permission("ITEM_EDIT")),
+                 user: User = Depends(require_permission("ITEM_CATEGORY_MANAGE")),
                  db: Session = Depends(db_session)):
     name = str(payload.get("name", "")).strip()
     if not name:
@@ -92,7 +92,7 @@ def create_brand(payload: dict,
 
 @router.put("/{brand_id}")
 def update_brand(brand_id: str, payload: dict,
-                 user: User = Depends(require_permission("ITEM_EDIT")),
+                 user: User = Depends(require_permission("ITEM_CATEGORY_MANAGE")),
                  db: Session = Depends(db_session)):
     row = db.scalar(select(Brand).where(Brand.id == _parse_uuid(brand_id)).with_for_update())
     if not row:
@@ -138,7 +138,7 @@ def update_brand(brand_id: str, payload: dict,
 
 @router.delete("/{brand_id}")
 def delete_brand(brand_id: str,
-                 user: User = Depends(require_permission("ITEM_EDIT")),
+                 user: User = Depends(require_permission("ITEM_CATEGORY_MANAGE")),
                  db: Session = Depends(db_session)):
     row = db.scalar(select(Brand).where(Brand.id == _parse_uuid(brand_id)).with_for_update())
     if not row:

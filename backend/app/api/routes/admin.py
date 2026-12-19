@@ -236,6 +236,9 @@ def update_user_permissions(
 
 @router.get('/permissions')
 def permissions(user: User=Depends(admin_user), db: Session=Depends(db_session)):
+    from app.services.role_seed import ensure_admin_permissions
+    ensure_admin_permissions(db)
+    db.commit()
     rows=db.scalars(select(Permission).order_by(Permission.code)).all()
     return [{'code':p.code,'name':p.name,'description':p.description} for p in rows]
 

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import { Icon } from '../../components/Icon';
 import { notifyCashChanged } from '../../lib/cashEvents';
-import { money, moneyPositive } from '../../services/money';
+import { formatQty, money, moneyPositive } from '../../services/money';
 import { moneyInputProps, intInputProps } from '../../utils/numberInput';
 import { useMyPermissions } from '../../hooks/useMyPermissions';
 
@@ -285,7 +285,7 @@ export function ReturnsWorkspace({ isAdmin, onError }: Props) {
                   <div className="claim-row return-line" key={line.sale_line_id}>
                     <div>
                       <b>{line.item_code} · {line.description}</b>
-                      <small>Sold {line.quantity} · Line total Rs. {money(line.final_total)}</small>
+                      <small>Sold {formatQty(line.quantity)} · Line total Rs. {money(line.final_total)}</small>
                     </div>
                     <input
                       className="qty-input"
@@ -909,7 +909,7 @@ function ExchangeWorkspacePanel({ onError }: { onError: (message: string) => voi
                           <div className="claim-row return-line" key={line.sale_line_id}>
                             <div>
                               <b>{line.item_code} · {line.description}</b>
-                              <small>Sold {line.quantity} · Line total Rs. {money(line.final_total)}</small>
+                              <small>Sold {formatQty(line.quantity)} · Line total Rs. {money(line.final_total)}</small>
                             </div>
                             <input
                               className="qty-input"

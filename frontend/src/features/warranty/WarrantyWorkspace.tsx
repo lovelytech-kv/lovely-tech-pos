@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import { todayLocal } from '../../utils/date';
+import { formatQty } from '../../services/money';
 import { intInputProps } from '../../utils/numberInput';
 import { useModal } from '../../ui/modals';
 
@@ -468,7 +469,7 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
             <div className="claim-row" key={claim.claim_id}>
               <div>
                 <b>{claim.claim_no}</b>
-                <small>Qty {claim.quantity} · Version {claim.version}{claim.notes ? ` · ${claim.notes}` : ''}</small>
+                <small>Qty {formatQty(claim.quantity)} · Version {claim.version}{claim.notes ? ` · ${claim.notes}` : ''}</small>
               </div>
               <span className="status-pill">{claim.admin_decision}</span>
               {claim.replacement_outcome && <span className="status-pill">{claim.replacement_outcome}</span>}
