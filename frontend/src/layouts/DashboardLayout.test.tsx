@@ -106,7 +106,7 @@ describe('Chunk 13c — DashboardLayout top bar', () => {
     expect(screen.queryByRole('button', { name: /Refresh permissions/i })).not.toBeInTheDocument();
   });
 
-  it('Chunk 16f — shows compact sidebar brand header with initials fallback and no standalone header ThemeToggle', async () => {
+  it('Chunk 16g — shows compact sidebar brand header and segmented header Theme toggle synced with ThemeProvider', async () => {
     const onNavigate = vi.fn();
     render(
       <ThemeProvider>
@@ -132,7 +132,27 @@ describe('Chunk 13c — DashboardLayout top bar', () => {
     expect(brandBtn).toHaveAttribute('title', 'Lovely Tech');
     expect(sidebar.querySelector('.brand-mark')).toHaveTextContent('LT');
     expect(sidebar.querySelector('.brand-text')).toHaveTextContent('Lovely Tech');
-    expect(screen.queryByRole('button', { name: /Theme:/i })).not.toBeInTheDocument();
+
+    const themeGroup = screen.getByRole('group', { name: 'Theme' });
+    expect(themeGroup).toBeInTheDocument();
+    const lightBtn = screen.getByRole('button', { name: 'Light' });
+    const systemBtn = screen.getByRole('button', { name: 'System' });
+    const darkBtn = screen.getByRole('button', { name: 'Dark' });
+    expect(lightBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(darkBtn).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(darkBtn);
+    expect(darkBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(localStorage.getItem('ltpos_theme')).toBe('dark');
+
+    fireEvent.click(systemBtn);
+    expect(systemBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(localStorage.getItem('ltpos_theme')).toBe('system');
+
+    fireEvent.click(lightBtn);
+    expect(lightBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(document.documentElement.dataset.theme).toBe('light');
 
     const toggle = screen.getByRole('button', { name: /sidebar/i });
     expect(toggle).toBeInTheDocument();

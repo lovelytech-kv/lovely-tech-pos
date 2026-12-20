@@ -250,11 +250,11 @@ describe('Chunk 15b-2 — UI Polish Round 2', () => {
     expect(screen.getByText('Drawer Top-ups')).toBeInTheDocument();
   });
 
-  it('Part F: Returns Refresh/Reset form use btn-secondary btn-sm and Exchange CTA sits below header', async () => {
-    const { container } = render(<ReturnsWorkspace isAdmin onError={vi.fn()} />);
-    expect(await screen.findByRole('button', { name: 'Reset form' })).toHaveClass('btn-secondary', 'btn-sm');
-    expect(screen.getByRole('button', { name: 'Refresh' })).toHaveClass('btn-secondary', 'btn-sm');
-    expect(container.querySelector('.returns-exchange-cta')).not.toBeNull();
+  it('Part F: Returns header exposes primary Create Return, secondary Process Exchange and Refresh', async () => {
+    render(<ReturnsWorkspace isAdmin onError={vi.fn()} />);
+    expect(await screen.findByRole('button', { name: 'Refresh' })).toHaveClass('btn-secondary', 'btn-sm');
+    expect(screen.getByRole('button', { name: /Process Exchange/i })).toHaveClass('btn-secondary', 'btn-md');
+    expect(screen.getAllByRole('button', { name: /Create Return/i })[0]).toHaveClass('btn-primary', 'btn-md');
   });
 
   it('Part G: POS moves + Add Item to Cart header, adds Exact button, neutral zero Change', async () => {

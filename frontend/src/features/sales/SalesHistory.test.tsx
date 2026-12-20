@@ -117,6 +117,10 @@ describe('Chunk 13b-3 — Sales History redesign', () => {
     expect((await screen.findAllByText('Alex Customer · 0770000000')).length).toBeGreaterThan(1);
     expect(screen.getByText('Jamie Cashier')).toBeInTheDocument();
     expect((await screen.findAllByText('Samsung M02 Display Sunlong')).length).toBeGreaterThan(1);
+    expect(within(dialog).getByText('DSP-1')).toBeInTheDocument();
+    expect(within(dialog).getByText('1')).toBeInTheDocument();
+    expect(within(dialog).getAllByText('Rs. 1,000.00').length).toBeGreaterThan(0);
+    expect(within(dialog).getAllByText('Rs. 950.00').length).toBeGreaterThan(0);
     expect(screen.getByText(/Warranty: 30 DAYS/)).toBeInTheDocument();
     expect(screen.getByText('Subtotal')).toBeInTheDocument();
     expect(screen.getByText('Payments')).toBeInTheDocument();

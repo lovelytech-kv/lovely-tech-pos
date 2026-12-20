@@ -54,7 +54,12 @@ fn main() {
         // closing the frontend keeps the bundled backend running for LAN
         // clients; on CLIENT, handle_app_close cleans up cleanly.
         .on_window_event(|window, event| match event {
-            tauri::WindowEvent::CloseRequested { .. } => {
+            tauri::WindowEvent::CloseRequested { api, .. } => {
+                if !window_controls::is_close_confirmed() {
+                    api.prevent_close();
+                    window_controls::emit_close_requested(window);
+                    return;
+                }
                 backend::handle_app_close(window.app_handle());
             }
             tauri::WindowEvent::Resized(_) => {

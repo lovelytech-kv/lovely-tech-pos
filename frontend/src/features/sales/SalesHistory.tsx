@@ -810,9 +810,9 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
                         <tr key={line.sale_line_id}>
                           <td><b>{line.description || line.item_description || line.item_code || 'Item'}</b><small className="muted">{line.item_code}</small></td>
                           <td>{formatQty(line.quantity)}</td>
-                          <td className="num">Rs. {money(line.unit_price)}</td>
-                          <td className="num">Rs. {money(line.discount)}</td>
-                          <td className="num">Rs. {money(line.final_total)}</td>
+                          <td className="num">{formatCurrency(line.unit_price)}</td>
+                          <td className="num">{formatCurrency(line.discount)}</td>
+                          <td className="num">{formatCurrency(line.final_total)}</td>
                           <td>
                             {(line.serial_number || line.serialized_unit_id) ? (
                               <span className="sales-unit-chip">{line.serial_number || line.serialized_unit_id}</span>

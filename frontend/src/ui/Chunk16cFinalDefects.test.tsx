@@ -163,7 +163,8 @@ describe('Chunk 16c — Part B: Sale detail modal payments clarity, date format,
     expect(within(dialog).getByText('Change')).toBeInTheDocument();
     expect(within(dialog).getByText('Rs. 160.00')).toBeInTheDocument();
     expect(within(dialog).getByText('Net paid')).toBeInTheDocument();
-    expect(within(dialog).getByText('Rs. 7,340.00')).toBeInTheDocument();
+    const payments = dialog.querySelector('.sales-payment-breakdown') as HTMLElement;
+    expect(within(payments).getByText('Rs. 7,340.00')).toBeInTheDocument();
   });
 
   it('shows Paid label when only net amount is stored (no unreconciled tender)', async () => {
@@ -238,22 +239,102 @@ describe('Chunk 16c — Part B: Sale detail modal payments clarity, date format,
   });
 });
 
-describe('Chunk 16c — Part D: Returns cards consistent button hierarchy', () => {
-  it('renders Reset form, Clear, and Refresh as btn-secondary btn-sm and card primaries as btn-primary btn-md', async () => {
+describe('Chunk 16g — Part D: Redesigned Returns workspace list, drawer & create modal', () => {
+  it('renders KPI strip, filter toolbar, returns table, detail drawer with refund form, and create return modal', async () => {
+    const returnRow = {
+      return_id: 'ret-1',
+      return_no: 'RET-000001',
+      entry_type: 'RETURN',
+      exchange_no: null,
+      return_datetime: '2026-12-20T10:15:00+05:30',
+      original_sale_id: 'sale-1',
+      invoice_no: 'INV-000123',
+      customer_name: 'Nimal Perera',
+      customer_contact: '0771234567',
+      cashier_name: 'Admin User',
+      item_count: 1,
+      items_summary: 'Samsung A15 Display',
+      refund_total: '1500.00',
+      return_charge: '0.00',
+      paid_total: '500.00',
+      remaining_refund: '1000.00',
+      refund_status: 'PARTIAL',
+      refund_methods: ['CASH'],
+      status: 'COMPLETED',
+      reason: 'Defective touch',
+    };
     apiMock.mockImplementation(async (path: string) => {
       if (path === '/permissions/mine') return [{ code: 'RETURN_CREATE' }];
+      if (path.startsWith('/returns?')) {
+        return {
+          items: [returnRow],
+          total: 1,
+          has_more: false,
+          summary: {
+            total_count: 1,
+            return_count: 1,
+            exchange_count: 0,
+            total_refunded: '1500.00',
+            pending_refund: '1000.00',
+          },
+        };
+      }
+      if (path === '/returns/ret-1') {
+        return {
+          ...returnRow,
+          lines: [
+            {
+              return_line_id: 'rl-1',
+              item_id: 'item-1',
+              item_code: 'DSP-A15',
+              description: 'Samsung A15 Display',
+              quantity: '1',
+              refund_amount: '1500.00',
+              condition: 'DAMAGED',
+            },
+          ],
+        };
+      }
+      if (path === '/returns/ret-1/refund-payments') {
+        return [
+          {
+            payment_id: 'rp-1',
+            payment_method: 'CASH',
+            amount: '500.00',
+            payment_datetime: '2026-12-20T10:20:00+05:30',
+            reference: 'Initial cash',
+          },
+        ];
+      }
       if (path.startsWith('/exchanges')) return [];
       return {};
     });
 
     render(<ReturnsWorkspace isAdmin onError={vi.fn()} />);
 
-    expect(await screen.findByRole('button', { name: 'Reset form' })).toHaveClass('btn-secondary', 'btn-sm');
-    expect(screen.getByRole('button', { name: 'Clear' })).toHaveClass('btn-secondary', 'btn-sm');
-    expect(screen.getByRole('button', { name: 'Refresh' })).toHaveClass('btn-secondary', 'btn-sm');
-    expect(screen.getByRole('button', { name: 'Find Sale' })).toHaveClass('btn-primary', 'btn-md');
-    expect(screen.getByRole('button', { name: 'Load Return' })).toHaveClass('btn-primary', 'btn-md');
-    expect(screen.getByRole('button', { name: /Process Exchange/i })).toHaveClass('btn-primary', 'btn-md');
+    expect(await screen.findByRole('button', { name: /Create Return/i })).toHaveClass('btn-primary', 'btn-md');
+    expect(screen.getByRole('button', { name: /Process Exchange/i })).toHaveClass('btn-secondary', 'btn-md');
+    expect(screen.getByRole('button', { name: /Refresh/i })).toHaveClass('btn-secondary', 'btn-sm');
+    expect(await screen.findByText('RET-000001')).toBeInTheDocument();
+    expect(screen.getByText('INV-000123')).toBeInTheDocument();
+    const retRow = screen.getByRole('row', { name: 'View return RET-000001' });
+    expect(within(retRow).getByText('Partial')).toBeInTheDocument();
+
+    // Open detail drawer on row click
+    fireEvent.click(screen.getByRole('row', { name: 'View return RET-000001' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Return details for RET-000001' });
+    expect(within(drawer).getByText('Samsung A15 Display')).toBeInTheDocument();
+    expect(within(drawer).getByText('Defective touch')).toBeInTheDocument();
+    expect(within(drawer).getByText('Damaged')).toBeInTheDocument();
+    expect(within(drawer).getByText('Admin User')).toBeInTheDocument();
+    expect(within(drawer).getByRole('button', { name: 'Record Refund Payment' })).toBeInTheDocument();
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Close return details' }));
+
+    // Open create return modal
+    fireEvent.click(screen.getByRole('button', { name: /Create Return/i }));
+    const createDialog = await screen.findByRole('dialog', { name: 'Create Return' });
+    expect(within(createDialog).getByRole('button', { name: 'Find Sale' })).toHaveClass('btn-primary', 'btn-md');
+    expect(within(createDialog).getByRole('button', { name: 'Reset form' })).toHaveClass('btn-secondary', 'btn-sm');
   });
 });
 

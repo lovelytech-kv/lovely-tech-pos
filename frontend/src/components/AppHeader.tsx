@@ -2,6 +2,7 @@ import { ReactNode, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { CASH_CHANGED_EVENT } from '../lib/cashEvents';
 import { Icon } from './Icon';
+import { ThemeToggle } from '../theme/ThemeToggle';
 import { todayLocal } from '../utils/date';
 import { nowServer } from '../lib/time';
 
@@ -190,6 +191,7 @@ export function AppHeader({ title, user, onLogout, onOpenSettings, hideDateTime 
         </div>
       </div>
       <div className="app-header-actions">
+        <ThemeToggle compact />
         {children}
         <div className="app-user-menu" ref={menuWrapRef}>
           <button
