@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import db_session, require_permission
+from app.api.deps import current_user, db_session, require_permission
 from app.core.time import local_date, local_day_bounds, today_local
 from app.models.inventory import SerializedUnit
 from app.models.master import Item, User
@@ -521,7 +521,7 @@ def exchange_search(
 
 
 @router.get("/{sale_id}")
-def get_sale_detail(sale_id: str, user: User = Depends(require_permission("RETURN_CREATE")), db: Session = Depends(db_session)):
+def get_sale_detail(sale_id: str, user: User = Depends(current_user), db: Session = Depends(db_session)):
     key = sale_id.strip()
     sale = None
     if key:

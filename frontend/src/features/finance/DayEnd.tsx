@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { Icon } from '../../components/Icon';
 import { formatDateTimeLocal, todayLocal } from '../../utils/date';
+import { formatCurrency } from '../../services/money';
 import { moneyInputProps, intInputProps } from '../../utils/numberInput';
 import { useModal } from '../../ui/modals';
 import { notifyCashChanged } from '../../lib/cashEvents';
@@ -36,6 +37,40 @@ function formatDrillStatusLabel(status?: string | null): string {
 }
 
 const DENOMS = [5000, 2000, 1000, 500, 100, 50, 20] as const;
+
+function DenominationGrid({
+  prefix,
+  values,
+  onChange,
+}: {
+  prefix: string;
+  values: Record<string, string>;
+  onChange: (denom: number, value: string) => void;
+}) {
+  return (
+    <div className="denomination-grid">
+      {DENOMS.map((d) => {
+        const raw = values[String(d)] || '';
+        const count = Number(raw || 0);
+        const subtotal = d * (Number.isFinite(count) ? count : 0);
+        return (
+          <label key={`${prefix}-${d}`} className="denom-row">
+            <span className="denom-label">Rs. {d.toLocaleString('en-US')}</span>
+            <span className="denom-mul" aria-hidden="true">×</span>
+            <input
+              {...intInputProps(raw, (v) => onChange(d, v), 0)}
+              placeholder="0"
+              aria-label={`Rs. ${d} count`}
+            />
+            <span className={`denom-subtotal${count > 0 ? ' has-value' : ''}`}>
+              {count > 0 ? formatCurrency(subtotal) : '—'}
+            </span>
+          </label>
+        );
+      })}
+    </div>
+  );
+}
 const today = () => todayLocal();
 type Props = { isAdmin?: boolean; onError?: (message: string) => void };
 
@@ -246,12 +281,12 @@ export function DayEnd({ isAdmin = false, onError }: Props) {
 
     {backupMsg && <div className="glass panel" role="status" aria-live="polite"><b><Icon name="hourglass" size={15} /> {backupMsg}</b></div>}
 
-    {!status?.day_session_id && <div className="glass panel"><h3>Day Start</h3><div className="form-grid compact"><label>Opening Cash<input {...moneyInputProps(opening, setOpening)} placeholder={openingCounted.toFixed(2)} /></label></div><div className="denomination-grid">{DENOMS.map(d => <label key={`open-${d}`}><span>Rs. {d}</span><input {...intInputProps(openingDenoms[String(d)] || '', (v) => setDenom('open', d, v), 0)} placeholder="0" /><small>× Rs. {d * Number(openingDenoms[String(d)] || 0)}</small></label>)}</div><div className="cash-total-box"><span>Denomination Total</span><strong>Rs. {openingCounted.toFixed(2)}</strong></div><button type="button" className="btn-primary btn-md" disabled={busy} onClick={startDay}>{busy ? 'Starting…' : 'Start Day'}</button></div>}
+    {!status?.day_session_id && <div className="glass panel"><h3>Day Start</h3><div className="form-grid compact"><label>Opening Cash<input {...moneyInputProps(opening, setOpening)} placeholder={openingCounted.toFixed(2)} /></label></div><DenominationGrid prefix="open" values={openingDenoms} onChange={(d, v) => setDenom('open', d, v)} /><div className="cash-total-box"><span>Denomination Total</span><strong>{formatCurrency(openingCounted)}</strong></div><button type="button" className="btn-primary btn-md" disabled={busy} onClick={startDay}>{busy ? 'Starting…' : 'Start Day'}</button></div>}
 
     {open && <>
-      {isAdmin && <div className="glass panel"><h3>Admin · Opening Cash Correction</h3><p className="muted">Use only when the recorded Day Start opening cash is wrong. Every correction is re-authenticated and audited.</p><div className="form-grid compact"><input {...moneyInputProps(correctionCash, setCorrectionCash)} placeholder="Correct opening cash"/><input placeholder="Correction reason" value={correctionReason} onChange={e=>setCorrectionReason(e.target.value)}/></div><div className="denomination-grid">{DENOMS.map(d=><label key={`correct-${d}`}><span>Rs. {d}</span><input {...intInputProps(correctionDenoms[String(d)]||'', (v)=>setCorrectionDenoms(prev=>({...prev,[String(d)]:v})), 0)}/></label>)}</div><div className="cash-total-box"><span>Corrected denomination total</span><strong>Rs. {DENOMS.reduce((sum,d)=>sum+d*Number(correctionDenoms[String(d)]||0),0).toFixed(2)}</strong></div><button type="button" className="btn-primary btn-md" disabled={busy||!correctionCash||!correctionReason.trim()} onClick={correctOpening}>Correct Opening Cash</button></div>}
+      {isAdmin && <div className="glass panel"><h3>Admin · Opening Cash Correction</h3><p className="muted">Use only when the recorded Day Start opening cash is wrong. Every correction is re-authenticated and audited.</p><div className="form-grid compact"><input {...moneyInputProps(correctionCash, setCorrectionCash)} placeholder="Correct opening cash"/><input placeholder="Correction reason" value={correctionReason} onChange={e=>setCorrectionReason(e.target.value)}/></div><DenominationGrid prefix="correct" values={correctionDenoms} onChange={(d, v) => setCorrectionDenoms(prev => ({ ...prev, [String(d)]: v.replace(/[^0-9]/g, '') }))} /><div className="cash-total-box"><span>Corrected denomination total</span><strong>{formatCurrency(DENOMS.reduce((sum,d)=>sum+d*Number(correctionDenoms[String(d)]||0),0))}</strong></div><button type="button" className="btn-primary btn-md" disabled={busy||!correctionCash||!correctionReason.trim()} onClick={correctOpening}>Correct Opening Cash</button></div>}
       <div className="glass panel"><h3>During Business</h3><div className="form-grid compact"><select value={reloadProvider} onChange={e => setReloadProvider(e.target.value)}><option>Dialog</option><option>Airtel</option><option>Mobitel</option><option>Hutch</option></select><input {...moneyInputProps(reload, setReload)} placeholder="Day-End Reload" /><button type="button" className="btn-secondary btn-md" disabled={busy || !reload} onClick={addReload}>Add Reload</button><input {...moneyInputProps(cashIn, setCashIn)} placeholder="Other Cash In" /><button type="button" className="btn-secondary btn-md" disabled={busy || !cashIn} onClick={addCashIn}>Add Cash In</button></div><p className="muted">Reload is recorded once for Day End. Other Cash In is a separate cash transaction.</p></div>
-      <div className="glass panel"><h3>Physical Cash Count</h3><div className="denomination-grid">{DENOMS.map(d => <label key={d}><span>Rs. {d}</span><input {...intInputProps(counts[String(d)] || '', (v) => setDenom('actual', d, v), 0)} placeholder="0" /><small>× Rs. {d * Number(counts[String(d)] || 0)}</small></label>)}</div><div className="cash-total-box"><span>Actual Cash</span><strong>Rs. {counted.toFixed(2)}</strong></div><label className="wide-field">Mandatory Day End Reason<textarea value={reason} onChange={e => setReason(e.target.value)} placeholder="Explain any difference or closing note" /></label><label className="wide-field">Optional Note<textarea value={note} onChange={e => setNote(e.target.value)} /></label><div className="form-actions"><button type="button" className="btn-primary btn-md" disabled={busy || !cashCountStarted || !reason.trim()} onClick={dayEnd}>{busy ? 'Closing…' : 'Complete Day End'}</button>{status?.status === 'OPEN' && <button type="button" className="btn-secondary btn-md" disabled={busy} onClick={shiftEnd}>Cashier Shift End</button>}</div></div>
+      <div className="glass panel"><h3>Physical Cash Count</h3><DenominationGrid prefix="actual" values={counts} onChange={(d, v) => setDenom('actual', d, v)} /><div className="cash-total-box"><span>Actual Cash</span><strong>{formatCurrency(counted)}</strong></div><label className="wide-field">Mandatory Day End Reason<textarea value={reason} onChange={e => setReason(e.target.value)} placeholder="Explain any difference or closing note" /></label><label className="wide-field">Optional Note<textarea value={note} onChange={e => setNote(e.target.value)} /></label><div className="form-actions"><button type="button" className="btn-primary btn-md" disabled={busy || !cashCountStarted || !reason.trim()} onClick={dayEnd}>{busy ? 'Closing…' : 'Complete Day End'}</button>{status?.status === 'OPEN' && <button type="button" className="btn-secondary btn-md" disabled={busy} onClick={shiftEnd}>Cashier Shift End</button>}</div></div>
       {status?.status === 'SHIFT_ENDED' && isAdmin && <div className="glass panel"><h3>Continue Today Business</h3><p className="muted">Admin can continue the same business day within the allowed window.</p><button type="button" className="btn-primary btn-md" disabled={busy} onClick={continueBusiness}>Continue Today Business</button></div>}
     </>}
 

@@ -98,20 +98,25 @@ export function RepairForm({ onCreated, onError }: Props) {
         <div><h2>{pendingAdvance ? 'Complete Repair Advance Payment' : 'New Repair Job'}</h2><p className="muted">{pendingAdvance ? `Repair ${pendingAdvance.repair_no} was created. Retry the advance payment safely without creating another repair.` : 'Record the complete intake information before accepting the device.'}</p></div>
       </div>
       <div className="form-grid repair-form-grid" aria-disabled={Boolean(pendingAdvance)}>
+        <div className="repair-form-section-title span-3">Device &amp; customer</div>
         <label>Device Brand<input disabled={Boolean(pendingAdvance)} value={form.device_brand} onChange={e => set('device_brand', e.target.value)} placeholder="Samsung" /></label>
         <label>Model<input disabled={Boolean(pendingAdvance)} value={form.model} onChange={e => set('model', e.target.value)} placeholder="A12" /></label>
         <label>IMEI / Serial (optional)<input disabled={Boolean(pendingAdvance)} value={form.device_imei} onChange={e => set('device_imei', e.target.value)} placeholder="IMEI / serial" /></label>
         <label>Customer Name<input disabled={Boolean(pendingAdvance)} value={form.customer_name} onChange={e => set('customer_name', e.target.value)} placeholder="Optional" /></label>
         <label>Contact No.<input disabled={Boolean(pendingAdvance)} value={form.contact_no} onChange={e => set('contact_no', e.target.value)} placeholder="Optional" /></label>
-        <label className="span-2">Given Accessories<input disabled={Boolean(pendingAdvance)} value={form.given_accessories} onChange={e => set('given_accessories', e.target.value)} placeholder="Charger, SIM tray..." /></label>
-        <label>Estimate (Rs)<input disabled={Boolean(pendingAdvance)} {...moneyInputProps(form.estimated_amount, (v) => set('estimated_amount', v))} /></label>
-        <label>Warranty Period<input disabled={Boolean(pendingAdvance)} value={form.warranty_period} onChange={e => set('warranty_period', e.target.value)} placeholder="e.g. 30 DAYS" /></label>
+        <label>Given Accessories<input disabled={Boolean(pendingAdvance)} value={form.given_accessories} onChange={e => set('given_accessories', e.target.value)} placeholder="Charger, SIM tray..." /></label>
+
+        <div className="repair-form-section-title span-3">Fault, estimate &amp; advance</div>
         <label className="span-2">Reported Fault<textarea disabled={Boolean(pendingAdvance)} value={form.reported_fault} onChange={e => set('reported_fault', e.target.value)} placeholder="Customer reported fault" /></label>
+        <div className="repair-form-stack">
+          <label>Estimate (Rs)<input disabled={Boolean(pendingAdvance)} {...moneyInputProps(form.estimated_amount, (v) => set('estimated_amount', v))} /></label>
+          <label>Warranty Period<input disabled={Boolean(pendingAdvance)} value={form.warranty_period} onChange={e => set('warranty_period', e.target.value)} placeholder="e.g. 30 DAYS" /></label>
+        </div>
         <label>Advance Payment (Rs)<input disabled={Boolean(pendingAdvance)} {...moneyInputProps(pendingAdvance?.amount ?? form.advance_payment, (v) => set('advance_payment', v))} /></label>
         <label>Advance Method<select disabled={Boolean(pendingAdvance)} value={pendingAdvance?.method ?? form.advance_method} onChange={e => set('advance_method', e.target.value as RepairFormValues['advance_method'])}><option value="CASH">Cash</option><option value="CARD">Card</option><option value="ONLINE">Online</option></select></label>
         <label className="span-3">Special Note<textarea disabled={Boolean(pendingAdvance)} value={form.special_note} onChange={e => set('special_note', e.target.value)} placeholder="Special instructions / notes" /></label>
       </div>
-      <div className="form-actions"><button disabled={busy} onClick={submit}>{busy ? 'Processing…' : pendingAdvance ? 'Retry Advance Payment' : 'Create Repair Job'}</button><button className="ghost" disabled={busy} onClick={() => { if (!pendingAdvance) { setForm(initial); setResult(null); } }}>Clear</button></div>
+      <div className="form-actions repair-form-actions"><button type="button" className="btn-primary btn-md" disabled={busy} onClick={submit}>{busy ? 'Processing…' : pendingAdvance ? 'Retry Advance Payment' : 'Create Repair Job'}</button><button type="button" className="btn-secondary btn-md" disabled={busy} onClick={() => { if (!pendingAdvance) { setForm(initial); setResult(null); } }}>Clear</button></div>
       {result && <div className="success-banner">Repair created: <b>{result.repair_no}</b>{result.advance_payment ? ` · Advance Rs. ${result.advance_payment} · ${result.advance_proof_no || 'Payment recorded'}` : ''}</div>}
     </section>
   );

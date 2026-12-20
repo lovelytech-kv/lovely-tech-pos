@@ -2196,7 +2196,15 @@ export function ReportsTab({isAdmin,onError}:{isAdmin:boolean,onError:(x:string)
  </section>
 }
 function ReportTable({title,head,rows,empty='No data for this date range.'}:{title:string;head:string[];rows:any[][];empty?:string}){
- return <div className="glass panel"><div className="section-head"><h3>{title}</h3><span className="muted">{rows.length} rows</span></div>{rows.length===0?<p className="muted">{empty}</p>:<div className="report-table-wrap"><table className="report-table"><thead><tr>{head.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((row,i)=><tr key={i}>{row.map((cell,j)=><td key={j}>{cell}</td>)}</tr>)}</tbody></table></div>}</div>
+ const [page,setPage]=useState(0);
+ const [pageSize,setPageSize]=useState(25);
+ useEffect(()=>{setPage(0);},[title,rows.length,pageSize]);
+ const totalPages=Math.max(1,Math.ceil(rows.length/pageSize));
+ const safePage=Math.min(page,totalPages-1);
+ const startIdx=safePage*pageSize;
+ const visibleRows=rows.slice(startIdx,startIdx+pageSize);
+ const showPager=rows.length>25;
+ return <div className="glass panel"><div className="section-head"><h3>{title}</h3><span className="muted">{rows.length} {rows.length===1?'row':'rows'}</span></div>{rows.length===0?<p className="muted">{empty}</p>:<><div className="report-table-wrap"><table className="report-table"><thead><tr>{head.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{visibleRows.map((row,i)=><tr key={startIdx+i}>{row.map((cell,j)=><td key={j}>{cell}</td>)}</tr>)}</tbody></table></div>{showPager&&<ReportPagination page={safePage} pageSize={pageSize} totalRows={rows.length} onPage={setPage} onPageSize={setPageSize}/>}</>}</div>
 }
 function DailyBarChart({title,points}:{title:string;points:any[]}){
  const values=points.map(p=>({date:String(p.date),amount:Number(p.amount)||0}));
@@ -2246,18 +2254,45 @@ const REPORT_FIELD_LABELS:Record<string,string>={
 };
 const REPORT_NUMERIC_FIELDS=new Set(['grand_total','unit_cost','total_amount','labour_amount','payments_total','quantity','stock']);
 const REPORT_NOWRAP_FIELDS=new Set(['invoice_no','sale_datetime','purchase_date','repair_no','date_in','claim_no','created_at','item_code','grand_total','unit_cost','total_amount','labour_amount','payments_total','quantity','stock']);
+function ReportPagination({page,pageSize,totalRows,onPage,onPageSize}:{page:number;pageSize:number;totalRows:number;onPage:(next:number)=>void;onPageSize:(next:number)=>void}){
+ const totalPages=Math.max(1,Math.ceil(totalRows/pageSize));
+ const start=totalRows===0?0:page*pageSize+1;
+ const end=Math.min(totalRows,(page+1)*pageSize);
+ return <div className="report-pagination">
+  <span className="muted report-pagination-info">Showing {start}–{end} of {totalRows} {totalRows===1?'row':'rows'}</span>
+  <div className="report-pagination-controls">
+   <label className="report-page-size muted">
+    Per page
+    <select aria-label="Rows per page" value={pageSize} onChange={e=>onPageSize(Number(e.target.value))}>
+     <option value={25}>25</option>
+     <option value={50}>50</option>
+    </select>
+   </label>
+   <button type="button" className="btn-secondary btn-sm" disabled={page<=0} onClick={()=>onPage(Math.max(0,page-1))}>Previous</button>
+   <span className="muted report-pagination-page">Page {page+1} of {totalPages}</span>
+   <button type="button" className="btn-secondary btn-sm" disabled={page+1>=totalPages} onClick={()=>onPage(Math.min(totalPages-1,page+1))}>Next</button>
+  </div>
+ </div>;
+}
 function ReportRows({title,rows,fields}:{title:string;rows:any[];fields:string[]}){
+ const [page,setPage]=useState(0);
+ const [pageSize,setPageSize]=useState(25);
+ useEffect(()=>{setPage(0);},[title,rows.length,pageSize]);
+ const totalPages=Math.max(1,Math.ceil(rows.length/pageSize));
+ const safePage=Math.min(page,totalPages-1);
+ const startIdx=safePage*pageSize;
+ const visibleRows=rows.slice(startIdx,startIdx+pageSize);
  return <div className="glass panel">
   <div className="section-head"><h3>{title}</h3><span className="muted">{rows.length} {rows.length===1?'row':'rows'}</span></div>
-  {rows.length===0?<p className="muted">No records for this date range.</p>:<div className="report-table-wrap">
+  {rows.length===0?<p className="muted">No records for this date range.</p>:<><div className="report-table-wrap">
    <table className="report-table">
     <thead><tr>{fields.map(f=><th key={f} className={REPORT_NUMERIC_FIELDS.has(f)?'num':undefined}>{REPORT_FIELD_LABELS[f]??f.replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase())}</th>)}</tr></thead>
-    <tbody>{rows.map((r,i)=><tr key={r.id||r.sale_id||r.purchase_line_id||r.claim_id||r.repair_id||`${title}-${i}`}>{fields.map(f=>{
+    <tbody>{visibleRows.map((r,i)=><tr key={r.id||r.sale_id||r.purchase_line_id||r.claim_id||r.repair_id||`${title}-${startIdx+i}`}>{fields.map(f=>{
      const classes=[REPORT_NUMERIC_FIELDS.has(f)?'num':'',REPORT_NOWRAP_FIELDS.has(f)?'col-nowrap':''].filter(Boolean).join(' ')||undefined;
      return <td key={f} className={classes}>{formatReportCell(f,r[f])}</td>;
     })}</tr>)}</tbody>
    </table>
-  </div>}
+  </div>{rows.length>25&&<ReportPagination page={safePage} pageSize={pageSize} totalRows={rows.length} onPage={setPage} onPageSize={setPageSize}/>}</>}
  </div>;
 }
 

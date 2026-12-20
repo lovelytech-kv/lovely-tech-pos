@@ -250,9 +250,9 @@ describe('Chunk 15b-2 — UI Polish Round 2', () => {
     expect(screen.getByText('Drawer Top-ups')).toBeInTheDocument();
   });
 
-  it('Part F: Returns Refresh/Reset use btn-secondary btn-sm and Exchange CTA sits below header', async () => {
+  it('Part F: Returns Refresh/Reset form use btn-secondary btn-sm and Exchange CTA sits below header', async () => {
     const { container } = render(<ReturnsWorkspace isAdmin onError={vi.fn()} />);
-    expect(await screen.findByRole('button', { name: 'Reset' })).toHaveClass('btn-secondary', 'btn-sm');
+    expect(await screen.findByRole('button', { name: 'Reset form' })).toHaveClass('btn-secondary', 'btn-sm');
     expect(screen.getByRole('button', { name: 'Refresh' })).toHaveClass('btn-secondary', 'btn-sm');
     expect(container.querySelector('.returns-exchange-cta')).not.toBeNull();
   });
