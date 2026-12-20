@@ -230,7 +230,6 @@ export function RolePermissionsManager({ onClose }: Props) {
               const role = activeRole;
               const selected = drafts[role.role_id] ?? [];
               const selectedSet = new Set(selected);
-              const busy = savingRoleId === role.role_id;
               return (
                 <section key={role.role_id} className="role-editor">
                   <div className="role-editor-head">
@@ -241,14 +240,6 @@ export function RolePermissionsManager({ onClose }: Props) {
                         {selected.length} of {permissions.length} enabled
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      className="btn-secondary btn-sm"
-                      disabled={busy}
-                      onClick={() => void saveRole(role)}
-                    >
-                      {busy ? 'Saving…' : 'Save Role'}
-                    </button>
                   </div>
 
                   {permissionGroups.length === 0 ? (
