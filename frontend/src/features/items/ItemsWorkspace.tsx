@@ -651,6 +651,7 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
           brands={brands}
           phoneModels={phoneModels}
           readOnly={modalItem === 'new' ? !canAddItem : !canEditItem}
+          canManageCategories={canManageCategories}
           onClose={closeModal}
           onSaved={load}
           onRefreshMasters={refreshMasters}
@@ -774,6 +775,7 @@ function InlineBrandSelect({
   onChange,
   brands,
   disabled,
+  canCreate = true,
   label,
   onRefreshCatalog,
 }: {
@@ -781,6 +783,7 @@ function InlineBrandSelect({
   onChange: (value: string) => void;
   brands: Brand[];
   disabled?: boolean;
+  canCreate?: boolean;
   label: string;
   onRefreshCatalog: () => Promise<void>;
 }) {
@@ -831,7 +834,7 @@ function InlineBrandSelect({
         {options.map((brand) => (
           <option key={brand.id} value={brand.id}>{brand.name}{!brand.is_active ? ' (inactive)' : ''}</option>
         ))}
-        {!disabled && <option value="__add_brand__">+ Add new brand</option>}
+        {!disabled && canCreate && <option value="__add_brand__">+ Add new brand</option>}
       </select>
       {adding && (
         <div className="item-inline-prompt" role="group" aria-label="Add new brand inline">
@@ -861,6 +864,7 @@ function InlineModelSelect({
   models,
   brandId,
   disabled,
+  canCreate = true,
   label,
   onRefreshCatalog,
 }: {
@@ -869,6 +873,7 @@ function InlineModelSelect({
   models: PhoneModel[];
   brandId: string;
   disabled?: boolean;
+  canCreate?: boolean;
   label: string;
   onRefreshCatalog: () => Promise<void>;
 }) {
@@ -923,7 +928,7 @@ function InlineModelSelect({
         {options.map((model) => (
           <option key={model.id} value={model.id}>{model.name}{!model.is_active ? ' (inactive)' : ''}</option>
         ))}
-        {!selectDisabled && <option value="__add_model__">+ Add new model</option>}
+        {!selectDisabled && canCreate && <option value="__add_model__">+ Add new model</option>}
       </select>
       {adding && (
         <div className="item-inline-prompt" role="group" aria-label="Add new model inline">
@@ -954,6 +959,7 @@ function ItemFormModal({
   brands,
   phoneModels,
   readOnly,
+  canManageCategories = false,
   onClose,
   onSaved,
   onRefreshMasters,
@@ -965,6 +971,7 @@ function ItemFormModal({
   brands: Brand[];
   phoneModels: PhoneModel[];
   readOnly: boolean;
+  canManageCategories?: boolean;
   onClose: () => void;
   onSaved: () => Promise<void> | void;
   onRefreshMasters: () => Promise<Masters>;
@@ -1699,7 +1706,7 @@ function ItemFormModal({
                 <div className="item-field">
                   <div className="item-label-row">
                     <label htmlFor="item-category">Category *</label>
-                    {!readOnly && <button type="button" className="ghost" onClick={() => openMaster('category')}>+ New</button>}
+                    {!readOnly && canManageCategories && <button type="button" className="ghost" onClick={() => openMaster('category')}>+ New</button>}
                   </div>
                   <select
                     id="item-category"
@@ -1727,7 +1734,7 @@ function ItemFormModal({
                 <div className="item-field">
                   <div className="item-label-row">
                     <label htmlFor="item-type">Item type <span className="muted">(optional)</span></label>
-                    {!readOnly && <button type="button" className="ghost" onClick={() => openMaster('type')}>+ New</button>}
+                    {!readOnly && canManageCategories && <button type="button" className="ghost" onClick={() => openMaster('type')}>+ New</button>}
                   </div>
                   <select
                     id="item-type"
@@ -1838,6 +1845,7 @@ function ItemFormModal({
                           value={form.compat_brand_id}
                           brands={brands}
                           disabled={readOnly}
+                          canCreate={canManageCategories}
                           onRefreshCatalog={onRefreshCatalog}
                           onChange={(value) => setForm((prev) => ({ ...prev, compat_brand_id: value, compat_model_id: '' }))}
                         />
@@ -1850,6 +1858,7 @@ function ItemFormModal({
                           models={phoneModels}
                           brandId={form.compat_brand_id}
                           disabled={readOnly}
+                          canCreate={canManageCategories}
                           onRefreshCatalog={onRefreshCatalog}
                           onChange={(value) => patch('compat_model_id', value)}
                         />
@@ -1868,6 +1877,7 @@ function ItemFormModal({
                               value={pair.brand_id}
                               brands={brands}
                               disabled={readOnly}
+                              canCreate={canManageCategories}
                               onRefreshCatalog={onRefreshCatalog}
                               onChange={(value) => updateCompatibilityPair(index, { brand_id: value, model_id: '' })}
                             />
@@ -1880,6 +1890,7 @@ function ItemFormModal({
                               models={phoneModels}
                               brandId={pair.brand_id}
                               disabled={readOnly}
+                              canCreate={canManageCategories}
                               onRefreshCatalog={onRefreshCatalog}
                               onChange={(value) => updateCompatibilityPair(index, { model_id: value })}
                             />
