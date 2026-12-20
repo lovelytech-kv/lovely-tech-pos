@@ -261,7 +261,13 @@ export function ReturnsWorkspace({ isAdmin, onError }: Props) {
               <h2>Return / Exchange</h2>
               <p className="muted">Find the original sale, select returned quantities, complete the return, then process refund or exchange.</p>
             </div>
-            <button className="btn-secondary btn-sm" onClick={() => { setSale(null); setLines([]); setLastResult(null); }}>Reset</button>
+            <button
+              type="button"
+              className="btn-secondary btn-sm"
+              onClick={() => { setSaleQuery(''); setSale(null); setLines([]); setLastResult(null); }}
+            >
+              Reset form
+            </button>
           </div>
 
           <div className="search-row">
@@ -271,7 +277,7 @@ export function ReturnsWorkspace({ isAdmin, onError }: Props) {
               onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); handleSaleSearch(); } }}
               placeholder="Completed sale ID / invoice number"
             />
-            <button className="btn-secondary btn-md" onClick={handleSaleSearch}>Find Sale</button>
+            <button type="button" className="btn-primary btn-md" onClick={handleSaleSearch}>Find Sale</button>
           </div>
 
           {sale && (
@@ -324,10 +330,17 @@ export function ReturnsWorkspace({ isAdmin, onError }: Props) {
               <h2>Refund payment</h2>
               <p className="muted">Refund payments are idempotent so a retry cannot create a duplicate payment.</p>
             </div>
+            <button
+              type="button"
+              className="btn-secondary btn-sm"
+              onClick={() => { setReturnId(''); setReturnInfo(null); setRefunds([]); setRefundAmount(''); setRefundReference(''); }}
+            >
+              Clear
+            </button>
           </div>
           <div className="search-row">
             <input value={returnId} onChange={(event) => setReturnId(event.target.value)} placeholder="Return ID" />
-            <button className="btn-secondary btn-md" onClick={() => void loadReturn()}>Load Return</button>
+            <button type="button" className="btn-primary btn-md" onClick={() => void loadReturn()}>Load Return</button>
           </div>
 
           {returnInfo ? (

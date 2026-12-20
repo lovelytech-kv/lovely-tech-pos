@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { Icon } from '../../components/Icon';
 import { ApprovalRequestsPanel } from './ApprovalRequestsPanel';
-import { formatQty, money } from '../../services/money';
+import { formatCurrency, formatQty, money } from '../../services/money';
 import { useModal } from '../../ui/modals';
 import { toast } from '../../ui/toast';
 import { printHtml } from '../../lib/printHtml';
-import { todayLocal } from '../../utils/date';
+import { formatDateTimeLocal, todayLocal } from '../../utils/date';
 import { nowServer } from '../../lib/time';
 import { useShopProfile } from '../settings/ShopContext';
 import { buildReceiptHTML, loadDefaultTemplate, type PaperSize } from '../receipt/receiptTemplate';
@@ -68,6 +68,8 @@ type SaleDetail = {
   subtotal?: string | number | null;
   discount_total?: string | number | null;
   amount_paid?: string | number | null;
+  tendered_amount?: string | number | null;
+  change_amount?: string | number | null;
   cash_amount?: string | number | null;
   card_amount?: string | number | null;
   online_amount?: string | number | null;
@@ -179,6 +181,7 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
   const [selectedItem, setSelectedItem] = useState<SaleListItem | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<SaleDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailForbidden, setDetailForbidden] = useState(false);
   const [paperSize, setPaperSize] = useState<PaperSize>('80mm');
   const [cashiers, setCashiers] = useState<Array<{ user_id: string; display_name: string; role: string }>>([]);
   const [customerQuery, setCustomerQuery] = useState('');
@@ -308,6 +311,7 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
     const seq = ++detailRequestSeq.current;
     setSelectedItem(item);
     setSelectedDetail(null);
+    setDetailForbidden(false);
     try {
       setDetailLoading(true);
       const detail = await api<SaleDetail>(`/sales/${encodeURIComponent(item.invoice_no)}`);
@@ -315,8 +319,14 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
       setSelectedDetail(detail);
     } catch (e) {
       if (seq !== detailRequestSeq.current) return;
-      onError((e as Error).message);
-      // If sale is VOIDED, backend get_sale_detail returns 404 (only COMPLETED).
+      const err = e as Error & { status?: number };
+      const isForbidden = err.status === 403 || /permission|only view sales/i.test(err.message || '');
+      if (isForbidden) {
+        setDetailForbidden(true);
+      } else {
+        onError(err.message);
+      }
+      // If sale is VOIDED, backend get_sale_detail returns 409/404 (only COMPLETED).
       // We still show the list-item info; user can't view lines for voided sales.
       setSelectedDetail(null);
     } finally {
@@ -328,6 +338,7 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
     detailRequestSeq.current += 1;
     setSelectedItem(null);
     setSelectedDetail(null);
+    setDetailForbidden(false);
     setDetailLoading(false);
   }
 
@@ -480,7 +491,6 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
         ['CASH', selectedDetail.cash_amount],
         ['CARD', selectedDetail.card_amount],
         ['ONLINE', selectedDetail.online_amount],
-        ['CREDIT', selectedDetail.balance_amount],
       ] as const
     )
       .filter(([, amount]) => Number(amount || 0) > 0)
@@ -491,6 +501,70 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
       method: (selectedDetail.payment_method_summary || selectedItem?.payment_summary || 'CREDIT').toUpperCase(),
       amount: selectedDetail.amount_paid ?? selectedDetail.grand_total,
     }];
+  })();
+
+  const detailPaymentDisplay = (() => {
+    if (!selectedDetail) return null;
+    const grandTotal = Number(selectedDetail.grand_total ?? selectedItem?.grand_total ?? 0);
+    const amountPaid = selectedDetail.amount_paid != null ? Number(selectedDetail.amount_paid) : null;
+    const balanceRaw = selectedDetail.balance_amount != null ? Number(selectedDetail.balance_amount) : null;
+    const tenderedRaw = selectedDetail.tendered_amount != null ? Number(selectedDetail.tendered_amount) : null;
+    const cashRaw = Number(selectedDetail.cash_amount || 0);
+    const cardRaw = Number(selectedDetail.card_amount || 0);
+    const onlineRaw = Number(selectedDetail.online_amount || 0);
+    const explicitChange = selectedDetail.change_amount != null ? Math.max(0, Number(selectedDetail.change_amount)) : null;
+
+    const changeAmount = (() => {
+      if (explicitChange != null && explicitChange > 0.004) return explicitChange;
+      if (balanceRaw != null && balanceRaw > 0.004) return balanceRaw;
+      if (tenderedRaw != null && amountPaid != null && tenderedRaw > amountPaid + 0.004) return tenderedRaw - amountPaid;
+      if (cashRaw + cardRaw + onlineRaw > grandTotal + 0.004) return cashRaw + cardRaw + onlineRaw - grandTotal;
+      return 0;
+    })();
+
+    const hasChange = changeAmount > 0.004;
+    const balanceDue = balanceRaw != null && balanceRaw < -0.004 ? Math.abs(balanceRaw) : 0;
+    const appliedSum = detailPaymentRows.reduce((sum, row) => sum + Number(row.amount || 0), 0);
+    const netPaid = amountPaid != null && Number.isFinite(amountPaid)
+      ? amountPaid
+      : Math.max(0, appliedSum - changeAmount);
+    const isMultiPayment = detailPaymentRows.length > 1;
+    const isSingleCashTender = !isMultiPayment && hasChange && detailPaymentRows.some((row) => row.method === 'CASH');
+
+    const rows: Array<{ key: string; label: string; value: string; tone?: 'muted' | 'strong' | 'change' }> = [];
+    if (isSingleCashTender) {
+      const cashTendered = tenderedRaw != null && tenderedRaw > netPaid + 0.004
+        ? tenderedRaw
+        : Number(detailPaymentRows[0]?.amount ?? cashRaw);
+      rows.push({ key: 'cash-tendered', label: 'Cash (tendered)', value: formatCurrency(cashTendered.toFixed(2)) });
+      rows.push({ key: 'change', label: 'Change', value: formatCurrency(changeAmount.toFixed(2)), tone: 'change' });
+      rows.push({ key: 'net-paid', label: 'Net paid', value: formatCurrency(netPaid.toFixed(2)), tone: 'strong' });
+    } else if (isMultiPayment) {
+      for (const row of detailPaymentRows) {
+        rows.push({
+          key: row.key,
+          label: row.method,
+          value: formatCurrency(row.amount),
+        });
+      }
+      rows.push({ key: 'total-paid', label: 'Total paid', value: formatCurrency(netPaid.toFixed(2)), tone: 'strong' });
+      if (hasChange) {
+        rows.push({ key: 'change', label: 'Change', value: formatCurrency(changeAmount.toFixed(2)), tone: 'change' });
+      }
+    } else {
+      for (const row of detailPaymentRows) {
+        rows.push({
+          key: row.key,
+          label: row.method,
+          value: formatCurrency(row.amount),
+        });
+      }
+      rows.push({ key: 'paid', label: 'Paid', value: formatCurrency(netPaid.toFixed(2)), tone: 'strong' });
+    }
+    if (balanceDue > 0.004) {
+      rows.push({ key: 'balance-due', label: 'Balance due', value: formatCurrency(balanceDue.toFixed(2)), tone: 'muted' });
+    }
+    return rows;
   })();
 
     return (
@@ -701,7 +775,7 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
                 <span className="eyebrow">SALE DETAIL</span>
                 <h3>{selectedItem.invoice_no}</h3>
                 <p className="muted" style={{ fontSize: 'var(--text-sm)', margin: '2px 0 0' }}>
-                  {new Date(selectedItem.sale_datetime).toLocaleString()}
+                  {formatDateTimeLocal(selectedItem.sale_datetime)}
                 </p>
               </div>
               <span className={`sh-status ${saleStatus(selectedItem.status, selectedItem.return_status).className}`}>
@@ -757,6 +831,8 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
                     </tbody>
                   </table>
                 </div>
+              ) : detailForbidden ? (
+                <p className="sales-detail-forbidden" role="alert">You do not have permission to view this sale detail.</p>
               ) : (
                 <p className="muted">{selectedItem.is_voided ? 'Voided sales do not expose line items for viewing.' : 'No line items recorded'}</p>
               )}
@@ -768,12 +844,17 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
               </div>
 
               <h4>Payments</h4>
-              {selectedDetail ? (
+              {selectedDetail && detailPaymentDisplay ? (
                 <div className="sales-payment-breakdown">
-                  {detailPaymentRows.map((row) => (
-                    <div key={row.key}><span>{row.method}</span><b>Rs. {money(row.amount)}</b></div>
+                  {detailPaymentDisplay.map((row) => (
+                    <div key={row.key} className={row.tone ? `sales-payment-row--${row.tone}` : undefined}>
+                      <span>{row.label}</span>
+                      <b>{row.value}</b>
+                    </div>
                   ))}
                 </div>
+              ) : detailForbidden ? (
+                <p className="muted">Payment details unavailable (permission required).</p>
               ) : <p className="muted">Payment breakdown unavailable.</p>}
               {selectedVoidReason && <p className="error-banner">Void reason: {selectedVoidReason}</p>}
               {selectedDetail?.return_info && <p className="muted">Return information: {selectedDetail.return_info}</p>}

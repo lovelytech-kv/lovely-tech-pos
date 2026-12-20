@@ -415,13 +415,22 @@ async function requestAtBase<T>(baseUrl: string, path: string, options: ApiOptio
         reportApiError(path, res.status);
       }
       logger.warn('api request failed', { path, status: res.status });
-      throw new Error(errorText(body?.detail, `HTTP ${res.status}`));
+      throw new ApiError(errorText(body?.detail, `HTTP ${res.status}`), res.status);
     }
     return body as T;
   } catch (error) {
     mapRequestError(error, baseUrl, abortScope.timedOut(), path);
   } finally {
     abortScope.cleanup();
+  }
+}
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
   }
 }
 
@@ -468,7 +477,7 @@ export async function apiBlob(path: string, options: ApiOptions = {}): Promise<B
         reportApiError(path, res.status);
       }
       logger.warn('api blob request failed', { path, status: res.status });
-      throw new Error(errorText(body?.detail, text ? text.slice(0, 300) : `HTTP ${res.status}`));
+      throw new ApiError(errorText(body?.detail, text ? text.slice(0, 300) : `HTTP ${res.status}`), res.status);
     }
     return await res.blob();
   } catch (error) {

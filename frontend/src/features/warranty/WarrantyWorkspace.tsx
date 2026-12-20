@@ -350,7 +350,7 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
               Every product warranty with its customer, device, IMEI/serial and live expiry status.
             </p>
           </div>
-          <button disabled={cardsLoading} onClick={() => void loadCards()}>
+          <button type="button" className="btn-secondary btn-sm" disabled={cardsLoading} onClick={() => void loadCards()}>
             {cardsLoading ? 'Refreshing…' : 'Refresh'}
           </button>
         </div>
@@ -422,14 +422,15 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
                 </div>
                 <div className="warranty-card-actions">
                   <button
-                    className="btn-sm"
+                    type="button"
+                    className="btn-secondary btn-sm"
                     disabled={!card.item_id}
                     title={card.item_id ? 'Create a warranty claim for this product' : 'No item is linked to this warranty'}
                     onClick={() => { setClaimTarget(card); setClaimQuantity('1'); setClaimNotes(''); }}
                   >
                     Create Claim
                   </button>
-                  <button className="btn-secondary btn-sm" onClick={() => setDetail(card)}>View Details</button>
+                  <button type="button" className="btn-ghost btn-sm" onClick={() => setDetail(card)}>View Details</button>
                 </div>
               </article>
             );
