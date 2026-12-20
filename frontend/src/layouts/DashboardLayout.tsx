@@ -1,6 +1,5 @@
 import { ReactNode, useEffect, useState } from 'react';
 import { checkServerHealth } from '../api/client';
-import { ThemeToggle } from '../theme/ThemeToggle';
 import { NAV_ITEMS, getNavForRole } from '../config/navigation';
 import { loadPermissions, getDefaultPermissions, type Permission } from '../config/permissions';
 import { useShopProfile } from '../features/settings/ShopContext';
@@ -39,9 +38,18 @@ export function DashboardLayout({ user, activeKey, onNavigate, onLogout, childre
   const [collapsed, setCollapsed] = useState<boolean>(loadSidebarCollapsed);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const isAdmin = user.role.toUpperCase() === 'ADMIN';
-  const { getShopName } = useShopProfile();
+  const { getShopName, getLogoDataUrl } = useShopProfile();
 
-  const shopName = getShopName();
+  const rawShopName = getShopName();
+  const shopName = rawShopName && rawShopName.trim() ? rawShopName.trim() : 'Lovely Tech POS';
+  const logoUrl = getLogoDataUrl();
+  const shopInitials = shopName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join('')
+    .toUpperCase() || 'LT';
 
   const role = isAdmin ? 'ADMIN' : 'CASHIER';
   const localPermissions: Permission[] = loadPermissions()[role] ?? getDefaultPermissions(role);
@@ -84,19 +92,35 @@ export function DashboardLayout({ user, activeKey, onNavigate, onLogout, childre
   return (
     <main className={`v0-shell${collapsed ? ' sidebar-collapsed' : ''}`}>
       <aside className={`v0-sidebar glass-card${collapsed ? ' is-collapsed' : ''}`}>
+        <div className="v0-sidebar-head">
+          <button
+            type="button"
+            className="v0-brand"
+            onClick={() => navigateTo('Dashboard')}
+            aria-label={`Go to dashboard — ${shopName}`}
+            title={shopName}
+          >
+            {logoUrl ? (
+              <img src={logoUrl} alt={`${shopName} logo`} className="v0-brand-logo" />
+            ) : (
+              <span className="brand-mark" aria-hidden="true">{shopInitials}</span>
+            )}
+            <span className="brand-text">
+              <strong>{shopName}</strong>
+            </span>
+          </button>
+          <button
+            className="v0-sidebar-toggle"
+            onClick={() => setCollapsed((value) => !value)}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-expanded={!collapsed}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          >
+            {collapsed ? <ChevronIcon direction="right" /> : <ChevronIcon direction="left" />}
+          </button>
+        </div>
         <div className="v0-sidebar-scroll">
-          <div className="v0-sidebar-top">
-            <div className="v0-sidebar-label">Workspace</div>
-            <button
-              className="v0-sidebar-toggle"
-              onClick={() => setCollapsed((value) => !value)}
-              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              aria-expanded={!collapsed}
-              title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            >
-              {collapsed ? <ChevronIcon direction="right" /> : <ChevronIcon direction="left" />}
-            </button>
-          </div>
+          <div className="v0-sidebar-label">Workspace</div>
           <nav className="v0-nav" aria-label="Main navigation">
             {primaryItems.map((item) => (
               <button
@@ -174,7 +198,6 @@ export function DashboardLayout({ user, activeKey, onNavigate, onLogout, childre
           onOpenSettings={() => navigateTo('Settings')}
           hideDateTime={activeKey === 'Dashboard'}
         >
-          <ThemeToggle />
           {headerActions}
         </AppHeader>
         <div className="v0-content"><div className="tab-content" key={activeKey}>{children}</div></div>

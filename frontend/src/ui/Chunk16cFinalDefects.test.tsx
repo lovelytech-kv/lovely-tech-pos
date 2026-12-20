@@ -57,7 +57,7 @@ describe('Chunk 16c — Part A: Warranty card button hierarchy', () => {
       return {};
     });
 
-    const { container } = render(
+    const { container: _container } = render(
       <ModalProvider>
         <WarrantyWorkspace isAdmin onError={vi.fn()} />
       </ModalProvider>,
@@ -76,8 +76,13 @@ describe('Chunk 16c — Part A: Warranty card button hierarchy', () => {
       expect(btn).toHaveClass('btn-secondary', 'btn-sm');
     }
 
-    const panelPrimary = container.querySelector('.warranty-manual-claim .btn-primary');
-    expect(panelPrimary).toBeInTheDocument();
+    // Chunk 16f: claims live in their own full-width tab and manual claim opens a modal.
+    fireEvent.click(screen.getByRole('tab', { name: /Claims History/i }));
+    const claimsPrimary = screen.getByRole('button', { name: /Create a claim without a warranty card/i });
+    expect(claimsPrimary).toHaveClass('btn-primary');
+    fireEvent.click(claimsPrimary);
+    const manualDialog = screen.getByRole('dialog', { name: 'Create a claim without a warranty card' });
+    expect(within(manualDialog).getByRole('button', { name: 'Create Warranty Claim' })).toHaveClass('btn-primary');
   });
 });
 

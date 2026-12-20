@@ -532,11 +532,15 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
               : `${stock} unit${stock === 1 ? '' : 's'} in stock · low stock threshold: ${threshold}${stock > 0 && stock <= threshold ? ` · Low stock alert (≤${threshold})` : ''}`;
             const tileStyle = { '--tile-h': String(tileHue(item.category_id)) } as CSSProperties;
             const categoryName = categoryNames.get(item.category_id) ?? 'Uncategorized';
+            const kindIcon = item.item_kind === 'REPAIR' ? 'wrench' : item.item_kind === 'CONSUMABLE' ? 'boxes' : 'package';
             return (
               <article key={item.item_id} className={`inv-card tone-${tone}${item.is_active ? '' : ' inv-card-inactive'}`}>
                 <button type="button" className="inv-card-open" onClick={() => openItem(item)} aria-label={`Open ${item.description}`}>
                   <div className="inv-card-media" style={tileStyle}>
-                    <span className="inv-card-initial" aria-hidden="true">{initialOf(item.description)}</span>
+                    <span className="inv-card-initial" aria-hidden="true">
+                      <Icon name={kindIcon} size={18} />
+                    </span>
+                    <span className="inv-card-code inv-card-code-top">{item.item_code}</span>
                     {!item.is_active && <span className="status-badge status-danger inv-inactive-badge">INACTIVE</span>}
                     <span className={`inv-stock-chip tone-${tone}`} aria-label={stockTitle}>
                       {stockLabel(stock, threshold)}
@@ -558,7 +562,6 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
                   <div className="inv-card-body">
                     <b className="inv-card-name" title={item.description}>{item.description}</b>
                     <div className="inv-card-meta-row">
-                      <span className="inv-card-code">{item.item_code}</span>
                       <span className="inv-card-category">{categoryName}</span>
                     </div>
                     <span className="inv-card-price">{item.master_sale_price == null ? 'No price' : `Rs. ${money(item.master_sale_price)}`}</span>

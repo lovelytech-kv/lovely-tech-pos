@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import { ShopProvider } from '../features/settings/ShopContext';
 
@@ -16,13 +16,21 @@ vi.mock('../api/client', async (importOriginal) => {
   };
 });
 
-import { checkServerHealth } from '../api/client';
+import { api, checkServerHealth } from '../api/client';
 import { DashboardLayout } from './DashboardLayout';
 
+const apiMock = vi.mocked(api);
 const apiHealthMock = vi.mocked(checkServerHealth);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
+  document.documentElement.dataset.theme = 'light';
+  apiMock.mockImplementation(async (path: string) => {
+    if (path === '/branch/public') return { name: 'Lovely Tech', developer_phone: null };
+    if (path === '/day/status') return {};
+    return {};
+  });
   apiHealthMock.mockResolvedValue({ status: 'ok' });
 });
 
@@ -98,7 +106,7 @@ describe('Chunk 13c — DashboardLayout top bar', () => {
     expect(screen.queryByRole('button', { name: /Refresh permissions/i })).not.toBeInTheDocument();
   });
 
-  it('Chunk 13b-8 — removes duplicate sidebar top brand while keeping toggle and nav items', async () => {
+  it('Chunk 16f — shows compact sidebar brand header with initials fallback and no standalone header ThemeToggle', async () => {
     const onNavigate = vi.fn();
     render(
       <ThemeProvider>
@@ -119,11 +127,12 @@ describe('Chunk 13c — DashboardLayout top bar', () => {
     await waitFor(() => expect(screen.getByRole('status', { name: 'LAN connected' })).toBeInTheDocument());
     const sidebar = document.querySelector('aside.v0-sidebar') as HTMLElement;
     expect(sidebar).toBeInTheDocument();
-    expect(sidebar.querySelector('.v0-brand')).toBeNull();
-    expect(sidebar.querySelector('.brand-mark')).toBeNull();
-    expect(sidebar.querySelector('.brand-text')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Go to dashboard' })).not.toBeInTheDocument();
-    expect(sidebar).not.toHaveTextContent(/POS System/i);
+    const brandBtn = sidebar.querySelector('button.v0-brand') as HTMLButtonElement;
+    expect(brandBtn).toBeInTheDocument();
+    expect(brandBtn).toHaveAttribute('title', 'Lovely Tech');
+    expect(sidebar.querySelector('.brand-mark')).toHaveTextContent('LT');
+    expect(sidebar.querySelector('.brand-text')).toHaveTextContent('Lovely Tech');
+    expect(screen.queryByRole('button', { name: /Theme:/i })).not.toBeInTheDocument();
 
     const toggle = screen.getByRole('button', { name: /sidebar/i });
     expect(toggle).toBeInTheDocument();
@@ -133,5 +142,58 @@ describe('Chunk 13c — DashboardLayout top bar', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Items' }));
     expect(onNavigate).toHaveBeenCalledWith('Items');
+  });
+
+  it('Chunk 16f — switches sidebar shop logo between light and dark theme logos', async () => {
+    apiMock.mockImplementation(async (path: string) => {
+      if (path === '/branch/public') {
+        return {
+          name: 'Apex Mobile',
+          developer_phone: null,
+          logo_base64: null,
+          logo_mime: null,
+          logo_base64_light: 'TElHSFQ=',
+          logo_mime_light: 'image/png',
+          logo_base64_dark: 'REFSSw==',
+          logo_mime_dark: 'image/png',
+        };
+      }
+      if (path === '/day/status') return {};
+      return {};
+    });
+
+    render(
+      <ThemeProvider>
+        <ShopProvider>
+          <DashboardLayout
+            user={{ display_name: 'Admin User', role: 'ADMIN', branch_id: 'MAIN' }}
+            activeKey="Dashboard"
+            onNavigate={vi.fn()}
+            onLogout={vi.fn()}
+            serverPermissions={[]}
+          >
+            <div>Workspace content</div>
+          </DashboardLayout>
+        </ShopProvider>
+      </ThemeProvider>,
+    );
+
+    const lightImg = await waitFor(() => {
+      const img = document.querySelector('img.v0-brand-logo') as HTMLImageElement | null;
+      expect(img).not.toBeNull();
+      return img!;
+    });
+    expect(lightImg.getAttribute('src')).toBe('data:image/png;base64,TElHSFQ=');
+    expect(document.querySelector('button.v0-brand')).toHaveAttribute('title', 'Apex Mobile');
+
+    act(() => {
+      document.documentElement.dataset.theme = 'dark';
+    });
+
+    await waitFor(() => {
+      expect(document.querySelector('img.v0-brand-logo')?.getAttribute('src')).toBe(
+        'data:image/png;base64,REFSSw==',
+      );
+    });
   });
 });

@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
+import { Icon } from '../../components/Icon';
 import { todayLocal } from '../../utils/date';
 import { formatQty } from '../../services/money';
 import { intInputProps } from '../../utils/numberInput';
 import { useModal } from '../../ui/modals';
 
 type Props = { isAdmin: boolean; onError: (message: string) => void };
+
+type WarrantyTab = 'cards' | 'claims' | 'tools';
 
 type WarrantyCard = {
   warranty_id: string;
@@ -34,10 +37,12 @@ type Claim = {
   claim_no: string;
   version: number;
   item_id: string;
+  product_warranty_id?: string | null;
   quantity: string | number;
   admin_decision: string;
   replacement_outcome?: string | null;
   notes?: string | null;
+  created_at?: string | null;
 };
 
 type WarrantyLookup = {
@@ -62,12 +67,29 @@ const STATUS_TONE: Record<string, string> = {
   NOT_STARTED: 'status-info',
 };
 
+const DECISION_TONE: Record<string, string> = {
+  PENDING_ADMIN: 'status-warning',
+  SUPPLIER_WARRANTY_CLAIM: 'status-info',
+  WARRANTY_REPLACEMENT: 'status-success',
+  REPLACEMENT: 'status-success',
+  DAMAGE_LOSS: 'status-danger',
+  SHOP_HELD_DAMAGE: 'status-danger',
+  CUSTOMER_KEEPS_ITEM: 'status-info',
+};
+
 const STATUS_OPTIONS = ['ALL', 'ACTIVE', 'EXPIRED', 'CLAIMED', 'CHECKING_ONLY', 'NOT_STARTED'];
 
 function statusLabel(status: string) {
   if (status === 'CHECKING_ONLY') return 'Checking only';
   if (status === 'NOT_STARTED') return 'Not started';
   return status.charAt(0) + status.slice(1).toLowerCase();
+}
+
+function decisionLabel(value: string) {
+  return value
+    .replace(/_/g, ' ')
+    .toLowerCase()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 function formatDate(value?: string | null) {
@@ -83,6 +105,8 @@ function warrantyTerm(card: WarrantyCard) {
 }
 
 export function WarrantyWorkspace({ isAdmin, onError }: Props) {
+  const [activeTab, setActiveTab] = useState<WarrantyTab>('cards');
+
   // --- Warranty cards -----------------------------------------------------
   const [cards, setCards] = useState<WarrantyCard[]>([]);
   const [cardsLoading, setCardsLoading] = useState(false);
@@ -96,12 +120,17 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
 
   // --- Claims (retained from the previous workspace) ----------------------
   const [claims, setClaims] = useState<Claim[]>([]);
+  const [claimsLoading, setClaimsLoading] = useState(false);
+  const [manualClaimModalOpen, setManualClaimModalOpen] = useState(false);
   const [itemQuery, setItemQuery] = useState('');
   const [items, setItems] = useState<any[]>([]);
   const [itemId, setItemId] = useState('');
   const [manualClaimQuantity, setManualClaimQuantity] = useState('1');
   const [warrantyId, setWarrantyId] = useState('');
   const [claimFormNotes, setClaimFormNotes] = useState('');
+  const [manualClaimBusy, setManualClaimBusy] = useState(false);
+
+  // --- Lookup / calculator / admin manual exception -----------------------
   const [serial, setSerial] = useState('');
   const [warrantyNo, setWarrantyNo] = useState('');
   const [lookup, setLookup] = useState<WarrantyLookup | null>(null);
@@ -132,9 +161,12 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
 
   async function loadClaims() {
     try {
+      setClaimsLoading(true);
       setClaims(await api<Claim[]>('/warranty/claims'));
     } catch (error) {
       onError((error as Error).message);
+    } finally {
+      setClaimsLoading(false);
     }
   }
 
@@ -142,6 +174,19 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
     void loadCards();
     void loadClaims();
   }, []);
+
+  // Close open modals/drawer on Escape.
+  useEffect(() => {
+    if (!detail && !claimTarget && !manualClaimModalOpen) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      if (claimTarget && !claimBusy) setClaimTarget(null);
+      else if (manualClaimModalOpen && !manualClaimBusy) setManualClaimModalOpen(false);
+      else if (detail) setDetail(null);
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [detail, claimTarget, claimBusy, manualClaimModalOpen, manualClaimBusy]);
 
   const visibleCards = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -176,6 +221,21 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
     }
     return tally;
   }, [cards]);
+
+  const detailClaims = useMemo(() => {
+    if (!detail) return [];
+    return claims.filter(
+      (c) =>
+        (detail.claim_id && c.claim_id === detail.claim_id)
+        || (detail.claim_no && c.claim_no === detail.claim_no)
+        || (c.product_warranty_id && c.product_warranty_id === detail.warranty_id),
+    );
+  }, [detail, claims]);
+
+  const pendingClaimsCount = useMemo(
+    () => claims.filter((c) => c.admin_decision === 'PENDING_ADMIN').length,
+    [claims],
+  );
 
   async function submitCardClaim() {
     if (!claimTarget?.item_id) {
@@ -261,6 +321,7 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
       return;
     }
     try {
+      setManualClaimBusy(true);
       await api('/warranty/claims', {
         method: 'POST',
         body: JSON.stringify({
@@ -273,9 +334,15 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
       setClaimFormNotes('');
       setWarrantyId('');
       setManualClaimQuantity('1');
+      setItemId('');
+      setItemQuery('');
+      setItems([]);
+      setManualClaimModalOpen(false);
       await Promise.all([loadCards(), loadClaims()]);
     } catch (error) {
       onError((error as Error).message);
+    } finally {
+      setManualClaimBusy(false);
     }
   }
 
@@ -339,242 +406,354 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
     }
   }
 
-  return (
-    <section className="workspace warranty-workspace">
-      <div className="glass panel">
-        <div className="section-head">
-          <div>
-            <span className="eyebrow">WARRANTY</span>
-            <h2>Warranty cards</h2>
-            <p className="muted">
-              Every product warranty with its customer, device, IMEI/serial and live expiry status.
-            </p>
-          </div>
-          <button type="button" className="btn-secondary btn-sm" disabled={cardsLoading} onClick={() => void loadCards()}>
-            {cardsLoading ? 'Refreshing…' : 'Refresh'}
+  function renderClaimActions(claim: Claim) {
+    if (!isAdmin) return null;
+    if (claim.admin_decision === 'PENDING_ADMIN') {
+      return (
+        <div className="button-row warranty-claim-actions">
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            onClick={() => void decision(claim, 'supplier', { supplier_process: 'SUPPLIER_WARRANTY_CLAIM', notes: 'Approved supplier warranty claim' })}
+          >
+            Supplier Claim
+          </button>
+          <button
+            type="button"
+            className="btn-danger btn-sm"
+            onClick={() => void decision(claim, 'damage', { notes: 'Approved as damage/loss' })}
+          >
+            Damage / Loss
           </button>
         </div>
-
-        <div className="warranty-summary">
-          <div><span>Total</span><b>{cards.length}</b></div>
-          <div><span>Active</span><b>{counts.ACTIVE}</b></div>
-          <div><span>Expired</span><b>{counts.EXPIRED}</b></div>
-          <div><span>Claimed</span><b>{counts.CLAIMED}</b></div>
-          <div><span>Other</span><b>{counts.OTHER}</b></div>
-        </div>
-
-        <div className="search-row warranty-filter-row">
+      );
+    }
+    if (claim.admin_decision === 'SUPPLIER_WARRANTY_CLAIM' && !claim.replacement_outcome) {
+      const qtyVal = outcomeQuantity[claim.claim_id] ?? String(claim.quantity);
+      return (
+        <div className="button-row warranty-claim-actions">
           <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search customer, phone, IMEI/serial, item or status"
-            aria-label="Search warranties"
+            className="warranty-outcome-qty"
+            {...intInputProps(qtyVal, (v) => setOutcomeQuantity((current) => ({ ...current, [claim.claim_id]: v })), 1)}
+            aria-label={`Supplier outcome quantity for ${claim.claim_no}`}
           />
-          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filter warranty status">
-            {STATUS_OPTIONS.map((status) => (
-              <option key={status} value={status}>{status === 'ALL' ? 'All statuses' : statusLabel(status)}</option>
-            ))}
-          </select>
-          {(query || statusFilter !== 'ALL') && (
-            <button className="btn-secondary btn-md" onClick={() => { setQuery(''); setStatusFilter('ALL'); }}>Clear</button>
-          )}
+          <button
+            type="button"
+            className="btn-success btn-sm"
+            onClick={() => void decision(claim, 'supplier-outcome', { outcome: 'REPLACEMENT', quantity: qtyVal, notes: 'Replacement received from supplier' })}
+          >
+            Replacement Received
+          </button>
+          <button
+            type="button"
+            className="btn-danger btn-sm"
+            onClick={() => void decision(claim, 'supplier-outcome', { outcome: 'SHOP_HELD_DAMAGE', quantity: qtyVal, notes: 'Supplier rejected; shop-held item damaged/lost' })}
+          >
+            Shop Damage
+          </button>
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            onClick={() => void decision(claim, 'supplier-outcome', { outcome: 'CUSTOMER_KEEPS_ITEM', quantity: qtyVal, notes: 'Customer keeps item' })}
+          >
+            Customer Keeps
+          </button>
         </div>
+      );
+    }
+    return null;
+  }
 
-        {cardsLoading && cards.length === 0 && (
-          <div className="empty-state warranty-empty"><b>Loading warranty cards…</b><span>Reading current warranties and claims.</span></div>
-        )}
-
-        {!cardsLoading && cards.length === 0 && (
-          <div className="empty-state warranty-empty">
-            <b>No warranties yet</b>
-            <span>Warranties appear here automatically after a sale or a manual exception registration.</span>
-          </div>
-        )}
-
-        {cards.length > 0 && visibleCards.length === 0 && (
-          <div className="empty-state warranty-empty">
-            <b>No warranty matches this search</b>
-            <span>Try a customer name, phone number, IMEI/serial or a different status.</span>
-          </div>
-        )}
-
-        <div className="warranty-card-grid">
-          {visibleCards.map((card) => {
-            const status = String(card.status || '').toUpperCase();
-            return (
-              <article className="warranty-card" key={card.warranty_id}>
-                <div className="warranty-card-top">
-                  <span className="warranty-no">{card.warranty_no}</span>
-                  <span className={`status-badge ${STATUS_TONE[status] ?? 'status-info'}`}>{statusLabel(status)}</span>
-                </div>
-                <div className="warranty-customer">
-                  <b>{card.customer_name || 'Walk-in customer'}</b>
-                  <small>{card.contact_no || 'No phone on record'}</small>
-                </div>
-                <div className="warranty-device">
-                  {[card.brand, card.model].filter(Boolean).join(' ') || card.description || 'Device not specified'}
-                </div>
-                <div className="warranty-meta">
-                  <span><small>IMEI / Serial</small><b>{card.serial_number || '—'}</b></span>
-                  <span><small>Item</small><b>{card.item_code || '—'}</b></span>
-                  <span><small>Warranty</small><b>{warrantyTerm(card)}</b></span>
-                  <span><small>Expiry</small><b>{formatDate(card.expiry_date)}</b></span>
-                </div>
-                <div className="warranty-card-actions">
-                  <button
-                    type="button"
-                    className="btn-secondary btn-sm"
-                    disabled={!card.item_id}
-                    title={card.item_id ? 'Create a warranty claim for this product' : 'No item is linked to this warranty'}
-                    onClick={() => { setClaimTarget(card); setClaimQuantity('1'); setClaimNotes(''); }}
-                  >
-                    Create Claim
-                  </button>
-                  <button type="button" className="btn-ghost btn-sm" onClick={() => setDetail(card)}>View Details</button>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="glass panel">
-        <div className="section-head">
+  return (
+    <section className="warranty-workspace warranty-workspace--full">
+      <div className="glass panel warranty-header-panel">
+        <div className="warranty-header-top">
           <div>
-            <span className="eyebrow">WARRANTY CLAIMS</span>
-            <h2>Create and manage claims</h2>
-            <p className="muted">Claims hold the reported quantity. Admin decisions are version-protected, so a stale screen cannot approve the same claim twice.</p>
+            <span className="eyebrow">WARRANTY</span>
+            <h2>Warranty &amp; claims</h2>
+            <p className="muted">
+              Track product warranties, customer devices, IMEI/serial numbers, and version-protected claims.
+            </p>
           </div>
-          <button type="button" className="btn-secondary btn-sm" onClick={() => void loadClaims()}>Refresh</button>
+          <div className="warranty-header-actions">
+            <button
+              type="button"
+              className="btn-secondary btn-md"
+              onClick={() => setManualClaimModalOpen(true)}
+            >
+              <Icon name="plus" size={15} /> Create claim without card
+            </button>
+            <button
+              type="button"
+              className="btn-secondary btn-sm"
+              disabled={cardsLoading || claimsLoading}
+              onClick={() => { void loadCards(); void loadClaims(); }}
+            >
+              <Icon name="refresh" size={15} /> {cardsLoading || claimsLoading ? 'Refreshing…' : 'Refresh'}
+            </button>
+          </div>
         </div>
 
-        <details className="warranty-manual-claim">
-          <summary>Create a claim without a warranty card</summary>
-          <div className="form-grid compact">
-            <input value={itemQuery} onChange={(event) => setItemQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void searchItems(); }} placeholder="Item code / barcode / description" />
-            <button onClick={() => void searchItems()}>Find Item</button>
-            <select value={itemId} onChange={(event) => setItemId(event.target.value)}>
-              <option value="">Select item</option>
-              {items.map((item) => <option key={item.item_id} value={item.item_id}>{item.item_code} · {item.description}</option>)}
-            </select>
-            <input {...intInputProps(manualClaimQuantity, setManualClaimQuantity, 1)} placeholder="Quantity" />
-            <input value={warrantyId} onChange={(event) => setWarrantyId(event.target.value)} placeholder="Product warranty ID (optional)" />
-            <input value={claimFormNotes} onChange={(event) => setClaimFormNotes(event.target.value)} placeholder="Reported issue / claim notes" />
-            <button className="btn-primary btn-md" disabled={!itemId} onClick={() => void createClaim()}>Create Warranty Claim</button>
-          </div>
-        </details>
-
-        <div className="list-stack">
-          {claims.length === 0 && <div className="empty-state"><span>No warranty claims found.</span></div>}
-          {claims.map((claim) => (
-            <div className="claim-row" key={claim.claim_id}>
-              <div>
-                <b>{claim.claim_no}</b>
-                <small>Qty {formatQty(claim.quantity)} · Version {claim.version}{claim.notes ? ` · ${claim.notes}` : ''}</small>
-              </div>
-              <span className="status-pill">{claim.admin_decision}</span>
-              {claim.replacement_outcome && <span className="status-pill">{claim.replacement_outcome}</span>}
-              {isAdmin && claim.admin_decision === 'PENDING_ADMIN' && (
-                <div className="button-row">
-                  <button className="btn-sm" onClick={() => void decision(claim, 'supplier', { supplier_process: 'SUPPLIER_WARRANTY_CLAIM', notes: 'Approved supplier warranty claim' })}>Supplier Claim</button>
-                  <button className="btn-danger btn-sm" onClick={() => void decision(claim, 'damage', { notes: 'Approved as damage/loss' })}>Damage / Loss</button>
-                </div>
-              )}
-              {isAdmin && claim.admin_decision === 'SUPPLIER_WARRANTY_CLAIM' && !claim.replacement_outcome && (
-                <div className="button-row">
-                  <input
-                    {...intInputProps(outcomeQuantity[claim.claim_id] ?? String(claim.quantity), (v) => setOutcomeQuantity((current) => ({ ...current, [claim.claim_id]: v })), 1)}
-                    aria-label={`Supplier outcome quantity for ${claim.claim_no}`}
-                  />
-                  <button className="btn-sm" onClick={() => void decision(claim, 'supplier-outcome', { outcome: 'REPLACEMENT', quantity: outcomeQuantity[claim.claim_id] ?? String(claim.quantity), notes: 'Replacement received from supplier' })}>Replacement Received</button>
-                  <button className="btn-danger btn-sm" onClick={() => void decision(claim, 'supplier-outcome', { outcome: 'SHOP_HELD_DAMAGE', quantity: outcomeQuantity[claim.claim_id] ?? String(claim.quantity), notes: 'Supplier rejected; shop-held item damaged/lost' })}>Shop Damage</button>
-                  <button className="btn-sm" onClick={() => void decision(claim, 'supplier-outcome', { outcome: 'CUSTOMER_KEEPS_ITEM', quantity: outcomeQuantity[claim.claim_id] ?? String(claim.quantity), notes: 'Customer keeps item' })}>Customer Keeps</button>
-                </div>
-              )}
-            </div>
-          ))}
+        <div className="warranty-tabs" role="tablist" aria-label="Warranty views">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'cards'}
+            className={`warranty-tab-btn${activeTab === 'cards' ? ' is-active' : ''}`}
+            onClick={() => setActiveTab('cards')}
+          >
+            <Icon name="shield-check" size={15} />
+            <span>Warranty Cards</span>
+            <span className="warranty-tab-count">{cards.length}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'claims'}
+            className={`warranty-tab-btn${activeTab === 'claims' ? ' is-active' : ''}`}
+            onClick={() => setActiveTab('claims')}
+          >
+            <Icon name="file-text" size={15} />
+            <span>Claims History</span>
+            <span className={`warranty-tab-count${pendingClaimsCount > 0 ? ' is-warning' : ''}`}>{claims.length}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'tools'}
+            className={`warranty-tab-btn${activeTab === 'tools' ? ' is-active' : ''}`}
+            onClick={() => setActiveTab('tools')}
+          >
+            <Icon name="search" size={15} />
+            <span>Lookup &amp; Tools</span>
+          </button>
         </div>
       </div>
 
-      <div className="split">
-        <div className="glass panel">
-          <div className="section-head">
-            <div>
-              <span className="eyebrow">WARRANTY LOOKUP</span>
-              <h2>Find an exact record</h2>
-              <p className="muted">Search a warranty number or serial/IMEI and show the exact stored warranty dates and status.</p>
-            </div>
+      {activeTab === 'cards' && (
+        <div className="glass panel warranty-section-panel">
+          <div className="warranty-summary">
+            <div className="warranty-kpi warranty-kpi--neutral"><span>Total</span><b>{cards.length}</b></div>
+            <div className="warranty-kpi warranty-kpi--success"><span>Active</span><b>{counts.ACTIVE}</b></div>
+            <div className="warranty-kpi warranty-kpi--danger"><span>Expired</span><b>{counts.EXPIRED}</b></div>
+            <div className="warranty-kpi warranty-kpi--warning"><span>Claimed</span><b>{counts.CLAIMED}</b></div>
+            <div className="warranty-kpi warranty-kpi--info"><span>Other</span><b>{counts.OTHER}</b></div>
           </div>
-          <div className="search-row">
-            <input value={serial} onChange={(event) => setSerial(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void lookupSerial(); }} placeholder="Serial / IMEI" />
-            <button className="btn-secondary btn-md warranty-search-btn" onClick={() => void lookupSerial()}>Search Serial</button>
+
+          <div className="search-row warranty-filter-row">
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search customer, phone, IMEI/serial, item or status"
+              aria-label="Search warranties"
+            />
+            <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filter warranty status">
+              {STATUS_OPTIONS.map((status) => (
+                <option key={status} value={status}>{status === 'ALL' ? 'All statuses' : statusLabel(status)}</option>
+              ))}
+            </select>
+            {(query || statusFilter !== 'ALL') && (
+              <button type="button" className="btn-secondary btn-md" onClick={() => { setQuery(''); setStatusFilter('ALL'); }}>Clear</button>
+            )}
           </div>
-          <div className="search-row">
-            <input value={warrantyNo} onChange={(event) => setWarrantyNo(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void lookupWarranty(); }} placeholder="Warranty number" />
-            <button className="btn-secondary btn-md warranty-search-btn" onClick={() => void lookupWarranty()}>Search Warranty</button>
-          </div>
-          {lookup && (
-            <div className="day-card">
-              <span>Warranty</span><b>{lookup.warranty_no}</b>
-              <span>Item</span><b>{lookup.item_code || '—'} {lookup.description ? `· ${lookup.description}` : ''}</b>
-              <span>Serial</span><b>{lookup.serial_number || '—'}</b>
-              <span>Type</span><b>{lookup.warranty_type}</b>
-              <span>Start</span><b>{lookup.start_date}</b>
-              <span>Expiry</span><b>{lookup.expiry_date || '—'}</b>
-              <span>Status</span><b>{lookup.status}</b>
+
+          {cardsLoading && cards.length === 0 && (
+            <div className="empty-state warranty-empty"><b>Loading warranty cards…</b><span>Reading current warranties and claims.</span></div>
+          )}
+
+          {!cardsLoading && cards.length === 0 && (
+            <div className="empty-state warranty-empty">
+              <span className="warranty-empty-icon" aria-hidden="true"><Icon name="shield-check" size={32} /></span>
+              <b>No warranties yet</b>
+              <span>Warranties appear here automatically after a sale or a manual exception registration.</span>
             </div>
           )}
-        </div>
 
-        <div className="glass panel">
-          <div className="section-head">
-            <div>
-              <span className="eyebrow">WARRANTY RULES</span>
-              <h2>Expiry calculator</h2>
-              <p className="muted">Use the same calendar warranty calculation as the backend before recording an exception.</p>
+          {cards.length > 0 && visibleCards.length === 0 && (
+            <div className="empty-state warranty-empty">
+              <span className="warranty-empty-icon" aria-hidden="true"><Icon name="empty-search" size={32} /></span>
+              <b>No warranty matches this search</b>
+              <span>Try a customer name, phone number, IMEI/serial or a different status.</span>
             </div>
-          </div>
-          <div className="form-grid compact">
-            <input type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} />
-            <select value={warrantyType} onChange={(event) => setWarrantyType(event.target.value)}>
-              <option value="NONE">NONE</option>
-              <option value="DAYS">DAYS</option>
-              <option value="MONTHS">MONTHS</option>
-              <option value="CHECKING ONLY">CHECKING ONLY</option>
-              <option value="CUSTOM">CUSTOM</option>
-            </select>
-            {(warrantyType === 'DAYS' || warrantyType === 'MONTHS') && <input {...intInputProps(duration, setDuration, 1)} placeholder="Duration" />}
-            {warrantyType === 'CUSTOM' && <input value={customRule} onChange={(event) => setCustomRule(event.target.value)} placeholder="Custom rule, e.g. 45 DAYS" />}
-            <button onClick={() => void calculate()}>Calculate</button>
-          </div>
-          {calculation && <div className="success-banner">{calculation.status} · {calculation.start_date} → {calculation.expiry_date || 'No expiry'}</div>}
-        </div>
-      </div>
+          )}
 
-      {isAdmin && (
-        <div className="glass panel">
-          <div className="section-head">
-            <div>
-              <span className="eyebrow">ADMIN EXCEPTION</span>
-              <h2>Manual warranty registration</h2>
-              <p className="muted">For controlled manual-document exceptions only. Normal product warranties should originate from the sale transaction.</p>
-            </div>
-          </div>
-          <div className="form-grid compact">
-            <input value={manualReference} onChange={(event) => setManualReference(event.target.value)} placeholder="Manual reference number" />
-            <input value={manualCustomer} onChange={(event) => setManualCustomer(event.target.value)} placeholder="Customer name (optional)" />
-            <input value={manualDescription} onChange={(event) => setManualDescription(event.target.value)} placeholder="Item description" />
-            <input type="date" value={manualStart} onChange={(event) => setManualStart(event.target.value)} />
-            <input type="date" value={manualExpiry} onChange={(event) => setManualExpiry(event.target.value)} />
-            <input value={manualNotes} onChange={(event) => setManualNotes(event.target.value)} placeholder="Exception notes" />
-            <button onClick={() => void manualRegister()}>Register Manual Warranty</button>
+          <div className="warranty-card-grid">
+            {visibleCards.map((card) => {
+              const status = String(card.status || '').toUpperCase();
+              const phoneText = card.contact_no?.trim() || 'No phone on record';
+              return (
+                <article className="warranty-card" key={card.warranty_id}>
+                  <div className="warranty-card-top">
+                    <span className="warranty-no">{card.warranty_no}</span>
+                    <span className={`status-badge ${STATUS_TONE[status] ?? 'status-info'}`}>{statusLabel(status)}</span>
+                  </div>
+                  <div className="warranty-customer">
+                    <b>{card.customer_name || 'Walk-in customer'}</b>
+                    <small className={card.contact_no ? '' : 'is-empty'}>{phoneText}</small>
+                  </div>
+                  <div className="warranty-device">
+                    {[card.brand, card.model].filter(Boolean).join(' ') || card.description || 'Device not specified'}
+                  </div>
+                  <div className="warranty-meta">
+                    <span><small>IMEI / Serial</small><b>{card.serial_number || '—'}</b></span>
+                    <span><small>Item</small><b>{card.item_code || '—'}</b></span>
+                    <span><small>Warranty</small><b>{warrantyTerm(card)}</b></span>
+                    <span><small>Expiry</small><b>{formatDate(card.expiry_date)}</b></span>
+                  </div>
+                  <div className="warranty-card-actions">
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm"
+                      disabled={!card.item_id}
+                      title={card.item_id ? 'Create a warranty claim for this product' : 'No item is linked to this warranty'}
+                      onClick={() => { setClaimTarget(card); setClaimQuantity('1'); setClaimNotes(''); }}
+                    >
+                      Create Claim
+                    </button>
+                    <button type="button" className="btn-ghost btn-sm" onClick={() => setDetail(card)}>View Details</button>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         </div>
       )}
 
+      {activeTab === 'claims' && (
+        <div className="glass panel warranty-section-panel">
+          <div className="section-head">
+            <div>
+              <span className="eyebrow">CLAIMS HISTORY</span>
+              <h3>All warranty claims</h3>
+              <p className="muted">
+                Claims hold the reported quantity. Admin decisions are version-protected, so a stale screen cannot approve the same claim twice.
+              </p>
+            </div>
+            <button type="button" className="btn-primary btn-md" onClick={() => setManualClaimModalOpen(true)}>
+              <Icon name="plus" size={15} /> Create a claim without a warranty card
+            </button>
+          </div>
+
+          <div className="warranty-claims-list">
+            {claimsLoading && claims.length === 0 && (
+              <div className="empty-state warranty-empty"><b>Loading claims…</b><span>Fetching warranty claim history.</span></div>
+            )}
+            {!claimsLoading && claims.length === 0 && (
+              <div className="empty-state warranty-empty">
+                <span className="warranty-empty-icon" aria-hidden="true"><Icon name="file-text" size={32} /></span>
+                <b>No warranty claims found</b>
+                <span>Create a claim from any warranty card or use the button above for a claim without a card.</span>
+              </div>
+            )}
+            {claims.map((claim) => (
+              <div className="warranty-claim-card" key={claim.claim_id}>
+                <div className="warranty-claim-card-main">
+                  <div className="warranty-claim-title-row">
+                    <b>{claim.claim_no}</b>
+                    <span className={`status-badge ${DECISION_TONE[claim.admin_decision] ?? 'status-info'}`}>
+                      {decisionLabel(claim.admin_decision)}
+                    </span>
+                    {claim.replacement_outcome && (
+                      <span className={`status-badge ${DECISION_TONE[claim.replacement_outcome] ?? 'status-info'}`}>
+                        {decisionLabel(claim.replacement_outcome)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="warranty-claim-meta">
+                    <span>Qty {formatQty(claim.quantity)}</span>
+                    <span>Version {claim.version}</span>
+                    {claim.notes && <span className="warranty-claim-notes">{claim.notes}</span>}
+                  </div>
+                </div>
+                {renderClaimActions(claim)}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'tools' && (
+        <div className="warranty-tools-grid">
+          <div className="glass panel">
+            <div className="section-head">
+              <div>
+                <span className="eyebrow">WARRANTY LOOKUP</span>
+                <h3>Find an exact record</h3>
+                <p className="muted">Search a warranty number or serial/IMEI and show the exact stored warranty dates and status.</p>
+              </div>
+            </div>
+            <div className="search-row">
+              <input value={serial} onChange={(event) => setSerial(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void lookupSerial(); }} placeholder="Serial / IMEI" />
+              <button type="button" className="btn-secondary btn-md warranty-search-btn" onClick={() => void lookupSerial()}>Search Serial</button>
+            </div>
+            <div className="search-row">
+              <input value={warrantyNo} onChange={(event) => setWarrantyNo(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void lookupWarranty(); }} placeholder="Warranty number" />
+              <button type="button" className="btn-secondary btn-md warranty-search-btn" onClick={() => void lookupWarranty()}>Search Warranty</button>
+            </div>
+            {lookup && (
+              <div className="day-card warranty-lookup-result">
+                <span>Warranty</span><b>{lookup.warranty_no}</b>
+                <span>Item</span><b>{lookup.item_code || '—'} {lookup.description ? `· ${lookup.description}` : ''}</b>
+                <span>Serial</span><b>{lookup.serial_number || '—'}</b>
+                <span>Type</span><b>{lookup.warranty_type}</b>
+                <span>Start</span><b>{lookup.start_date}</b>
+                <span>Expiry</span><b>{lookup.expiry_date || '—'}</b>
+                <span>Status</span><b><span className={`status-badge ${STATUS_TONE[String(lookup.status || '').toUpperCase()] ?? 'status-info'}`}>{statusLabel(String(lookup.status || ''))}</span></b>
+              </div>
+            )}
+          </div>
+
+          <div className="glass panel">
+            <div className="section-head">
+              <div>
+                <span className="eyebrow">WARRANTY RULES</span>
+                <h3>Expiry calculator</h3>
+                <p className="muted">Use the same calendar warranty calculation as the backend before recording an exception.</p>
+              </div>
+            </div>
+            <div className="form-grid compact">
+              <input type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} />
+              <select value={warrantyType} onChange={(event) => setWarrantyType(event.target.value)}>
+                <option value="NONE">NONE</option>
+                <option value="DAYS">DAYS</option>
+                <option value="MONTHS">MONTHS</option>
+                <option value="CHECKING ONLY">CHECKING ONLY</option>
+                <option value="CUSTOM">CUSTOM</option>
+              </select>
+              {(warrantyType === 'DAYS' || warrantyType === 'MONTHS') && <input {...intInputProps(duration, setDuration, 1)} placeholder="Duration" />}
+              {warrantyType === 'CUSTOM' && <input value={customRule} onChange={(event) => setCustomRule(event.target.value)} placeholder="Custom rule, e.g. 45 DAYS" />}
+              <button type="button" className="btn-primary btn-md" onClick={() => void calculate()}>Calculate</button>
+            </div>
+            {calculation && <div className="success-banner">{calculation.status} · {calculation.start_date} → {calculation.expiry_date || 'No expiry'}</div>}
+          </div>
+
+          {isAdmin && (
+            <div className="glass panel warranty-tools-span-full">
+              <div className="section-head">
+                <div>
+                  <span className="eyebrow">ADMIN EXCEPTION</span>
+                  <h3>Manual warranty registration</h3>
+                  <p className="muted">For controlled manual-document exceptions only. Normal product warranties should originate from the sale transaction.</p>
+                </div>
+              </div>
+              <div className="form-grid compact">
+                <input value={manualReference} onChange={(event) => setManualReference(event.target.value)} placeholder="Manual reference number" />
+                <input value={manualCustomer} onChange={(event) => setManualCustomer(event.target.value)} placeholder="Customer name (optional)" />
+                <input value={manualDescription} onChange={(event) => setManualDescription(event.target.value)} placeholder="Item description" />
+                <input type="date" value={manualStart} onChange={(event) => setManualStart(event.target.value)} />
+                <input type="date" value={manualExpiry} onChange={(event) => setManualExpiry(event.target.value)} />
+                <input value={manualNotes} onChange={(event) => setManualNotes(event.target.value)} placeholder="Exception notes" />
+                <button type="button" className="btn-primary btn-md" onClick={() => void manualRegister()}>Register Manual Warranty</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Details Slide-Over Drawer */}
       {detail && (
-        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label={`Warranty ${detail.warranty_no}`} onClick={() => setDetail(null)}>
-          <div className="modal-card warranty-detail-card" onClick={(event) => event.stopPropagation()}>
+        <div className="modal-overlay drawer-overlay" role="dialog" aria-modal="true" aria-label={`Warranty ${detail.warranty_no}`} onClick={() => setDetail(null)}>
+          <div className="drawer-card warranty-detail-card" onClick={(event) => event.stopPropagation()}>
             <div className="modal-header">
               <div>
                 <span className="eyebrow">WARRANTY {detail.warranty_no}</span>
@@ -582,27 +761,74 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
               </div>
               <button type="button" className="modal-close" aria-label="Close warranty details" onClick={() => setDetail(null)}>×</button>
             </div>
-            <div className="modal-body">
-              <div className="status-strip warranty-detail-status">
-                <div><span>Status</span><b>{statusLabel(detail.status)}</b></div>
-                <div><span>Start</span><b>{formatDate(detail.start_date)}</b></div>
-                <div><span>Expiry</span><b>{formatDate(detail.expiry_date)}</b></div>
+            <div className="modal-body warranty-drawer-body">
+              <div className="warranty-timeline">
+                <div className="warranty-timeline-step">
+                  <small>Start Date</small>
+                  <b>{formatDate(detail.start_date)}</b>
+                </div>
+                <div className="warranty-timeline-step is-status">
+                  <small>Current Status</small>
+                  <span className={`status-badge ${STATUS_TONE[String(detail.status || '').toUpperCase()] ?? 'status-info'}`}>
+                    {statusLabel(String(detail.status || ''))}
+                  </span>
+                </div>
+                <div className="warranty-timeline-step">
+                  <small>Expiry Date</small>
+                  <b>{formatDate(detail.expiry_date)}</b>
+                </div>
               </div>
+
               <div className="info-grid">
                 <div><span>Customer</span><b>{detail.customer_name || 'Walk-in customer'}</b></div>
-                <div><span>Phone</span><b>{detail.contact_no || '—'}</b></div>
+                <div><span>Phone</span><b className={detail.contact_no ? '' : 'muted'}>{detail.contact_no || 'No phone on record'}</b></div>
                 <div><span>Device</span><b>{[detail.brand, detail.model].filter(Boolean).join(' ') || detail.description || '—'}</b></div>
                 <div><span>IMEI / Serial</span><b>{detail.serial_number || '—'}</b></div>
                 <div><span>Item</span><b>{detail.item_code || '—'} {detail.description ? `· ${detail.description}` : ''}</b></div>
-                <div><span>Warranty</span><b>{warrantyTerm(detail)}</b></div>
-                <div><span>Source</span><b>{detail.source || '—'}</b></div>
+                <div><span>Warranty Term</span><b>{warrantyTerm(detail)}</b></div>
+                <div><span>Linked Sale / Source</span><b>{detail.source || '—'}</b></div>
                 <div><span>Claim</span><b>{detail.claim_no || 'No claim'}</b></div>
               </div>
+
+              <div className="warranty-drawer-claims">
+                <h4>Claim history</h4>
+                {detailClaims.length === 0 ? (
+                  <p className="muted">No claims recorded for this warranty yet.</p>
+                ) : (
+                  <div className="warranty-drawer-claim-list">
+                    {detailClaims.map((claim) => (
+                      <div className="warranty-claim-card" key={claim.claim_id}>
+                        <div className="warranty-claim-card-main">
+                          <div className="warranty-claim-title-row">
+                            <b>{claim.claim_no}</b>
+                            <span className={`status-badge ${DECISION_TONE[claim.admin_decision] ?? 'status-info'}`}>
+                              {decisionLabel(claim.admin_decision)}
+                            </span>
+                            {claim.replacement_outcome && (
+                              <span className={`status-badge ${DECISION_TONE[claim.replacement_outcome] ?? 'status-info'}`}>
+                                {decisionLabel(claim.replacement_outcome)}
+                              </span>
+                            )}
+                          </div>
+                          <div className="warranty-claim-meta">
+                            <span>Qty {formatQty(claim.quantity)}</span>
+                            <span>Version {claim.version}</span>
+                            {claim.notes && <span className="warranty-claim-notes">{claim.notes}</span>}
+                          </div>
+                        </div>
+                        {renderClaimActions(claim)}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <div className="modal-actions">
                 {detail.claim_id ? (
-                  <span className="status-pill">Claim {detail.claim_no} already exists</span>
+                  <span className="status-badge status-warning">Claim {detail.claim_no} already exists</span>
                 ) : (
                   <button
+                    type="button"
                     className="btn-primary btn-md"
                     disabled={!detail.item_id}
                     onClick={() => { setClaimTarget(detail); setClaimQuantity('1'); setClaimNotes(''); setDetail(null); }}
@@ -610,38 +836,115 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
                     Create Claim
                   </button>
                 )}
-                <button className="btn-secondary btn-md" onClick={() => setDetail(null)}>Close</button>
+                <button type="button" className="btn-secondary btn-md" onClick={() => setDetail(null)}>Close</button>
               </div>
             </div>
           </div>
         </div>
       )}
 
+      {/* Create Claim from Warranty Card Modal */}
       {claimTarget && (
         <div className="modal-overlay" role="dialog" aria-modal="true" aria-label={`Create claim for ${claimTarget.warranty_no}`} onClick={() => !claimBusy && setClaimTarget(null)}>
-          <div className="modal-card" onClick={(event) => event.stopPropagation()}>
+          <div className="modal-card warranty-modal-card" onClick={(event) => event.stopPropagation()}>
             <div className="modal-header">
               <div>
-                <span className="eyebrow">NEW CLAIM</span>
+                <span className="eyebrow">NEW WARRANTY CLAIM</span>
                 <h3>{claimTarget.warranty_no}</h3>
               </div>
               <button type="button" className="modal-close" aria-label="Close claim form" onClick={() => !claimBusy && setClaimTarget(null)}>×</button>
             </div>
             <div className="modal-body">
-              <p className="muted">
-                {claimTarget.customer_name || 'Walk-in customer'} · {[claimTarget.brand, claimTarget.model].filter(Boolean).join(' ') || claimTarget.description || 'Device'} · {claimTarget.serial_number || 'No serial'}
-              </p>
+              <div className="warranty-prefill-box">
+                <div><small>Customer</small><b>{claimTarget.customer_name || 'Walk-in customer'}</b></div>
+                <div><small>Phone</small><b>{claimTarget.contact_no || 'No phone on record'}</b></div>
+                <div><small>Device</small><b>{[claimTarget.brand, claimTarget.model].filter(Boolean).join(' ') || claimTarget.description || 'Device'}</b></div>
+                <div><small>Item</small><b>{claimTarget.item_code || '—'}</b></div>
+                <div><small>IMEI / Serial</small><b>{claimTarget.serial_number || 'No serial'}</b></div>
+              </div>
               <div className="field">
                 <label htmlFor="claim-quantity">Quantity</label>
                 <input id="claim-quantity" {...intInputProps(claimQuantity, setClaimQuantity, 1)} />
               </div>
               <div className="field">
-                <label htmlFor="claim-notes">Reported issue / notes</label>
-                <input id="claim-notes" value={claimNotes} onChange={(event) => setClaimNotes(event.target.value)} placeholder="What is wrong with the item?" />
+                <label htmlFor="claim-notes">Reported issue / description</label>
+                <textarea id="claim-notes" rows={3} value={claimNotes} onChange={(event) => setClaimNotes(event.target.value)} placeholder="Describe what is wrong with the item..." />
               </div>
               <div className="modal-actions">
-                <button className="btn-ghost btn-md" disabled={claimBusy} onClick={() => setClaimTarget(null)}>Cancel</button>
-                <button className="btn-primary btn-md" disabled={claimBusy} onClick={() => void submitCardClaim()}>{claimBusy ? 'Creating…' : 'Create Claim'}</button>
+                <button type="button" className="btn-ghost btn-md" disabled={claimBusy} onClick={() => setClaimTarget(null)}>Cancel</button>
+                <button type="button" className="btn-primary btn-md" disabled={claimBusy} onClick={() => void submitCardClaim()}>{claimBusy ? 'Creating…' : 'Create Claim'}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Create Claim Without Warranty Card Modal */}
+      {manualClaimModalOpen && (
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Create a claim without a warranty card"
+          onClick={() => !manualClaimBusy && setManualClaimModalOpen(false)}
+        >
+          <div className="modal-card warranty-modal-card" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <span className="eyebrow">MANUAL CLAIM</span>
+                <h3>Create a claim without a warranty card</h3>
+              </div>
+              <button
+                type="button"
+                className="modal-close"
+                aria-label="Close manual claim form"
+                onClick={() => !manualClaimBusy && setManualClaimModalOpen(false)}
+              >
+                ×
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="field">
+                <label htmlFor="manual-claim-search">Find item</label>
+                <div className="search-row">
+                  <input
+                    id="manual-claim-search"
+                    value={itemQuery}
+                    onChange={(event) => setItemQuery(event.target.value)}
+                    onKeyDown={(event) => { if (event.key === 'Enter') void searchItems(); }}
+                    placeholder="Item code / barcode / description"
+                  />
+                  <button type="button" className="btn-secondary btn-md" onClick={() => void searchItems()}>Find Item</button>
+                </div>
+              </div>
+              <div className="field">
+                <label htmlFor="manual-claim-item">Item</label>
+                <select id="manual-claim-item" value={itemId} onChange={(event) => setItemId(event.target.value)}>
+                  <option value="">Select item</option>
+                  {items.map((item) => (
+                    <option key={item.item_id} value={item.item_id}>{item.item_code} · {item.description}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="warranty-modal-row">
+                <div className="field">
+                  <label htmlFor="manual-claim-qty">Quantity</label>
+                  <input id="manual-claim-qty" {...intInputProps(manualClaimQuantity, setManualClaimQuantity, 1)} placeholder="Quantity" />
+                </div>
+                <div className="field">
+                  <label htmlFor="manual-claim-wid">Product warranty ID (optional)</label>
+                  <input id="manual-claim-wid" value={warrantyId} onChange={(event) => setWarrantyId(event.target.value)} placeholder="Optional ID" />
+                </div>
+              </div>
+              <div className="field">
+                <label htmlFor="manual-claim-notes">Reported issue / claim notes</label>
+                <textarea id="manual-claim-notes" rows={3} value={claimFormNotes} onChange={(event) => setClaimFormNotes(event.target.value)} placeholder="Describe the reported issue..." />
+              </div>
+              <div className="modal-actions">
+                <button type="button" className="btn-ghost btn-md" disabled={manualClaimBusy} onClick={() => setManualClaimModalOpen(false)}>Cancel</button>
+                <button type="button" className="btn-primary btn-md" disabled={!itemId || manualClaimBusy} onClick={() => void createClaim()}>
+                  {manualClaimBusy ? 'Creating…' : 'Create Warranty Claim'}
+                </button>
               </div>
             </div>
           </div>
