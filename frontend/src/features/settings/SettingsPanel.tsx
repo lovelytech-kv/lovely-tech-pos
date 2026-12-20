@@ -10,7 +10,7 @@ import { SessionTimeoutSettings } from './SessionTimeoutSettings';
 import { RecoveryCodesPanel } from '../users/RecoveryCodesPanel';
 import { AboutCard } from './AboutCard';
 import { PreferencesCard } from './PreferencesCard';
-import { useTheme } from '../../theme/ThemeProvider';
+import { useTheme, type Theme } from '../../theme/ThemeProvider';
 import { Icon, type IconName } from '../../components/Icon';
 
 const DEFAULT_DOC_KEY = 'ltpos_default_doc_type';
@@ -72,7 +72,7 @@ export function SettingsPanel({
   permissions?: readonly string[];
 }) {
   const canManageShop = isAdmin || (permissions ?? []).includes('ADMIN_PANEL');
-  const { density, setDensity } = useTheme();
+  const { theme, density, setTheme, setDensity } = useTheme();
   const compact = density === 'compact';
   const [showManualConfig, setShowManualConfig] = useState(false);
   const [defaultDoc, setDefaultDoc] = useState<DocType>(() => getDefaultDocType());
@@ -191,10 +191,31 @@ export function SettingsPanel({
 
       <SettingsSection
         title="Appearance"
-        description="Accent color and workspace density. Use the header button to cycle light/dark theme."
+        description="Theme, accent color and workspace density."
         icon="sun-moon"
         defaultOpen={!canManageShop}
       >
+        <div className="settings-card">
+          <div className="settings-card-title">
+            <div>
+              <h3>Theme</h3>
+              <p className="muted">Switch the workspace between light, dark, or system mode.</p>
+            </div>
+          </div>
+          <div className="segmented-control" role="group" aria-label="Theme">
+            {(['light', 'dark', 'system'] as Theme[]).map((x) => (
+              <button
+                key={x}
+                type="button"
+                className={theme === x ? 'selected' : ''}
+                aria-pressed={theme === x}
+                onClick={() => setTheme(x)}
+              >
+                {x === 'light' ? <><Icon name="sun" size={14} /> Light</> : x === 'dark' ? <><Icon name="moon" size={14} /> Dark</> : <><Icon name="sun-moon" size={14} /> System</>}
+              </button>
+            ))}
+          </div>
+        </div>
         <AccentPicker />
         <div className="settings-card">
           <div className="settings-card-title">

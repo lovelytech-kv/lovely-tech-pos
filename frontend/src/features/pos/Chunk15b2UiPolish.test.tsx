@@ -185,7 +185,7 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('Chunk 15b-2 — UI Polish Round 2', () => {
-  it('Part B: removes duplicate Theme controls from Settings and uses Compact mode toggle without floating icon tiles', () => {
+  it('Part B: restores Theme segmented control in Settings Appearance and keeps Compact mode toggle without floating icon tiles', () => {
     const { container } = render(
       <ThemeProvider>
         <ShopProvider>
@@ -195,7 +195,7 @@ describe('Chunk 15b-2 — UI Polish Round 2', () => {
         </ShopProvider>
       </ThemeProvider>,
     );
-    expect(screen.queryByRole('group', { name: 'Theme' })).not.toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Theme' })).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: /Compact mode/i })).toBeInTheDocument();
     expect(container.querySelectorAll('.settings-card-title .settings-symbol').length).toBe(0);
   });

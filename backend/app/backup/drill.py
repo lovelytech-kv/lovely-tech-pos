@@ -501,14 +501,19 @@ def _normalise_constraint_definition(sql: str) -> str:
 
 
 def _is_pg_dump_deparse_equivalent(item: dict) -> bool:
-    if item.get("kind") != "constraint_diff":
-        return False
+    """True only when a constraint definition or partial-index WHERE predicate
+    differs solely by PostgreSQL pg_dump/pg_restore cast & parenthesis deparsing.
+    """
+    kind = item.get("kind")
     changes = item.get("changes") or {}
-    if set(changes) != {"definition"}:
+    if kind == "constraint_diff" and set(changes) == {"definition"}:
+        pair = changes["definition"]
+    elif kind == "index_diff" and set(changes) == {"where"}:
+        pair = changes["where"]
+    else:
         return False
-    definition = changes["definition"]
-    expected = definition.get("expected")
-    actual = definition.get("actual")
+    expected = pair.get("expected")
+    actual = pair.get("actual")
     if not expected or not actual:
         return False
     return _normalise_constraint_definition(expected) == _normalise_constraint_definition(actual)

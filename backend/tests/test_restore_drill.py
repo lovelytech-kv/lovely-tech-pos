@@ -76,6 +76,66 @@ def test_missing_table_is_not_tolerated_as_deparse_noise():
     ) is False
 
 
+def test_pg_dump_deparse_only_index_where_rewrite_is_tolerated():
+    expected = (
+        "((status)::text = ANY ((ARRAY['OPEN'::character varying, "
+        "'SHIFT_ENDED'::character varying])::text[]))"
+    )
+    actual = (
+        "((status)::text = ANY (ARRAY[('OPEN'::character varying)::text, "
+        "('SHIFT_ENDED'::character varying)::text]))"
+    )
+    item = {
+        "kind": "index_diff",
+        "table": "day_sessions",
+        "name": "ix_day_sessions_open_unique",
+        "changes": {"where": {"expected": expected, "actual": actual}},
+    }
+    assert restore_drill._is_pg_dump_deparse_equivalent(item) is True
+
+
+def test_real_index_where_difference_is_not_tolerated():
+    item = {
+        "kind": "index_diff",
+        "table": "day_sessions",
+        "name": "ix_day_sessions_open_unique",
+        "changes": {
+            "where": {
+                "expected": "((status)::text = ANY ((ARRAY['OPEN'::character varying, 'SHIFT_ENDED'::character varying])::text[]))",
+                "actual": "((status)::text = 'OPEN'::text)",
+            }
+        },
+    }
+    assert restore_drill._is_pg_dump_deparse_equivalent(item) is False
+
+
+def test_index_diff_with_other_fields_is_not_tolerated():
+    expected = "((status)::text = ANY ((ARRAY['OPEN'::character varying])::text[]))"
+    actual = "((status)::text = ANY (ARRAY[('OPEN'::character varying)::text]))"
+    item = {
+        "kind": "index_diff",
+        "table": "day_sessions",
+        "name": "ix_day_sessions_open_unique",
+        "changes": {
+            "where": {"expected": expected, "actual": actual},
+            "unique": {"expected": True, "actual": False},
+        },
+    }
+    assert restore_drill._is_pg_dump_deparse_equivalent(item) is False
+
+
+def test_index_where_missing_on_one_side_is_not_tolerated():
+    item = {
+        "kind": "index_diff",
+        "table": "day_sessions",
+        "name": "ix_day_sessions_open_unique",
+        "changes": {
+            "where": {"expected": "((status)::text = 'OPEN'::text)", "actual": None}
+        },
+    }
+    assert restore_drill._is_pg_dump_deparse_equivalent(item) is False
+
+
 def test_latest_v2_backup_skips_newer_v1(tmp_path):
     older_v2 = tmp_path / "older.ltbak"
     older_v2.write_bytes(MAGIC_V2 + b"payload")

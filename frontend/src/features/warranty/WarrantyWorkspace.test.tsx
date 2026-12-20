@@ -117,4 +117,36 @@ describe('Warranty workspace cards', () => {
     expect(screen.getByRole('dialog', { name: 'Create claim for WAR-000001' })).toBeInTheDocument();
     expect(screen.getByLabelText('Quantity')).toBeInTheDocument();
   });
+
+  it('switches segmented tabs and opens the manual claim modal', async () => {
+    apiMock.mockImplementation(((path: string) => {
+      if (path === '/warranty/list') return Promise.resolve(cards);
+      if (path === '/warranty/claims') {
+        return Promise.resolve([
+          {
+            claim_id: 'c1',
+            claim_no: 'CLM-0001',
+            version: 2,
+            item_id: 'i1',
+            product_warranty_id: 'w1',
+            quantity: '1',
+            admin_decision: 'PENDING_ADMIN',
+            replacement_outcome: null,
+            notes: 'Screen flicker',
+          },
+        ]);
+      }
+      return Promise.resolve({});
+    }) as typeof api);
+
+    renderWorkspace();
+    await waitFor(() => expect(screen.getByText('Asha Perera')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('tab', { name: /Claims History/i }));
+    expect(await screen.findByText('CLM-0001')).toBeInTheDocument();
+    expect(screen.getByText('Pending Admin')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Create a claim without a warranty card/i }));
+    expect(screen.getByRole('dialog', { name: 'Create a claim without a warranty card' })).toBeInTheDocument();
+  });
 });
