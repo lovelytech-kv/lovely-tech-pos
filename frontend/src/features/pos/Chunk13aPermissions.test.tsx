@@ -97,7 +97,8 @@ describe('Chunk 13a — permission refresh + UI gating', () => {
       notifyPermissionsChanged();
     });
     expect(await screen.findByRole('button', { name: /Process Exchange/i })).toBeInTheDocument();
-    fireEvent.change(screen.getByPlaceholderText(/Completed sale ID/i), { target: { value: 'INV-1' } });
+    fireEvent.click(screen.getAllByRole('button', { name: /Create Return/i })[0]);
+    fireEvent.change(await screen.findByPlaceholderText(/Completed sale ID/i), { target: { value: 'INV-1' } });
     expect(screen.getByRole('button', { name: /Find Sale/i })).toBeEnabled();
   });
 

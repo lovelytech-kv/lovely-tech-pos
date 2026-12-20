@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 // @ts-expect-error node:fs is available at test runtime; the app build does not include @types/node.
 import { readFileSync } from 'node:fs';
 
@@ -27,12 +27,15 @@ const invokeMock = vi.mocked(invoke);
 const listenMock = vi.mocked(listen);
 
 type MaximizedHandler = (event: { payload: boolean }) => void;
+type VoidHandler = () => void;
 let maximizedHandlers: MaximizedHandler[] = [];
+let closeRequestedHandlers: VoidHandler[] = [];
 
 beforeEach(() => {
   vi.clearAllMocks();
   mockShopName = 'Test Shop';
   maximizedHandlers = [];
+  closeRequestedHandlers = [];
   invokeMock.mockImplementation(async (command: string) => {
     if (command === 'window_is_maximized') return false;
     if (command === 'window_toggle_maximize') return true;
@@ -41,6 +44,9 @@ beforeEach(() => {
   listenMock.mockImplementation(async (event: string, handler: unknown) => {
     if (event === 'window-maximized-changed') {
       maximizedHandlers.push(handler as MaximizedHandler);
+    }
+    if (event === 'window-close-requested') {
+      closeRequestedHandlers.push(handler as VoidHandler);
     }
     return () => {};
   });
@@ -93,12 +99,48 @@ describe('Chunk 10b — TitleBar', () => {
     expect(await screen.findByRole('button', { name: 'Restore' })).toBeInTheDocument();
   });
 
-  it('calls window_close when Close is clicked (one-shot, no confirm)', async () => {
+  it('prompts with an in-app confirm dialog before calling window_close (one-shot on confirm)', async () => {
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<TitleBar />);
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('window_close'));
+
+    const dialog = await screen.findByRole('alertdialog', { name: 'Close Test Shop?' });
+    expect(dialog).toBeInTheDocument();
+    expect(invokeMock).not.toHaveBeenCalledWith('window_close');
     expect(confirmSpy).not.toHaveBeenCalled();
+
+    // Cancel dismisses without closing.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(invokeMock).not.toHaveBeenCalledWith('window_close');
+
+    // Escape also dismisses without closing.
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await screen.findByRole('alertdialog', { name: 'Close Test Shop?' });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(invokeMock).not.toHaveBeenCalledWith('window_close');
+
+    // Confirm calls window_close exactly once even on double click.
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    const confirmDialog = await screen.findByRole('alertdialog', { name: 'Close Test Shop?' });
+    const confirmBtn = within(confirmDialog).getByRole('button', { name: 'Close' });
+    fireEvent.click(confirmBtn);
+    fireEvent.click(confirmBtn);
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('window_close'));
+    const closeCalls = invokeMock.mock.calls.filter(([cmd]) => cmd === 'window_close');
+    expect(closeCalls).toHaveLength(1);
+  });
+
+  it('opens the close confirm dialog when window-close-requested event fires (e.g. Alt+F4)', async () => {
+    render(<TitleBar />);
+    await waitFor(() => expect(listenMock).toHaveBeenCalledWith('window-close-requested', expect.any(Function)));
+    expect(closeRequestedHandlers.length).toBeGreaterThan(0);
+
+    act(() => closeRequestedHandlers[0]());
+    const dialog = await screen.findByRole('alertdialog', { name: 'Close Test Shop?' });
+    expect(dialog).toBeInTheDocument();
+    expect(invokeMock).not.toHaveBeenCalledWith('window_close');
   });
 
   it('updates the maximize icon when window-maximized-changed fires', async () => {
@@ -119,6 +161,8 @@ describe('Chunk 10b — TitleBar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Minimize' }));
     fireEvent.click(screen.getByRole('button', { name: 'Maximize' }));
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Close Test Shop?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('window_close'));
     expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
   });
