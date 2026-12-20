@@ -213,7 +213,8 @@ test('browser: admin-only navigation is hidden from a cashier account', async ({
   await expect(secondary.getByRole('button', { name: 'Backup' })).toBeVisible();
   await expect(secondary.getByRole('button', { name: 'Settings' })).toBeVisible();
 
-  await page.getByRole('button', { name: /Logout/ }).click();
+  await page.getByRole('button', { name: /User menu for /i }).click();
+  await page.getByRole('menuitem', { name: 'Logout' }).click();
   await expect(page.getByRole('button', { name: 'Login' })).toBeVisible();
   await uiLogin(page, cashier.username, cashier.password);
 
