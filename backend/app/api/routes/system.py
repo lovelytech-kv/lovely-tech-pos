@@ -84,10 +84,10 @@ class AutostartOut(BaseModel):
     registry_backend_present: bool
     client_command: str | None = None
     backend_command: str | None = None
-    # Chunk 30a — SERVER backend is registered through Task Scheduler.
+    # Legacy diagnostic fields (Chunk 16h uses per-user HKCU\...\Run).
     scheduled_task_present: bool = False
     scheduled_task_name: str | None = None
-    backend_autostart_method: str = "schtasks"
+    backend_autostart_method: str = "hkcu_run"
     task_user: str | None = None
     client_autostart_handled: bool = False
     stored_enabled: bool

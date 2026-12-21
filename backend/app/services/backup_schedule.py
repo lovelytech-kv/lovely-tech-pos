@@ -23,12 +23,15 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.backup.gdrive_folder import validate_folder_path
 from app.models.backup_schedule import BackupScheduleConfig
 from app.models.master import Branch, User
 from app.models.security import AuditLog
 
 DEFAULT_TIMEZONE = "Asia/Colombo"
 DEFAULT_SCHEDULE_TIME = "23:00"
+DEFAULT_SCHEDULE_FREQUENCY = "daily"
+DEFAULT_GDRIVE_SYNC_MODE = "folder"
 DEFAULT_GDRIVE_REMOTE = "gdrive"
 DEFAULT_GDRIVE_FOLDER = "Lovely Tech"
 # Do not hammer a broken backup path: after a failed catch-up attempt wait an
@@ -109,6 +112,53 @@ def validate_folder(value: str) -> str:
     return value
 
 
+def validate_sync_mode(value: str) -> str:
+    mode = (value or "").strip().lower()
+    if mode not in ("folder", "rclone"):
+        raise BackupScheduleError("Google Drive sync mode must be 'folder' or 'rclone'")
+    return mode
+
+
+def validate_frequency(value: str) -> str:
+    freq = (value or "").strip().lower()
+    if freq not in ("daily", "weekly"):
+        raise BackupScheduleError("Schedule frequency must be 'daily' or 'weekly'")
+    return freq
+
+
+def validate_day_of_week(value: int | None) -> int | None:
+    if value is None:
+        return None
+    try:
+        day = int(value)
+    except (TypeError, ValueError):
+        raise BackupScheduleError("Day of week must be an integer between 0 (Monday) and 6 (Sunday)") from None
+    if day < 0 or day > 6:
+        raise BackupScheduleError("Day of week must be between 0 (Monday) and 6 (Sunday)")
+    return day
+
+
+def validate_retention_count(value: int | None) -> int | None:
+    if value is None:
+        return None
+    try:
+        count = int(value)
+    except (TypeError, ValueError):
+        raise BackupScheduleError("Drive retention count must be a whole number (0 to keep all)") from None
+    if count < 0 or count > 365:
+        raise BackupScheduleError("Drive retention count must be between 0 (keep all) and 365")
+    return count
+
+
+def validate_local_path(value: str | None) -> str | None:
+    if value is None or not str(value).strip():
+        return None
+    try:
+        return str(validate_folder_path(value))
+    except ValueError as exc:
+        raise BackupScheduleError(str(exc)) from None
+
+
 def _default_timezone_name() -> str:
     return DEFAULT_TIMEZONE
 
@@ -135,8 +185,13 @@ def get_config(db: Session, branch_id: uuid.UUID | None = None) -> BackupSchedul
         branch_id=branch.id,
         enabled=False,
         schedule_time=DEFAULT_SCHEDULE_TIME,
+        schedule_frequency=DEFAULT_SCHEDULE_FREQUENCY,
+        schedule_day_of_week=None,
         timezone=_default_timezone_name(),
         gdrive_enabled=False,
+        gdrive_sync_mode=DEFAULT_GDRIVE_SYNC_MODE,
+        gdrive_local_path=None,
+        gdrive_retention_count=None,
         gdrive_remote=DEFAULT_GDRIVE_REMOTE,
         gdrive_folder=DEFAULT_GDRIVE_FOLDER,
         updated_at=_now(),
@@ -174,16 +229,31 @@ def update_config(db: Session, payload, user: User | None,
     before = {
         "enabled": config.enabled,
         "schedule_time": config.schedule_time,
+        "schedule_frequency": config.schedule_frequency,
+        "schedule_day_of_week": config.schedule_day_of_week,
         "timezone": config.timezone,
         "gdrive_enabled": config.gdrive_enabled,
+        "gdrive_sync_mode": config.gdrive_sync_mode,
+        "gdrive_local_path": config.gdrive_local_path,
+        "gdrive_retention_count": config.gdrive_retention_count,
         "gdrive_remote": config.gdrive_remote,
         "gdrive_folder": config.gdrive_folder,
     }
 
     if "schedule_time" in data:
         config.schedule_time = validate_schedule_time(data["schedule_time"])
+    if "schedule_frequency" in data:
+        config.schedule_frequency = validate_frequency(data["schedule_frequency"])
+    if "schedule_day_of_week" in data:
+        config.schedule_day_of_week = validate_day_of_week(data["schedule_day_of_week"])
     if "timezone" in data:
         config.timezone = validate_timezone(data["timezone"])
+    if "gdrive_sync_mode" in data:
+        config.gdrive_sync_mode = validate_sync_mode(data["gdrive_sync_mode"])
+    if "gdrive_local_path" in data:
+        config.gdrive_local_path = validate_local_path(data["gdrive_local_path"])
+    if "gdrive_retention_count" in data:
+        config.gdrive_retention_count = validate_retention_count(data["gdrive_retention_count"])
     if "gdrive_remote" in data:
         config.gdrive_remote = validate_remote(data["gdrive_remote"])
     if "gdrive_folder" in data:
@@ -193,11 +263,28 @@ def update_config(db: Session, payload, user: User | None,
     if "gdrive_enabled" in data:
         config.gdrive_enabled = bool(data["gdrive_enabled"])
 
-    # Turning Drive on without a usable remote/folder is a misconfiguration that
-    # would only fail later, at 23:00, with nobody watching. Reject it now.
+    if config.schedule_frequency == "weekly" and config.schedule_day_of_week is None:
+        config.schedule_day_of_week = 6  # default Sunday
+
+    # Turning Drive on without a usable target is a misconfiguration that
+    # would only fail later with nobody watching. Reject it now.
     if config.gdrive_enabled:
-        validate_remote(config.gdrive_remote)
-        validate_folder(config.gdrive_folder)
+        if config.gdrive_sync_mode == "folder":
+            # Only require local path when caller is saving folder mode or already in folder mode
+            # without explicitly passing legacy rclone remote fields.
+            if not (config.gdrive_local_path or "").strip():
+                if "gdrive_remote" in data and "gdrive_local_path" not in data:
+                    # Backwards compatibility for legacy rclone API callers.
+                    config.gdrive_sync_mode = "rclone"
+                    validate_remote(config.gdrive_remote)
+                    validate_folder(config.gdrive_folder)
+                else:
+                    raise BackupScheduleError(
+                        "Google Drive folder path is required before enabling Google Drive backup."
+                    )
+        else:
+            validate_remote(config.gdrive_remote)
+            validate_folder(config.gdrive_folder)
 
     config.updated_at = _now()
     config.updated_by = user.id if user is not None else None
@@ -205,8 +292,13 @@ def update_config(db: Session, payload, user: User | None,
     after = {
         "enabled": config.enabled,
         "schedule_time": config.schedule_time,
+        "schedule_frequency": config.schedule_frequency,
+        "schedule_day_of_week": config.schedule_day_of_week,
         "timezone": config.timezone,
         "gdrive_enabled": config.gdrive_enabled,
+        "gdrive_sync_mode": config.gdrive_sync_mode,
+        "gdrive_local_path": config.gdrive_local_path,
+        "gdrive_retention_count": config.gdrive_retention_count,
         "gdrive_remote": config.gdrive_remote,
         "gdrive_folder": config.gdrive_folder,
     }
@@ -246,6 +338,14 @@ def should_run_now(config: BackupScheduleConfig, now_sri_lanka: datetime) -> boo
         now_local = now_local.replace(tzinfo=_zone(_default_timezone_name()))
     now_local = now_local.astimezone(_zone(config.timezone))
 
+    freq = (getattr(config, "schedule_frequency", "daily") or "daily").lower()
+    if freq == "weekly":
+        target_dow = getattr(config, "schedule_day_of_week", None)
+        if target_dow is None:
+            target_dow = 6  # Sunday default
+        if now_local.weekday() != int(target_dow):
+            return False
+
     if (now_local.hour, now_local.minute) < (target.hour, target.minute):
         return False
 
@@ -278,6 +378,18 @@ def most_recent_scheduled_slot(config: BackupScheduleConfig,
     zone = _zone(config.timezone)
     now_local = _as_utc(now) or _now()
     now_local = now_local.astimezone(zone)
+    freq = (getattr(config, "schedule_frequency", "daily") or "daily").lower()
+    if freq == "weekly":
+        target_dow = getattr(config, "schedule_day_of_week", None)
+        if target_dow is None:
+            target_dow = 6
+        days_back = (now_local.weekday() - int(target_dow)) % 7
+        candidate_date = now_local.date() - timedelta(days=days_back)
+        candidate_slot = datetime.combine(candidate_date, target, tzinfo=zone)
+        if candidate_slot <= now_local:
+            return candidate_slot
+        return candidate_slot - timedelta(days=7)
+
     today_slot = datetime.combine(now_local.date(), target, tzinfo=zone)
     if now_local >= today_slot:
         return today_slot

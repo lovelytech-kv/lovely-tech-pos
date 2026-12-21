@@ -35,6 +35,14 @@ class BackupScheduleConfig(UUIDPrimaryKeyMixin, Base):
     gdrive_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     gdrive_remote: Mapped[str] = mapped_column(String(64), nullable=False, default="gdrive")
     gdrive_folder: Mapped[str] = mapped_column(String(128), nullable=False, default="Lovely Tech")
+    # Chunk 16h — Google Drive for desktop folder sync (default, no OAuth) + schedule options.
+    gdrive_sync_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="folder")
+    gdrive_local_path: Mapped[str | None] = mapped_column(Text)
+    schedule_frequency: Mapped[str] = mapped_column(String(16), nullable=False, default="daily")
+    # 0 = Monday .. 6 = Sunday (used when schedule_frequency == 'weekly').
+    schedule_day_of_week: Mapped[int | None] = mapped_column(Integer)
+    # NULL or 0 = keep all Drive folder copies; N > 0 = keep newest N app copies.
+    gdrive_retention_count: Mapped[int | None] = mapped_column(Integer)
     last_backup_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_backup_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_backup_error: Mapped[str | None] = mapped_column(Text)

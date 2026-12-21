@@ -21,8 +21,13 @@ export type BackupScheduleOut = {
   branch_id: string;
   enabled: boolean;
   schedule_time: string;
+  schedule_frequency?: 'daily' | 'weekly' | string;
+  schedule_day_of_week?: number | null;
   timezone: string;
   gdrive_enabled: boolean;
+  gdrive_sync_mode?: 'folder' | 'rclone' | string;
+  gdrive_local_path?: string | null;
+  gdrive_retention_count?: number | null;
   gdrive_remote: string;
   gdrive_folder: string;
   last_backup_at?: string | null;
@@ -40,6 +45,10 @@ export type BackupScheduleOut = {
 export type GDriveStatusOut = {
   configured: boolean;
   rclone_installed: boolean;
+  sync_mode?: 'folder' | 'rclone' | string;
+  local_path?: string | null;
+  retention_count?: number | null;
+  suggested_paths?: string[];
   remote?: string | null;
   folder?: string | null;
   last_upload_at?: string | null;
@@ -121,9 +130,14 @@ export type BackupStatusPlus = {
     enabled?: boolean;
     auto_enabled?: boolean;
     schedule_time?: string;
+    schedule_frequency?: 'daily' | 'weekly' | string;
+    schedule_day_of_week?: number | null;
     timezone?: string;
     gdrive_enabled?: boolean;
     gdrive_configured?: boolean;
+    gdrive_sync_mode?: 'folder' | 'rclone' | string;
+    gdrive_local_path?: string | null;
+    gdrive_retention_count?: number | null;
     gdrive_remote?: string;
     gdrive_folder?: string;
     last_backup_at?: string | null;
@@ -214,11 +228,15 @@ export function formatZonedDateTime(value?: string | null, timezone = 'Asia/Colo
   }
 }
 
-/** "Today 23:00" / "Tomorrow 23:00" in the shop timezone (display only). */
+const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+/** "Today 23:00" / "Tomorrow 23:00" / "Sunday 23:00" in the shop timezone (display only). */
 export function nextScheduledRunLabel(
   scheduleTime: string,
   timezone: string,
   now: Date = new Date(),
+  frequency: string = 'daily',
+  dayOfWeek?: number | null,
 ): string {
   const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec((scheduleTime || '').trim());
   if (!match) return '—';
@@ -251,10 +269,20 @@ export function nextScheduledRunLabel(
   const minute = Number(parts.minute);
   const nowMinutes = hour * 60 + minute;
   const targetMinutes = targetHour * 60 + targetMinute;
+  const hhmm = `${String(targetHour).padStart(2, '0')}:${String(targetMinute).padStart(2, '0')}`;
+  if ((frequency || 'daily').toLowerCase() === 'weekly') {
+    const targetDow = dayOfWeek == null ? 6 : Math.max(0, Math.min(6, Number(dayOfWeek)));
+    const localDateUtc = new Date(Date.UTC(year, month - 1, day));
+    const currentDow = (localDateUtc.getUTCDay() + 6) % 7; // 0=Mon .. 6=Sun
+    let delta = (targetDow - currentDow + 7) % 7;
+    if (delta === 0 && targetMinutes <= nowMinutes) delta = 7;
+    if (delta === 0) return `Today ${hhmm}`;
+    if (delta === 1) return `Tomorrow ${hhmm}`;
+    return `${DAY_NAMES[targetDow]} ${hhmm}`;
+  }
   const dayOffset = targetMinutes > nowMinutes ? 0 : 1;
   const date = new Date(Date.UTC(year, month - 1, day + dayOffset));
   const isoDate = date.toISOString().slice(0, 10);
-  const hhmm = `${String(targetHour).padStart(2, '0')}:${String(targetMinute).padStart(2, '0')}`;
   if (dayOffset === 0) return `Today ${hhmm}`;
   if (dayOffset === 1) return `Tomorrow ${hhmm}`;
   return `${isoDate} ${hhmm}`;

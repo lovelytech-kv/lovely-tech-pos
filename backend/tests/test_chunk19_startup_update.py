@@ -186,9 +186,8 @@ def test_corrupt_prefs_fall_back_to_disabled(temp_prefs):
     assert machine_prefs.read_prefs()["autostart_enabled"] is False
 
 
-def test_set_autostart_creates_scheduled_task_and_removes_legacy_registry(temp_prefs, monkeypatch):
-    """Chunk 30a — SERVER backend is a schtasks ONLOGON task, not HKCU Run."""
-    task: dict[str, object] = {"present": False, "command": None}
+def test_set_autostart_uses_hkcu_run_without_elevated_schtasks(temp_prefs, monkeypatch):
+    """Chunk 16h — per-user HKCU Run is used for standard Windows users (no Access Denied)."""
     created: list[str] = []
     task_deletes: list[str] = []
     registry: dict[str, str] = {
@@ -196,22 +195,9 @@ def test_set_autostart_creates_scheduled_task_and_removes_legacy_registry(temp_p
         settings.autostart_backend_value_name: "old-backend",
     }
 
-    def fake_read_task():
-        return (bool(task["present"]), task["command"])  # type: ignore[return-value]
-
-    def fake_create_task(command):
-        task["present"] = True
-        task["command"] = command
-        created.append(command)
-
-    def fake_delete_task():
-        task["present"] = False
-        task["command"] = None
-        task_deletes.append("deleted")
-
-    monkeypatch.setattr(machine_prefs, "read_scheduled_task", fake_read_task)
-    monkeypatch.setattr(machine_prefs, "_create_scheduled_task", fake_create_task)
-    monkeypatch.setattr(machine_prefs, "_delete_scheduled_task", fake_delete_task)
+    monkeypatch.setattr(machine_prefs, "read_scheduled_task", lambda: (False, None))
+    monkeypatch.setattr(machine_prefs, "_create_scheduled_task", lambda cmd: created.append(cmd))
+    monkeypatch.setattr(machine_prefs, "_delete_scheduled_task", lambda: task_deletes.append("deleted"))
     monkeypatch.setattr(
         machine_prefs,
         "read_registry_value",
@@ -219,31 +205,64 @@ def test_set_autostart_creates_scheduled_task_and_removes_legacy_registry(temp_p
     )
     monkeypatch.setattr(machine_prefs, "_set_registry_value", lambda name, cmd: registry.__setitem__(name, cmd))
     monkeypatch.setattr(machine_prefs, "_delete_registry_value", lambda name: registry.pop(name, None))
-    monkeypatch.setattr(machine_prefs, "resolve_backend_command", lambda: '"C:\\Apps\\backend.exe"')
 
+    # Tauri-managed enable: persists preference and removes duplicate legacy entries without schtasks create.
     status = machine_prefs.set_autostart(True, "SERVER", client_autostart_handled=True)
     assert status["enabled"] is True
-    assert status["scheduled_task_present"] is True
-    assert status["backend_autostart_method"] == "schtasks"
-    assert created == ['"C:\\Apps\\backend.exe"']
+    assert status["backend_autostart_method"] == "hkcu_run"
+    assert created == [], "must never invoke elevated schtasks /Create /RL HIGHEST"
     assert settings.autostart_client_value_name not in registry
     assert settings.autostart_backend_value_name not in registry
     assert machine_prefs.read_prefs()["autostart_enabled"] is True
     assert machine_prefs.read_prefs()["client_autostart_handled"] is True
-    assert machine_prefs.read_prefs()["backend_command"] == '"C:\\Apps\\backend.exe"'
 
-    machine_prefs.set_autostart(False, "SERVER", client_autostart_handled=True)
+    # Disable is idempotent and performs best-effort legacy task cleanup.
+    off = machine_prefs.set_autostart(False, "SERVER", client_autostart_handled=True)
+    assert off["enabled"] is False
     assert task_deletes == ["deleted"]
     assert machine_prefs.read_prefs()["autostart_enabled"] is False
-    assert machine_prefs.read_prefs()["backend_command"] is None
+
+    # Re-enable without Tauri writes per-user HKCU Run pointing to POS desktop EXE.
+    re_on = machine_prefs.set_autostart(True, "SERVER", client_autostart_handled=False)
+    assert re_on["enabled"] is True
+    assert re_on["registry_client_present"] is True
+    assert registry[settings.autostart_client_value_name] == '"C:\\Apps\\Lovely Tech POS.exe"'
+    assert settings.autostart_backend_value_name not in registry
+    assert created == []
+
+    # Disable removes only the entry created by this app.
+    machine_prefs.set_autostart(False, "SERVER", client_autostart_handled=False)
+    assert settings.autostart_client_value_name not in registry
+
+
+def test_disable_autostart_ignores_legacy_task_access_denied(temp_prefs, monkeypatch):
+    """If an old elevated task denies deletion for a standard user, toggle OFF still succeeds."""
+    registry: dict[str, str] = {settings.autostart_client_value_name: '"C:\\Apps\\Lovely Tech POS.exe"'}
+
+    monkeypatch.setattr(
+        machine_prefs,
+        "read_scheduled_task",
+        lambda: (_ for _ in ()).throw(machine_prefs.AutostartError("ERROR: Access is denied.")),
+    )
+    monkeypatch.setattr(
+        machine_prefs,
+        "_delete_scheduled_task",
+        lambda: (_ for _ in ()).throw(machine_prefs.AutostartError("ERROR: Access is denied.")),
+    )
+    monkeypatch.setattr(machine_prefs, "read_registry_value", lambda name: (name in registry, registry.get(name)))
+    monkeypatch.setattr(machine_prefs, "_delete_registry_value", lambda name: registry.pop(name, None))
+
+    status = machine_prefs.set_autostart(False, "SERVER", client_autostart_handled=False)
+    assert status["supported"] is True
+    assert status["enabled"] is False
+    assert settings.autostart_client_value_name not in registry
 
 
 def test_set_autostart_client_does_not_create_a_server_task(temp_prefs, monkeypatch):
     created: list[str] = []
-    deleted: list[str] = []
     monkeypatch.setattr(machine_prefs, "read_scheduled_task", lambda: (False, None))
     monkeypatch.setattr(machine_prefs, "_create_scheduled_task", lambda cmd: created.append(cmd))
-    monkeypatch.setattr(machine_prefs, "_delete_scheduled_task", lambda: deleted.append("deleted"))
+    monkeypatch.setattr(machine_prefs, "_delete_scheduled_task", lambda: None)
     monkeypatch.setattr(machine_prefs, "read_registry_value", lambda name: (False, None))
     monkeypatch.setattr(machine_prefs, "_delete_registry_value", lambda name: None)
 
@@ -251,43 +270,19 @@ def test_set_autostart_client_does_not_create_a_server_task(temp_prefs, monkeypa
     assert status["enabled"] is True
     assert status["scheduled_task_present"] is False
     assert created == [], "a CLIENT laptop must not start a second backend on the LAN"
-    assert deleted == ["deleted"]
 
 
-def test_set_autostart_rolls_back_task_on_prefs_failure(temp_prefs, monkeypatch):
-    task: dict[str, object] = {"present": False, "command": None}
+def test_set_autostart_rolls_back_registry_on_prefs_failure(temp_prefs, monkeypatch):
     registry = {settings.autostart_client_value_name: "old-client"}
-    created: list[str] = []
-    deleted: list[str] = []
-
-    def fake_read_task():
-        return (bool(task["present"]), task["command"])  # type: ignore[return-value]
-
-    def fake_create_task(command):
-        task["present"] = True
-        task["command"] = command
-        created.append(command)
-
-    def fake_delete_task():
-        task["present"] = False
-        task["command"] = None
-        deleted.append("deleted")
-
-    monkeypatch.setattr(machine_prefs, "read_scheduled_task", fake_read_task)
-    monkeypatch.setattr(machine_prefs, "_create_scheduled_task", fake_create_task)
-    monkeypatch.setattr(machine_prefs, "_delete_scheduled_task", fake_delete_task)
+    monkeypatch.setattr(machine_prefs, "read_scheduled_task", lambda: (False, None))
     monkeypatch.setattr(machine_prefs, "read_registry_value", lambda name: (name in registry, registry.get(name)))
     monkeypatch.setattr(machine_prefs, "_set_registry_value", lambda name, cmd: registry.__setitem__(name, cmd))
     monkeypatch.setattr(machine_prefs, "_delete_registry_value", lambda name: registry.pop(name, None))
-    monkeypatch.setattr(machine_prefs, "resolve_backend_command", lambda: '"new-backend"')
     monkeypatch.setattr(machine_prefs, "_write_prefs_atomic", lambda prefs: (_ for _ in ()).throw(OSError("disk full")))
 
     with pytest.raises(OSError):
-        machine_prefs.set_autostart(True, "SERVER", client_autostart_handled=True)
+        machine_prefs.set_autostart(True, "SERVER", client_autostart_handled=False)
 
-    # The newly-created task was removed and the legacy Run value restored.
-    assert task["present"] is False
-    assert deleted == ["deleted"]
     assert registry[settings.autostart_client_value_name] == "old-client"
 
 

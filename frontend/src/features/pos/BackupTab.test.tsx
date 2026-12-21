@@ -386,4 +386,65 @@ describe('BackupTab', () => {
     const body = JSON.parse(String((executeCall?.[1] as RequestInit).body));
     expect(body).toMatchObject({ older_than_days: 30, keep_latest_verified: true, admin_password: 'AdminPass1!' });
   });
+
+  it('copies a verified backup to Google Drive folder on Sync Google Drive click', async () => {
+    const original = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === '/backup/gdrive/status') {
+        return { ...gdrive, sync_mode: 'folder', local_path: 'G:\\My Drive\\LovelyTechPOS Backups' };
+      }
+      if (path === '/backup/sync/p3' && init?.method === 'POST') {
+        return { backup_id: 'p3', sync_state: 'SYNCED', remote_path: 'G:\\My Drive\\LovelyTechPOS Backups\\local-only.ltbak' };
+      }
+      return original(path, init);
+    });
+    renderAdminTab();
+    const row = (await screen.findByText('local-only.ltbak')).closest('.backup-data-row') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: 'Sync Google Drive' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith(
+        '/backup/sync/p3',
+        expect.objectContaining({ method: 'POST' }),
+      ),
+    );
+    await waitFor(() =>
+      expect(toastMock.success).toHaveBeenCalledWith(
+        'Backup copied to Google Drive (G:\\My Drive\\LovelyTechPOS Backups\\local-only.ltbak).',
+      ),
+    );
+  });
+
+  it('shows Backup Now to Google Drive button for admins and runs /backup/run-now', async () => {
+    const original = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === '/backup/gdrive/status') {
+        return { ...gdrive, sync_mode: 'folder', local_path: 'G:\\My Drive\\LovelyTechPOS Backups' };
+      }
+      if (path.startsWith('/backup/run-now') && init?.method === 'POST') {
+        return {
+          backup_id: 'new-1',
+          filename: 'manual-20261221.ltbak',
+          state: 'VERIFIED',
+          remote_path: 'G:\\My Drive\\LovelyTechPOS Backups\\manual-20261221.ltbak',
+          upload_ok: true,
+        };
+      }
+      return original(path, init);
+    });
+    renderAdminTab();
+    await screen.findByText('local-synced.ltbak');
+    fireEvent.click(screen.getByRole('button', { name: /Backup Now to Google Drive/i }));
+    await submitPassword('Backup Now');
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith(
+        expect.stringContaining('/backup/run-now?admin_password='),
+        expect.objectContaining({ method: 'POST', skipAuthLogout: true }),
+      ),
+    );
+    await waitFor(() =>
+      expect(toastMock.success).toHaveBeenCalledWith(
+        'Backup verified and copied to Google Drive (manual-20261221.ltbak).',
+      ),
+    );
+  });
 });

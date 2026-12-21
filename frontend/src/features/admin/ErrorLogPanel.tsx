@@ -118,6 +118,7 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
   const [expandedGroups, setExpandedGroups] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
+  const [detailError, setDetailError] = useState('');
   const [filters, setFilters] = useState<Filters>({
     source: '',
     severity: '',
@@ -173,6 +174,7 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
 
   async function openDetail(id: string) {
     setDetailLoading(true);
+    setDetailError('');
     try {
       const row = await api<ErrorLogOut>(`/admin/error-logs/${id}`);
       setDetail(row);
@@ -215,9 +217,10 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
 
   async function resolveOne(row: ErrorLogOut) {
     if (!note.trim()) {
-      onError('A resolution note is required.');
+      setDetailError('A resolution note is required.');
       return;
     }
+    setDetailError('');
     const adminPassword = await modal.prompt({
       title: 'Admin re-authentication',
       message: 'Enter the admin password to resolve this error.',
@@ -237,12 +240,17 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
       await api(`/admin/error-logs/${row.id}/resolve`, {
         method: 'POST',
         body: JSON.stringify({ resolution_note: note.trim(), admin_password: adminPassword }),
+        // Wrong re-auth password returns 401; do not treat it as session expiry.
+        skipAuthLogout: true,
       });
       toast.success('Error marked resolved.');
+      setDetailError('');
       setDetail(null);
       await load(0, false);
     } catch (err) {
-      onError((err as Error).message);
+      const message = (err as Error).message || 'Could not resolve error.';
+      setDetailError(message);
+      onError(message);
     } finally {
       setBusy(false);
     }
@@ -256,7 +264,11 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
       placeholder: 'e.g. fixed in v0.6.3',
       confirmText: 'Continue',
     });
-    if (!noteValue?.trim()) return;
+    if (noteValue === null) return;
+    if (!noteValue.trim()) {
+      onError('A resolution note is required.');
+      return;
+    }
     const adminPassword = await modal.prompt({
       title: 'Admin re-authentication',
       message: 'Enter the admin password to resolve the selected errors.',
@@ -282,6 +294,8 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
             resolution_note: noteValue.trim(),
             admin_password: adminPassword,
           }),
+          // Wrong re-auth password returns 401; do not treat it as session expiry.
+          skipAuthLogout: true,
         },
       );
       toast.success(`${result.resolved_count} error(s) resolved.`);
@@ -681,9 +695,17 @@ export function ErrorLogPanel({ onError }: { onError: (message: string) => void 
                     <textarea
                       value={note}
                       placeholder="What was the cause and what fixed it?"
-                      onChange={(e) => setNote(e.target.value)}
+                      onChange={(e) => {
+                        setNote(e.target.value);
+                        if (detailError) setDetailError('');
+                      }}
                     />
                   </label>
+                  {detailError && (
+                    <div className="error-banner" role="alert">
+                      <span>{detailError}</span>
+                    </div>
+                  )}
                   <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
                     <button type="button" className="btn-secondary" onClick={() => setDetail(null)}>
                       Cancel

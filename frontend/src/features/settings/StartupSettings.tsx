@@ -215,7 +215,10 @@ export function StartupSettings({ isAdmin }: { isAdmin: boolean }) {
       )}
       {isServer && supported && (
         <p className="muted" style={{ margin: '0.6rem 0 0', fontSize: 'var(--text-xs)' }}>
-          Backend startup task: <b>{status.scheduled_task_present ? `registered (${status.scheduled_task_name})` : 'not registered'}</b>.
+          Startup method: <b>Windows user sign-in (no admin required)</b>. Closing the window keeps the server running for LAN clients.
+          {status.scheduled_task_present && status.scheduled_task_name && (
+            <> Legacy task detected: <b>{status.scheduled_task_name}</b>.</>
+          )}
         </p>
       )}
       {!isAdmin && (

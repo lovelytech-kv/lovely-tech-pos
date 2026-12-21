@@ -67,6 +67,7 @@ describe('StartupSettings', () => {
     render(<StartupSettings isAdmin />);
     expect(await screen.findByText(/Starts this POS window when the Windows user signs in/i)).toBeInTheDocument();
     expect(screen.queryByText(/Starts the shop server/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Startup method:/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Backend startup task:/i)).not.toBeInTheDocument();
     delete (window as Window & { __LTPOS_ROLE__?: string }).__LTPOS_ROLE__;
   });

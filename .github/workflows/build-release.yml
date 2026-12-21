@@ -88,6 +88,22 @@ jobs:
           python -m pip install --upgrade pip
           pip install . pyinstaller
 
+      # Chunk 16h — inject short commit SHA into both backend and frontend builds.
+      - name: Prepare build SHA metadata
+        shell: pwsh
+        run: |
+          $shortSha = if ($env:GITHUB_SHA -and $env:GITHUB_SHA.Length -ge 7) {
+            $env:GITHUB_SHA.Substring(0, 7)
+          } else {
+            (git rev-parse --short HEAD).Trim()
+          }
+          if (-not $shortSha) { $shortSha = "dev" }
+          "LTPOS_BUILD_SHA=$shortSha" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "RELEASE_BUILD_SHA=$shortSha" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "VITE_BUILD_SHA=$shortSha" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          @{ build_sha = $shortSha } | ConvertTo-Json -Compress | Set-Content -Path "backend/app/core/build_info.json" -Encoding utf8
+          Write-Host "Prepared build_sha=$shortSha"
+
       - name: Build backend EXE
         working-directory: backend
         run: |

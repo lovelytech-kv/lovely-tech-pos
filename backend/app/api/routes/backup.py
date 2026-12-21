@@ -11,6 +11,13 @@ from app.api.deps import db_session, require_permission, current_user
 from app.backup.auto import create_verified_backup
 from app.backup.drill import run_restore_drill as _run_drill_service
 from app.backup.gdrive import rclone_installed, test_connection as gdrive_test_connection
+from app.backup.gdrive_folder import (
+    copy_backup_to_folder,
+    detect_suggested_gdrive_paths,
+    is_gdrive_configured,
+    prune_old_copies,
+    test_folder as gdrive_test_folder,
+)
 from app.backup.scheduled import BackupAlreadyRunning, run_backup_now
 from app.backup.service import create_postgres_dump, decrypt_backup_file, restore_postgres_backup, sync_backup_to_google_drive, BackupError
 from app.core.config import settings
@@ -32,6 +39,8 @@ from app.schemas.backup import (
     BackupScheduleUpdateIn,
     BackupUploadRetryBulkOut,
     BackupUploadRetryOut,
+    GDriveFolderTestIn,
+    GDriveFolderTestOut,
     GDriveStatusOut,
     GDriveTestOut,
     RestoreDrillRunOut,
@@ -506,13 +515,92 @@ def restore(backup_id:str, confirm:bool=False, admin_password:str|None=None, use
 
 @router.post('/sync/{backup_id}')
 def sync_backup(backup_id:str,user:User=Depends(require_permission('BACKUP_MANAGE')),db:Session=Depends(db_session)):
-    settings=__import__('app.core.config',fromlist=['settings']).settings
-    if not settings.google_drive_rclone_remote: raise HTTPException(400,'Google Drive sync is not configured')
+    cfg=__import__('app.core.config',fromlist=['settings']).settings
     point=db.scalar(select(BackupPoint).where(BackupPoint.id==backup_id,BackupPoint.branch_id==user.branch_id,BackupPoint.state=='VERIFIED',BackupPoint.deleted_at.is_(None)).with_for_update())
     if not point: raise HTTPException(404,'Verified backup point not found')
+
+    config = None
     try:
-        remote=sync_backup_to_google_drive(rclone_bin=settings.rclone_bin,remote=settings.google_drive_rclone_remote,remote_path=settings.google_drive_backup_path,local_file=Path(point.storage_target)/point.filename)
-        point.remote_path=remote; point.sync_state='SYNCED'; point.failure_reason=None; db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='BACKUP_SYNCED',entity_type='BACKUP_POINT',entity_id=point.id,timestamp=datetime.now(timezone.utc),after_json={'remote_path':remote},source_transaction_id=point.id)); db.commit()
+        config = get_config(db, branch_id=user.branch_id)
+    except BackupScheduleError:
+        config = None
+
+    local_file = Path(point.storage_target) / point.filename
+
+    # Chunk 16h — preferred: Google Drive for desktop folder sync (no OAuth/rclone needed).
+    if config is not None and (config.gdrive_sync_mode or 'folder').lower() == 'folder' and (config.gdrive_local_path or '').strip():
+        now = datetime.now(timezone.utc)
+        ok, dest_path, error = copy_backup_to_folder(local_file, config.gdrive_local_path)
+        if ok:
+            if config.gdrive_retention_count and int(config.gdrive_retention_count) > 0:
+                prune_old_copies(
+                    config.gdrive_local_path,
+                    int(config.gdrive_retention_count),
+                    protected_filename=point.filename,
+                )
+            point.remote_path = dest_path
+            point.sync_state = 'SYNCED'
+            point.failure_reason = None
+            queue = db.scalar(select(BackupUploadQueue).where(BackupUploadQueue.backup_point_id == point.id))
+            if queue is None:
+                queue = BackupUploadQueue(
+                    backup_point_id=point.id,
+                    branch_id=user.branch_id,
+                    status='SUCCESS',
+                    attempts=1,
+                    next_attempt_at=now,
+                    remote_path=dest_path,
+                    remote_sha256=point.sha256,
+                    last_error=None,
+                )
+                db.add(queue)
+            else:
+                queue.status = 'SUCCESS'
+                queue.remote_path = dest_path
+                queue.remote_sha256 = point.sha256
+                queue.last_error = None
+                queue.updated_at = now
+            config.last_upload_at = now
+            config.last_upload_success_at = now
+            config.last_upload_error = None
+            config.updated_at = now
+            db.add(AuditLog(
+                branch_id=user.branch_id,
+                actor_user_id=user.id,
+                action_type='BACKUP_SYNCED',
+                entity_type='BACKUP_POINT',
+                entity_id=point.id,
+                timestamp=now,
+                after_json={'remote_path': dest_path, 'method': 'folder'},
+                source_transaction_id=point.id,
+            ))
+            db.commit()
+            return {'backup_id': str(point.id), 'sync_state': point.sync_state, 'remote_path': dest_path}
+        point.sync_state = 'PENDING_SYNC'
+        point.failure_reason = (error or 'Copy failed')[:2000]
+        config.last_upload_at = now
+        config.last_upload_error = (error or 'Copy failed')[:2000]
+        config.updated_at = now
+        db.commit()
+        raise HTTPException(500, f'Google Drive copy failed: {error}')
+
+    # Legacy rclone fallback.
+    rclone_remote = None
+    rclone_folder = cfg.google_drive_backup_path
+    if config is not None and (config.gdrive_sync_mode or '').lower() == 'rclone' and (config.gdrive_remote or '').strip():
+        rclone_remote = config.gdrive_remote
+        rclone_folder = config.gdrive_folder or cfg.google_drive_backup_path
+    elif cfg.google_drive_rclone_remote:
+        rclone_remote = cfg.google_drive_rclone_remote
+
+    if not rclone_remote:
+        raise HTTPException(
+            400,
+            'Google Drive folder is not configured. Open Backup Settings below to set your Google Drive folder path.',
+        )
+    try:
+        remote=sync_backup_to_google_drive(rclone_bin=cfg.rclone_bin,remote=rclone_remote,remote_path=rclone_folder,local_file=local_file)
+        point.remote_path=remote; point.sync_state='SYNCED'; point.failure_reason=None; db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='BACKUP_SYNCED',entity_type='BACKUP_POINT',entity_id=point.id,timestamp=datetime.now(timezone.utc),after_json={'remote_path':remote,'method':'rclone'},source_transaction_id=point.id)); db.commit()
         return {'backup_id':str(point.id),'sync_state':point.sync_state,'remote_path':remote}
     except Exception as exc:
         point.sync_state='PENDING_SYNC'; point.failure_reason=str(exc)[:2000]; db.commit(); raise HTTPException(500,f'Google Drive sync failed: {exc}')
@@ -547,6 +635,53 @@ def put_backup_schedule(payload: BackupScheduleUpdateIn,
     except BackupScheduleError as exc:
         db.rollback()
         raise HTTPException(400, str(exc))
+    return BackupScheduleOut.model_validate(config)
+
+
+@router.post('/gdrive/test-folder', response_model=GDriveFolderTestOut)
+def test_gdrive_folder(payload: GDriveFolderTestIn,
+                       user: User = Depends(require_permission('BACKUP_MANAGE')),
+                       db: Session = Depends(db_session)):
+    """Verify a local Google Drive for desktop folder exists and is writable."""
+    _require_admin(user)
+    _require_server_role(db)
+    ok, normalized, error = gdrive_test_folder(payload.path)
+    return GDriveFolderTestOut(ok=ok, path=normalized, error=error)
+
+
+@router.post('/gdrive/disconnect', response_model=BackupScheduleOut)
+def disconnect_gdrive(admin_password: str | None = None,
+                      user: User = Depends(require_permission('BACKUP_MANAGE')),
+                      db: Session = Depends(db_session)):
+    """Clear the Google Drive backup link without deleting any remote/local files."""
+    require_admin_reauth(user=user, password=admin_password, db=db,
+                         action='disconnect Google Drive backup')
+    _require_server_role(db)
+    try:
+        config = get_config(db, branch_id=user.branch_id)
+    except BackupScheduleError as exc:
+        raise HTTPException(400, str(exc))
+    before = {
+        'gdrive_enabled': config.gdrive_enabled,
+        'gdrive_sync_mode': config.gdrive_sync_mode,
+        'gdrive_local_path': config.gdrive_local_path,
+    }
+    config.gdrive_enabled = False
+    config.gdrive_local_path = None
+    config.updated_at = datetime.now(timezone.utc)
+    config.updated_by = user.id
+    db.add(AuditLog(
+        branch_id=user.branch_id,
+        actor_user_id=user.id,
+        action_type='BACKUP_GDRIVE_DISCONNECTED',
+        entity_type='BACKUP_SCHEDULE',
+        entity_id=config.id,
+        timestamp=datetime.now(timezone.utc),
+        before_json=before,
+        after_json={'gdrive_enabled': False, 'gdrive_local_path': None},
+    ))
+    db.commit()
+    db.refresh(config)
     return BackupScheduleOut.model_validate(config)
 
 
@@ -587,8 +722,12 @@ def gdrive_status(user: User = Depends(require_permission('BACKUP_MANAGE')),
     except BackupScheduleError as exc:
         raise HTTPException(400, str(exc))
     return GDriveStatusOut(
-        configured=bool(config.gdrive_enabled and (config.gdrive_remote or '').strip()),
+        configured=is_gdrive_configured(config),
         rclone_installed=rclone_installed(settings.rclone_bin),
+        sync_mode=(config.gdrive_sync_mode or 'folder'),
+        local_path=config.gdrive_local_path,
+        retention_count=config.gdrive_retention_count,
+        suggested_paths=detect_suggested_gdrive_paths(),
         remote=config.gdrive_remote,
         folder=config.gdrive_folder,
         last_upload_at=config.last_upload_at,
@@ -630,8 +769,14 @@ def backup_status_plus(user: User = Depends(current_user), db: Session = Depends
             'configured': True,
             'enabled': config.enabled,
             'schedule_time': config.schedule_time,
+            'schedule_frequency': config.schedule_frequency or 'daily',
+            'schedule_day_of_week': config.schedule_day_of_week,
             'timezone': config.timezone,
             'gdrive_enabled': config.gdrive_enabled,
+            'gdrive_configured': is_gdrive_configured(config),
+            'gdrive_sync_mode': config.gdrive_sync_mode or 'folder',
+            'gdrive_local_path': config.gdrive_local_path,
+            'gdrive_retention_count': config.gdrive_retention_count,
             'gdrive_remote': config.gdrive_remote,
             'gdrive_folder': config.gdrive_folder,
             'last_backup_at': config.last_backup_at,
@@ -654,7 +799,7 @@ def backup_status_plus(user: User = Depends(current_user), db: Session = Depends
             # Chunk 18b - safe read-only dashboard fields for cashiers. No local
             # paths, remote names or raw error text are exposed.
             'auto_enabled': config.enabled,
-            'gdrive_configured': bool(config.gdrive_enabled and (config.gdrive_remote or '').strip()),
+            'gdrive_configured': is_gdrive_configured(config),
             'last_upload_success_at': config.last_upload_success_at,
             'upload_failed': counts.failed,
             'upload_abandoned': counts.abandoned,
