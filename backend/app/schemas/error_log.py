@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 Source = Literal['FRONTEND', 'BACKEND']
 Severity = Literal['ERROR', 'FATAL', 'WARN']
@@ -61,11 +61,27 @@ class ErrorLogResolveIn(BaseModel):
     resolution_note: str = Field(min_length=1, max_length=2000)
     admin_password: str | None = Field(default=None, max_length=200)
 
+    @field_validator('resolution_note')
+    @classmethod
+    def _non_blank_note(cls, value: str) -> str:
+        cleaned = (value or '').strip()
+        if not cleaned:
+            raise ValueError('Resolution note is required')
+        return cleaned
+
 
 class ErrorLogBulkResolveIn(BaseModel):
     ids: list[UUID] = Field(min_length=1, max_length=200)
     resolution_note: str = Field(min_length=1, max_length=2000)
     admin_password: str | None = Field(default=None, max_length=200)
+
+    @field_validator('resolution_note')
+    @classmethod
+    def _non_blank_note(cls, value: str) -> str:
+        cleaned = (value or '').strip()
+        if not cleaned:
+            raise ValueError('Resolution note is required')
+        return cleaned
 
 
 class ErrorLogResolveOut(BaseModel):

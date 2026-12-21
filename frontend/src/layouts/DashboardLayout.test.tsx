@@ -140,6 +140,13 @@ describe('Chunk 13c — DashboardLayout top bar', () => {
     const darkBtn = screen.getByRole('button', { name: 'Dark' });
     expect(lightBtn).toHaveAttribute('aria-pressed', 'true');
     expect(darkBtn).toHaveAttribute('aria-pressed', 'false');
+    // Top bar theme toggle is icon-only (no text labels).
+    expect(lightBtn.textContent?.trim()).toBe('');
+    expect(systemBtn.textContent?.trim()).toBe('');
+    expect(darkBtn.textContent?.trim()).toBe('');
+    expect(lightBtn).toHaveAttribute('title', 'Light');
+    expect(systemBtn).toHaveAttribute('title', 'System');
+    expect(darkBtn).toHaveAttribute('title', 'Dark');
 
     fireEvent.click(darkBtn);
     expect(darkBtn).toHaveAttribute('aria-pressed', 'true');

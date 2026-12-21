@@ -121,8 +121,8 @@ def test_status_plus_gives_cashiers_safe_gdrive_fields(rollback_db, monkeypatch)
     _queue(db, point, branch.id)
     config = BackupScheduleConfig(
         branch_id=branch.id, enabled=False, schedule_time="23:00",
-        timezone="Asia/Colombo", gdrive_enabled=True, gdrive_remote="gdrive",
-        gdrive_folder="Lovely Tech",
+        timezone="Asia/Colombo", gdrive_enabled=True, gdrive_sync_mode="rclone",
+        gdrive_remote="gdrive", gdrive_folder="Lovely Tech",
         last_upload_error="Google Drive authorization expired",
     )
     db.add(config)

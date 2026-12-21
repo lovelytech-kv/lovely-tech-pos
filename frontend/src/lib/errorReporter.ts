@@ -88,7 +88,9 @@ function buildContext(extra?: Record<string, unknown>): Record<string, unknown> 
   const env = import.meta.env as Record<string, unknown>;
   return {
     route: typeof window !== 'undefined' ? window.location.pathname : null,
-    build_sha: typeof env.VITE_BUILD_SHA === 'string' ? env.VITE_BUILD_SHA : 'unknown',
+    build_sha: (typeof env.VITE_BUILD_SHA === 'string' && env.VITE_BUILD_SHA.trim())
+      ? env.VITE_BUILD_SHA.trim()
+      : 'dev',
     browser_ua: typeof navigator !== 'undefined' ? navigator.userAgent : null,
     user_id: currentUserId(),
     ...(extra ? (sanitizeLogContext(extra) as Record<string, unknown>) : {}),

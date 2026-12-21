@@ -111,7 +111,35 @@ describe('ErrorLogPanel', () => {
     const body = JSON.parse(String(call?.[1]?.body));
     expect(body.resolution_note).toBe('Patched login guard');
     expect(body.admin_password).toBe('admin-password');
+    expect(call?.[1]?.skipAuthLogout).toBe(true);
     expect(promptMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'password' }));
+  });
+
+  it('shows resolve errors inside the detail modal without closing it', async () => {
+    apiMock.mockImplementation(async (path: string) => {
+      if (path === '/admin/error-logs/stats') return stats;
+      if (path.startsWith('/admin/error-logs?')) {
+        return { total: 1, limit: 50, offset: 0, items: [unresolvedRow] };
+      }
+      if (path === '/admin/error-logs/err-1') return unresolvedRow;
+      if (path === '/admin/error-logs/err-1/resolve') {
+        throw new Error('Incorrect admin password');
+      }
+      throw new Error(`unexpected api call: ${path}`);
+    });
+    promptMock.mockResolvedValueOnce('wrong');
+    confirmMock.mockResolvedValueOnce(true);
+    const onError = vi.fn();
+    const user = userEvent.setup();
+    render(<ErrorLogPanel onError={onError} />);
+
+    await screen.findByText('Cannot read property x of undefined');
+    await user.click(screen.getByRole('button', { name: 'View' }));
+    await user.type(await screen.findByLabelText('Resolution note (required)'), 'Fixed issue');
+    await user.click(screen.getByRole('button', { name: 'Resolve' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Incorrect admin password');
+    expect(screen.getByRole('dialog', { name: 'Error detail' })).toBeInTheDocument();
   });
 
   it('deletes only after the cleanup confirmation', async () => {

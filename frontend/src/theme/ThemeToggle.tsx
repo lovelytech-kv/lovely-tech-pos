@@ -16,6 +16,8 @@ type ThemeToggleProps = {
 /**
  * Segmented Light / System / Dark control matching Settings -> Appearance.
  * Shares state directly through ThemeProvider so header and Settings stay in sync.
+ * Top bar uses `compact` mode: icons only (Sun / half-circle System / Moon) with
+ * accessible aria-label, title, and aria-pressed semantics.
  */
 export function ThemeToggle({ compact = false }: ThemeToggleProps) {
   const { theme, setTheme } = useTheme();
@@ -35,11 +37,11 @@ export function ThemeToggle({ compact = false }: ThemeToggleProps) {
             className={`header-theme-btn${active ? ' selected' : ''}`}
             aria-pressed={active}
             aria-label={option.label}
-            title={`Theme: ${option.label}`}
+            title={option.label}
             onClick={() => setTheme(option.value)}
           >
-            <Icon name={option.icon} size={compact ? 14 : 15} />
-            <span className="header-theme-label">{option.label}</span>
+            <Icon name={option.icon} size={compact ? 16 : 15} />
+            {!compact && <span className="header-theme-label">{option.label}</span>}
           </button>
         );
       })}

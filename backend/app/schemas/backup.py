@@ -14,8 +14,13 @@ from pydantic import BaseModel, ConfigDict, Field
 class BackupScheduleUpdateIn(BaseModel):
     enabled: bool | None = None
     schedule_time: str | None = Field(default=None, description="HH:MM, shop-local 24h time")
+    schedule_frequency: str | None = Field(default=None, description="daily | weekly")
+    schedule_day_of_week: int | None = Field(default=None, ge=0, le=6, description="0=Mon .. 6=Sun")
     timezone: str | None = None
     gdrive_enabled: bool | None = None
+    gdrive_sync_mode: str | None = Field(default=None, description="folder | rclone")
+    gdrive_local_path: str | None = Field(default=None, max_length=1000)
+    gdrive_retention_count: int | None = Field(default=None, ge=0, le=365)
     gdrive_remote: str | None = None
     gdrive_folder: str | None = None
     admin_password: str | None = Field(default=None, description="Admin re-auth, never stored")
@@ -28,8 +33,13 @@ class BackupScheduleOut(BaseModel):
     branch_id: UUID
     enabled: bool
     schedule_time: str
+    schedule_frequency: str = "daily"
+    schedule_day_of_week: int | None = None
     timezone: str
     gdrive_enabled: bool
+    gdrive_sync_mode: str = "folder"
+    gdrive_local_path: str | None = None
+    gdrive_retention_count: int | None = None
     gdrive_remote: str
     gdrive_folder: str
     last_backup_at: datetime | None = None
@@ -42,6 +52,16 @@ class BackupScheduleOut(BaseModel):
     last_scheduled_slot_at: datetime | None = None
     updated_at: datetime | None = None
     updated_by: UUID | None = None
+
+
+class GDriveFolderTestIn(BaseModel):
+    path: str = Field(min_length=1, max_length=1000)
+
+
+class GDriveFolderTestOut(BaseModel):
+    ok: bool
+    path: str | None = None
+    error: str | None = None
 
 
 class GDriveTestOut(BaseModel):
@@ -61,6 +81,10 @@ class UploadQueueCounts(BaseModel):
 class GDriveStatusOut(BaseModel):
     configured: bool
     rclone_installed: bool
+    sync_mode: str = "folder"
+    local_path: str | None = None
+    retention_count: int | None = None
+    suggested_paths: list[str] = Field(default_factory=list)
     remote: str | None = None
     folder: str | None = None
     last_upload_at: datetime | None = None

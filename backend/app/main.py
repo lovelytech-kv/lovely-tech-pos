@@ -10,6 +10,7 @@ from psycopg import errors as psycopg_errors
 from sqlalchemy.exc import DataError
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
+from app.core.build_info import get_build_sha
 from app.core.env_bootstrap import RELEASE_APP_VERSION
 from app.api.router import api_router
 from app.api.routes.discovery import router as discovery_router
@@ -35,22 +36,9 @@ log = logging.getLogger("app.startup")
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-def _get_git_sha() -> str | None:
-    """Short commit hash of the running checkout, or None when unavailable."""
-    try:
-        return subprocess.check_output(
-            ["git", "rev-parse", "--short", "HEAD"],
-            cwd=REPO_ROOT,
-            stderr=subprocess.DEVNULL,
-            timeout=2,
-        ).decode().strip() or None
-    except Exception:
-        return None
-
-
-# Exposed on /health so an operator can confirm a restart actually loaded the
-# new code (e.g. after a merge/deploy).
-BUILD_SHA = os.getenv("LTPOS_BUILD_SHA") or _get_git_sha() or "unknown"
+# Exposed on /health and error log context so an operator can confirm the exact
+# build running (e.g. after a release/deploy).
+BUILD_SHA = get_build_sha()
 
 
 async def _pending_backup_sync_loop() -> None:

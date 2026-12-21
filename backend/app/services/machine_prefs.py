@@ -1,24 +1,29 @@
-"""Chunk 19 / 30a — per-machine preferences and Windows autostart.
+"""Chunk 19 / 30a / 16h — per-machine preferences and Windows autostart.
 
 Autostart is a property of one physical laptop, never of the shop database:
 a CLIENT laptop may start on login while the SERVER does not, and vice versa.
 The preference therefore lives in ``C:\\ProgramData\\LovelyTechPOS\\machine_prefs.json``
 (override with ``LTPOS_MACHINE_PREFS_FILE`` for tests/deployments).
 
-Chunk 30a split the two autostart mechanisms:
+Chunk 16h fix:
+Prior versions registered the SERVER backend with ``schtasks.exe /SC ONLOGON /RL HIGHEST``,
+which fails with ``ERROR: Access is denied.`` (HTTP 503) for standard (non-admin) Windows
+users. On Windows, the Tauri desktop app starts the bundled backend automatically on launch
+and keeps the SERVER backend running on window close (Chunk 14). Both SERVER and CLIENT
+therefore use a per-user ``HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run`` entry
+pointing to the POS desktop executable — no admin elevation required:
 
-* The **SERVER backend** is registered through Windows Task Scheduler with
-  ``schtasks.exe`` (``/SC ONLOGON /RL HIGHEST``). HKCU\\...\\Run is wrong when
-  the backend runs as SYSTEM, because HKCU then points at SYSTEM's profile
-  instead of the shop owner's.
-* The **CLIENT desktop app** owns its own startup entry via Tauri's
-  ``tauri-plugin-autostart`` (frontend invoke). The backend API only persists
-  the per-machine preference and removes legacy Run values it wrote in Chunk 19.
+* When running inside the Tauri desktop shell (``client_autostart_handled=True``),
+  ``tauri-plugin-autostart`` owns the per-user Run entry; the backend persists the
+  preference and performs best-effort cleanup of legacy entries without touching
+  elevated Task Scheduler tasks.
+* When running outside Tauri (browser/dev/API), the backend writes the per-user
+  ``HKCU\\...\\Run`` value pointing to the POS desktop executable (never the backend
+  helper).
 
 No third-party Python dependency is required: ``subprocess`` and ``winreg`` are
-standard library. Writes are transactional in the sense that the previous task,
-registry values and preference file are restored if the preference file cannot
-be persisted.
+standard library. Writes are transactional in the sense that the previous registry
+values and preference file are restored if the preference file cannot be persisted.
 """
 from __future__ import annotations
 
@@ -317,6 +322,70 @@ def _quote(path: str) -> str:
     return f'"{path}"'
 
 
+def _registry_exe_candidates() -> list[Path]:
+    """Best-effort lookup of installed POS desktop EXE from Windows registry."""
+    found: list[Path] = []
+    if os.name != "nt":
+        return found
+    try:
+        winreg = _winreg()
+    except AutostartError:
+        return found
+
+    app_path_keys = (
+        r"Software\Microsoft\Windows\CurrentVersion\App Paths\Lovely Tech POS.exe",
+        r"Software\Microsoft\Windows\CurrentVersion\App Paths\lovely-tech-pos.exe",
+    )
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        for subkey in app_path_keys:
+            try:
+                with winreg.OpenKey(hive, subkey, 0, winreg.KEY_READ) as key:
+                    value, _kind = winreg.QueryValueEx(key, None)
+                    if value:
+                        found.append(Path(str(value).strip().strip('"')))
+            except OSError:
+                continue
+
+        uninstall_root = r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
+        try:
+            with winreg.OpenKey(hive, uninstall_root, 0, winreg.KEY_READ) as root:
+                index = 0
+                while True:
+                    try:
+                        child_name = winreg.EnumKey(root, index)
+                        index += 1
+                    except OSError:
+                        break
+                    try:
+                        with winreg.OpenKey(root, child_name, 0, winreg.KEY_READ) as item:
+                            display_name = ""
+                            try:
+                                display_name = str(winreg.QueryValueEx(item, "DisplayName")[0] or "")
+                            except OSError:
+                                continue
+                            if "lovely tech pos" not in display_name.lower():
+                                continue
+                            for val_name in ("DisplayIcon", "InstallLocation"):
+                                try:
+                                    raw_val = str(winreg.QueryValueEx(item, val_name)[0] or "").strip()
+                                except OSError:
+                                    continue
+                                if not raw_val:
+                                    continue
+                                raw_val = raw_val.split(",", 1)[0].strip().strip('"')
+                                candidate = Path(raw_val)
+                                if val_name == "InstallLocation":
+                                    found.append(candidate / "Lovely Tech POS.exe")
+                                    found.append(candidate / "lovely-tech-pos.exe")
+                                else:
+                                    found.append(candidate)
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return found
+
+
 def resolve_client_command() -> str:
     configured = (settings.autostart_client_exe or "").strip()
     candidates: list[Path] = []
@@ -327,16 +396,32 @@ def resolve_client_command() -> str:
         program_files_x86 = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
         local_app_data = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local")))
         repo_root = Path(__file__).resolve().parents[3]
+
+        # Packaged Tauri layout places the backend at <install>/backend/lovely-tech-backend.exe.
+        if getattr(sys, "frozen", False):
+            exe_parent = Path(sys.executable).resolve().parent
+            for root in (exe_parent.parent, exe_parent):
+                candidates.append(root / "Lovely Tech POS.exe")
+                candidates.append(root / "lovely-tech-pos.exe")
+
         candidates.extend([
             program_files / "Lovely Tech POS" / "Lovely Tech POS.exe",
             program_files_x86 / "Lovely Tech POS" / "Lovely Tech POS.exe",
             local_app_data / "Programs" / "Lovely Tech POS" / "Lovely Tech POS.exe",
+            local_app_data / "Lovely Tech POS" / "Lovely Tech POS.exe",
+        ])
+        candidates.extend(_registry_exe_candidates())
+        candidates.extend([
             repo_root / "desktop" / "tauri" / "target" / "release" / "lovely-tech-pos.exe",
+            repo_root / "desktop" / "tauri" / "target" / "debug" / "lovely-tech-pos.exe",
         ])
 
     for candidate in candidates:
-        if candidate.is_file():
-            return _quote(str(candidate.resolve()))
+        try:
+            if candidate.is_file() and candidate.name.lower() != "lovely-tech-backend.exe":
+                return _quote(str(candidate.resolve()))
+        except OSError:
+            continue
 
     if configured:
         # An explicit deployment override is trusted even while the installer is
@@ -381,26 +466,33 @@ def _snapshot(role: str) -> dict[str, Any]:
     registry_error = None
     if supported:
         try:
-            task_present, task_command = read_scheduled_task()
             client_present, client_command = read_registry_value(settings.autostart_client_value_name)
             backend_present, backend_command = read_registry_value(settings.autostart_backend_value_name)
         except AutostartError as exc:
             registry_error = str(exc)
             supported = False
+        # Task Scheduler query is best-effort diagnostics for legacy tasks.
+        # An Access Denied reading an admin-owned task must NOT disable per-user
+        # HKCU\...\Run autostart for standard users.
+        try:
+            task_present, task_command = read_scheduled_task()
+        except AutostartError as exc:
+            log.warning(
+                json.dumps({
+                    "event": "autostart_legacy_task_query_failed",
+                    "error_type": type(exc).__name__,
+                })
+            )
 
     stored = bool(prefs.get("autostart_enabled"))
     client_handled = bool(prefs.get("client_autostart_handled"))
     role = role.upper()
     if not supported:
         enabled = False
-    elif role == "SERVER":
-        # The server is genuinely running at login only when the scheduled task
-        # exists; a stale preference file must not show "Enabled".
-        enabled = stored and task_present and (client_handled or client_present)
     else:
-        # The CLIENT app entry is owned by Tauri (per current user). When Tauri
-        # manages it, the backend trusts the preference; browser-only installs
-        # still fall back to the legacy Run value.
+        # Per-user HKCU\...\Run (or Tauri autostart plugin) launches the POS
+        # desktop executable on sign-in. On SERVER, the desktop app starts the
+        # bundled backend automatically and Chunk 14 keeps it running on close.
         enabled = stored and (client_handled or client_present)
 
     return {
@@ -408,15 +500,14 @@ def _snapshot(role: str) -> dict[str, Any]:
         "supported": supported,
         "platform": "windows" if os.name == "nt" else os.name,
         "machine_role": role,
-        # Legacy Chunk 19 registry values (read-only diagnostics / cleanup).
         "registry_client_present": client_present,
         "registry_backend_present": backend_present,
         "client_command": client_command,
         "backend_command": task_command or backend_command,
-        # Chunk 30a - scheduled-task source of truth for the SERVER backend.
+        # Legacy diagnostic fields retained for API compatibility.
         "scheduled_task_present": task_present,
         "scheduled_task_name": settings.autostart_task_name,
-        "backend_autostart_method": "schtasks",
+        "backend_autostart_method": "hkcu_run",
         "task_user": _task_user() if supported else None,
         "client_autostart_handled": client_handled,
         "stored_enabled": stored,
@@ -427,6 +518,25 @@ def _snapshot(role: str) -> dict[str, Any]:
 
 def get_autostart_status(role: str) -> dict[str, Any]:
     return _snapshot(role)
+
+
+def _delete_legacy_scheduled_task_best_effort() -> None:
+    """Best-effort cleanup of a legacy elevated Task Scheduler entry.
+
+    Never fails a standard user's toggle if Windows refuses to delete an
+    admin-owned task created by an earlier version.
+    """
+    try:
+        _delete_scheduled_task()
+    except AutostartError as exc:
+        log.warning(
+            json.dumps({
+                "event": "autostart_legacy_task_cleanup_failed",
+                "task_name": settings.autostart_task_name,
+                "error_type": type(exc).__name__,
+                "detail": str(exc)[:300],
+            })
+        )
 
 
 def _restore_task(previous_present: bool, previous_command: str | None) -> None:
@@ -447,13 +557,19 @@ def _restore_task(previous_present: bool, previous_command: str | None) -> None:
 def set_autostart(enabled: bool, role: str, client_autostart_handled: bool = False) -> dict[str, Any]:
     """Enable/disable Windows autostart and persist the per-machine preference.
 
-    ``client_autostart_handled`` is sent by the Tauri desktop shell: its
-    autostart plugin owns the current user's Run value, so the backend must not
-    write a duplicate. Browser-only installs leave it false and keep the legacy
-    HKCU fallback.
+    Uses per-user ``HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run``
+    (never elevated ``schtasks /RL HIGHEST``) so standard Windows users can
+    toggle autostart without ``Access is denied``.
 
-    G7 — if the preference file cannot be written the previous task/registry
-    values are restored, so the machine never reports a half-applied state.
+    * ``client_autostart_handled=True``: the Tauri desktop shell owns the
+      per-user Run entry via ``tauri-plugin-autostart``. The backend persists
+      the preference and removes any duplicate legacy backend entries.
+    * ``client_autostart_handled=False``: the backend writes the per-user Run
+      value pointing to the POS desktop executable (idempotent).
+
+    If the preference file cannot be written, the previous registry values and
+    preference file are restored so the machine never reports a half-applied
+    state.
     """
     if os.name != "nt":
         raise AutostartError("Windows autostart is only available on Windows.")
@@ -463,32 +579,26 @@ def set_autostart(enabled: bool, role: str, client_autostart_handled: bool = Fal
         raise AutostartError("Unknown machine role; cannot configure autostart.")
 
     previous_prefs = read_prefs()
-    previous_task = read_scheduled_task()
     previous_client = read_registry_value(settings.autostart_client_value_name)
     previous_backend = read_registry_value(settings.autostart_backend_value_name)
 
     client_command: str | None = None
     backend_command: str | None = None
     try:
-        if enabled and role == "SERVER":
-            backend_command = resolve_backend_command()
-            _create_scheduled_task(backend_command)
-        else:
-            # CLIENT machines must never start a second backend on the LAN; and a
-            # disable removes the task regardless of role.
-            _delete_scheduled_task()
-
         if enabled and not client_autostart_handled:
-            # Browser / legacy fallback: the backend runs as the signed-in user,
-            # so HKCU is the correct hive for this app entry.
             client_command = resolve_client_command()
             _set_registry_value(settings.autostart_client_value_name, client_command)
-        else:
-            # Tauri manages the client entry for the current user.
+        elif enabled and client_autostart_handled:
+            # Tauri manages the current user's Run entry; remove only legacy
+            # entries this backend created so no duplicate copy starts.
             _delete_legacy_registry_values()
+        else:
+            # Disable removes only entries created by this app.
+            _delete_legacy_registry_values()
+            _delete_legacy_scheduled_task_best_effort()
 
-        # Chunk 19 also wrote a backend Run value. Chunk 30a owns the backend via
-        # Task Scheduler, so remove the old value to avoid a duplicate start.
+        # Always remove the legacy backend Run entry so a duplicate backend
+        # helper is never launched separately from the desktop app.
         try:
             _delete_registry_value(settings.autostart_backend_value_name)
         except AutostartError:
@@ -505,7 +615,6 @@ def set_autostart(enabled: bool, role: str, client_autostart_handled: bool = Fal
     except Exception:
         # Best-effort rollback: restore exactly what existed before the attempt.
         try:
-            _restore_task(previous_task[0], previous_task[1])
             if previous_client[0]:
                 _set_registry_value(settings.autostart_client_value_name, previous_client[1] or "")
             else:
@@ -524,7 +633,8 @@ def set_autostart(enabled: bool, role: str, client_autostart_handled: bool = Fal
             "event": "autostart_changed",
             "enabled": bool(enabled),
             "machine_role": role,
-            "method": "schtasks",
+            "method": "hkcu_run",
+            "client_autostart_handled": bool(client_autostart_handled),
         })
     )
     return _snapshot(role)

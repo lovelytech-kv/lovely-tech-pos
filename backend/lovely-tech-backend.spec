@@ -9,6 +9,7 @@ Output: ``backend/dist/lovely-tech-backend/lovely-tech-backend.exe`` (plus the
 ``_internal`` folder). ``dist/`` and ``build/`` are gitignored; binaries are
 never committed.
 """
+import os
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 datas = []
@@ -52,6 +53,8 @@ datas += [
     ("alembic.ini", "."),                            # config next to cwd
     ("app/backup/expected_schema.json", "app/backup"),
 ]
+if os.path.isfile("app/core/build_info.json"):
+    datas += [("app/core/build_info.json", "app/core")]
 
 hiddenimports += [
     "uvicorn.logging",

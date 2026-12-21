@@ -811,10 +811,28 @@
           "type": "character varying(128)"
         },
         {
+          "default": null,
+          "name": "gdrive_local_path",
+          "nullable": true,
+          "type": "text"
+        },
+        {
           "default": "'gdrive'::character varying",
           "name": "gdrive_remote",
           "nullable": false,
           "type": "character varying(64)"
+        },
+        {
+          "default": null,
+          "name": "gdrive_retention_count",
+          "nullable": true,
+          "type": "integer"
+        },
+        {
+          "default": "'folder'::character varying",
+          "name": "gdrive_sync_mode",
+          "nullable": false,
+          "type": "character varying(20)"
         },
         {
           "default": "gen_random_uuid()",
@@ -869,6 +887,18 @@
           "name": "last_upload_success_at",
           "nullable": true,
           "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "schedule_day_of_week",
+          "nullable": true,
+          "type": "integer"
+        },
+        {
+          "default": "'daily'::character varying",
+          "name": "schedule_frequency",
+          "nullable": false,
+          "type": "character varying(16)"
         },
         {
           "default": "'23:00'::character varying",
@@ -939,6 +969,38 @@
           ],
           "ref_table": "users",
           "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "schedule_day_of_week"
+          ],
+          "definition": "CHECK (((schedule_day_of_week IS NULL) OR ((schedule_day_of_week >= 0) AND (schedule_day_of_week <= 6))))",
+          "name": "ck_backup_schedule_day_of_week",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "schedule_frequency"
+          ],
+          "definition": "CHECK (((schedule_frequency)::text = ANY ((ARRAY['daily'::character varying, 'weekly'::character varying])::text[])))",
+          "name": "ck_backup_schedule_frequency",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "gdrive_retention_count"
+          ],
+          "definition": "CHECK (((gdrive_retention_count IS NULL) OR (gdrive_retention_count >= 0)))",
+          "name": "ck_backup_schedule_gdrive_retention",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "gdrive_sync_mode"
+          ],
+          "definition": "CHECK (((gdrive_sync_mode)::text = ANY ((ARRAY['folder'::character varying, 'rclone'::character varying])::text[])))",
+          "name": "ck_backup_schedule_gdrive_sync_mode",
+          "type": "check"
         }
       ],
       "indexes": [

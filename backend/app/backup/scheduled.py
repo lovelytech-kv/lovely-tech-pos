@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session
 
 from app.backup.auto import create_verified_backup
 from app.backup.gdrive import upload_file
+from app.backup.gdrive_folder import copy_backup_to_folder, prune_old_copies
 from app.backup.service import hash_file_streaming
 from app.core.config import settings as default_settings
 from app.db.session import get_session_factory
@@ -459,16 +460,33 @@ class ScheduledBackupRunner:
             except OSError as exc:
                 error = f"Local backup file is unavailable: {_describe(exc)}"
             if error is None:
-                ok, remote_path, error = upload_file(
-                    path,
-                    config.gdrive_remote,
-                    config.gdrive_folder,
-                    local_sha,
-                    created_at=point.created_at,
-                    rclone_bin=self.cfg.rclone_bin,
-                )
-                if not ok:
-                    error = error or "Google Drive upload failed"
+                mode = (getattr(config, "gdrive_sync_mode", "rclone") or "folder").strip().lower()
+                if mode == "folder" and (getattr(config, "gdrive_local_path", None) or "").strip():
+                    ok, remote_path, error = copy_backup_to_folder(
+                        path,
+                        config.gdrive_local_path,
+                    )
+                    if ok:
+                        retention = getattr(config, "gdrive_retention_count", None)
+                        if retention and int(retention) > 0:
+                            prune_old_copies(
+                                config.gdrive_local_path,
+                                int(retention),
+                                protected_filename=path.name,
+                            )
+                    else:
+                        error = error or "Google Drive folder copy failed"
+                else:
+                    ok, remote_path, error = upload_file(
+                        path,
+                        config.gdrive_remote,
+                        config.gdrive_folder,
+                        local_sha,
+                        created_at=point.created_at,
+                        rclone_bin=self.cfg.rclone_bin,
+                    )
+                    if not ok:
+                        error = error or "Google Drive upload failed"
 
         if error is None:
             row.status = "SUCCESS"

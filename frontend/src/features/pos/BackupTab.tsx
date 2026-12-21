@@ -39,6 +39,7 @@ export function BackupTab({ onError, onNavigate, isAdmin = false }: {
   const [gdrive, setGdrive] = useState<GDriveStatusOut | null>(null);
   const [gdriveError, setGdriveError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [driveRunBusy, setDriveRunBusy] = useState(false);
   const [importBusy, setImportBusy] = useState(false);
   const [showPitr, setShowPitr] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -147,11 +148,58 @@ export function BackupTab({ onError, onNavigate, isAdmin = false }: {
   }
 
   async function sync(id: string) {
+    if (!gdrive?.configured) {
+      onError('Google Drive folder is not configured. Set your Google Drive folder in Backup Settings below.');
+      return;
+    }
     try {
-      await api(`/backup/sync/${id}`, { method: 'POST' });
+      const result = await api<{ backup_id: string; sync_state: string; remote_path: string }>(
+        `/backup/sync/${id}`,
+        { method: 'POST', timeoutMs: 60000 },
+      );
+      toast.success(`Backup copied to Google Drive (${result.remote_path}).`);
       await load();
     } catch (exc) {
       onError((exc as Error).message);
+    }
+  }
+
+  async function backupNowToDrive() {
+    if (driveRunBusy || busy || drillRunning) return;
+    if (!gdrive?.configured) {
+      onError('Google Drive folder is not configured. Set your Google Drive folder in Backup Settings below.');
+      return;
+    }
+    const password = await modal.prompt({
+      title: 'Admin re-authentication',
+      message: 'Enter the admin password to create a verified backup and copy it to Google Drive.',
+      placeholder: 'Admin password',
+      confirmText: 'Backup Now',
+      type: 'password',
+    });
+    if (!password) return;
+    try {
+      setDriveRunBusy(true);
+      const result = await api<{
+        backup_id: string;
+        filename: string;
+        remote_path?: string | null;
+        upload_ok?: boolean | null;
+      }>(`/backup/run-now?admin_password=${encodeURIComponent(password)}`, {
+        method: 'POST',
+        timeoutMs: 120000,
+        skipAuthLogout: true,
+      });
+      await load();
+      if (result.upload_ok) {
+        toast.success(`Backup verified and copied to Google Drive (${result.filename}).`);
+      } else {
+        onError(`Local backup ${result.filename} was verified, but copying to Google Drive failed. Check your Google Drive folder.`);
+      }
+    } catch (exc) {
+      onError((exc as Error).message);
+    } finally {
+      setDriveRunBusy(false);
     }
   }
 
@@ -535,19 +583,29 @@ export function BackupTab({ onError, onNavigate, isAdmin = false }: {
           <p className="muted">{gdriveError || 'Google Drive status is unavailable.'}</p>
         ) : !gdrive.configured ? (
           <p>
-            Not configured. Configure Google Drive below in Backup Settings.
+            Not configured. Set your Google Drive for desktop folder below in Backup Settings.
           </p>
         ) : (
           <>
+            {gdrive.local_path && (
+              <p className="muted" style={{ margin: '0.2rem 0', fontSize: 'var(--text-xs)', wordBreak: 'break-all' }}>
+                Folder: <b>{gdrive.local_path}</b>
+              </p>
+            )}
             <p>
-              Last successful upload:{' '}
+              Last copy to Drive:{' '}
               <b>{gdrive.last_upload_success_at ? relativeTime(gdrive.last_upload_success_at) : 'never'}</b>
               {gdrive.last_upload_success_at && (
                 <span className="muted"> · {formatZonedDateTime(gdrive.last_upload_success_at)}</span>
               )}
             </p>
+            {gdrive.last_upload_error && (
+              <p className="backup-upload-error" style={{ margin: '0.2rem 0' }}>{gdrive.last_upload_error}</p>
+            )}
             <small className="muted">
-              Pending {gdrive.queue.pending + gdrive.queue.in_progress} · Failed {gdrive.queue.failed} · Abandoned {gdrive.queue.abandoned}
+              {(gdrive.sync_mode || 'folder') === 'folder'
+                ? 'Copies verified .ltbak files into this folder; Google Drive for desktop uploads them automatically.'
+                : `Pending ${gdrive.queue.pending + gdrive.queue.in_progress} · Failed ${gdrive.queue.failed} · Abandoned ${gdrive.queue.abandoned}`}
             </small>
           </>
         )}
@@ -574,9 +632,20 @@ export function BackupTab({ onError, onNavigate, isAdmin = false }: {
     )}
 
     <div className="button-row backup-toolbar">
-      <button className="btn-primary btn-md" disabled={busy || drillRunning} onClick={create}>
+      <button className="btn-primary btn-md" disabled={busy || driveRunBusy || drillRunning} onClick={create}>
         {busy ? 'Creating verified backup…' : 'Create Verified PostgreSQL Backup'}
       </button>
+      {isAdmin && (
+        <button
+          type="button"
+          className="btn-secondary btn-md"
+          disabled={driveRunBusy || busy || drillRunning}
+          onClick={backupNowToDrive}
+          title={gdrive?.configured ? 'Create a verified backup and copy it to Google Drive' : 'Configure your Google Drive folder in Backup Settings first'}
+        >
+          {driveRunBusy ? <><span className="spinner" /> Backing up to Drive…</> : <><Icon name="cloud-upload" size={15} /> Backup Now to Google Drive</>}
+        </button>
+      )}
       <button
         type="button"
         className="btn-secondary btn-md"
@@ -827,7 +896,7 @@ export function BackupTab({ onError, onNavigate, isAdmin = false }: {
 
     {isAdmin && (
       <div style={{ marginTop: 'var(--space-4)' }}>
-        <BackupSettings />
+        <BackupSettings onSaved={load} />
       </div>
     )}
 
