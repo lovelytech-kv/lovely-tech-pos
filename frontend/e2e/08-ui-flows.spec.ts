@@ -159,8 +159,8 @@ test('browser: create a repair and attach a FIFO part from the Repairs workspace
   await form.getByRole('button', { name: 'Create Repair Job' }).click();
   await expect(form.getByText(/Repair created:/)).toBeVisible();
 
-  await page.locator('.workspace').getByRole('button', { name: 'Refresh' }).click();
-  const card = page.locator('.repair-card-main').filter({ hasText: customerName });
+  await page.locator('.repairs-workspace-root').getByRole('button', { name: 'Refresh' }).click();
+  const card = page.locator('.rp-card-main').filter({ hasText: customerName });
   await expect(card).toBeVisible();
   await card.click();
   await expect(page.getByText(/^REPAIR REP-/)).toBeVisible();
