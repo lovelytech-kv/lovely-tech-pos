@@ -87,22 +87,11 @@ class RepairPaymentInput:
 class RepairService:
     STATUSES = {"RECEIVED","CHECKING","WAITING FOR CUSTOMER","WAITING FOR PART","REPAIRING","READY","DELIVERED","RETURNED TO CUSTOMER","CANCELLED"}
     ALLOWED_TRANSITIONS = {
-        "RECEIVED": {"CHECKING", "CANCELLED"},
-        "CHECKING": {"WAITING FOR CUSTOMER", "WAITING FOR PART", "REPAIRING", "CANCELLED"},
-        "WAITING FOR CUSTOMER": {"REPAIRING", "CANCELLED"},
-        "WAITING FOR PART": {"REPAIRING", "CANCELLED"},
-        "REPAIRING": {"WAITING FOR CUSTOMER", "WAITING FOR PART", "READY", "CANCELLED"},
-        "READY": {"DELIVERED", "CANCELLED"},
-        "DELIVERED": {"RETURNED TO CUSTOMER"},
-        "RETURNED TO CUSTOMER": set(),
-        "CANCELLED": set(),
-    }
-    ALLOWED_TRANSITIONS = {
-        "RECEIVED": {"CHECKING", "CANCELLED"},
-        "CHECKING": {"WAITING FOR CUSTOMER", "WAITING FOR PART", "REPAIRING", "CANCELLED"},
-        "WAITING FOR CUSTOMER": {"CHECKING", "REPAIRING", "CANCELLED"},
-        "WAITING FOR PART": {"REPAIRING", "CANCELLED"},
-        "REPAIRING": {"WAITING FOR CUSTOMER", "WAITING FOR PART", "READY", "CANCELLED"},
+        "RECEIVED": {"CHECKING", "WAITING FOR CUSTOMER", "WAITING FOR PART", "REPAIRING", "READY", "RETURNED TO CUSTOMER", "CANCELLED"},
+        "CHECKING": {"WAITING FOR CUSTOMER", "WAITING FOR PART", "REPAIRING", "READY", "RETURNED TO CUSTOMER", "CANCELLED"},
+        "WAITING FOR CUSTOMER": {"CHECKING", "WAITING FOR PART", "REPAIRING", "READY", "RETURNED TO CUSTOMER", "CANCELLED"},
+        "WAITING FOR PART": {"CHECKING", "WAITING FOR CUSTOMER", "REPAIRING", "READY", "RETURNED TO CUSTOMER", "CANCELLED"},
+        "REPAIRING": {"WAITING FOR CUSTOMER", "WAITING FOR PART", "READY", "RETURNED TO CUSTOMER", "CANCELLED"},
         "READY": {"DELIVERED", "RETURNED TO CUSTOMER", "CANCELLED"},
         "DELIVERED": set(),
         "RETURNED TO CUSTOMER": set(),
@@ -249,6 +238,8 @@ class RepairService:
             "estimated_amount": repair.estimated_amount, "final_amount": repair.final_amount, "total_amount": repair.total_amount,
             "labour_amount": repair.labour_amount, "warranty_period": repair.warranty_period,
             "repair_invoice_ref": repair.repair_invoice_ref, "description_amount": repair.description_amount,
+            "customer_notified_at": repair.customer_notified_at,
+            "return_reason": repair.return_reason,
             "outstanding": self.outstanding(repair.id, branch_id),
             "parts": [{"id": str(x.id), "item_id": str(x.item_id), "item_code": part_items[x.item_id].item_code if x.item_id in part_items else None, "description": part_items[x.item_id].description if x.item_id in part_items else None, "quantity": x.quantity, "charge_amount": x.charge_amount, "fifo_cost": x.fifo_cost if include_costs else None, "status": x.status, "notes": x.notes, "serialized_unit_id": str(x.serialized_unit_id) if x.serialized_unit_id else None, "serial_number": part_units[x.serialized_unit_id].serial_number if x.serialized_unit_id and x.serialized_unit_id in part_units else None} for x in parts],
             "consumables": [{"id": str(x.id), "item_id": str(x.item_id), "item_code": part_items[x.item_id].item_code if x.item_id in part_items else None, "description": part_items[x.item_id].description if x.item_id in part_items else None, "quantity": x.quantity, "fifo_cost": x.fifo_cost if include_costs else None, "notes": x.notes, "created_by": str(x.created_by), "created_at": x.created_at} for x in consumables],
@@ -638,6 +629,112 @@ class RepairService:
         self._audit(branch_id, actor_user_id, "REPAIR_CANCELLED", repair, now, {"reason": reason})
         post_ledger_entries(self.session, cancel_movements)
         self.session.flush(); return repair
+
+    def mark_notified(self, repair_id: uuid.UUID, branch_id: uuid.UUID, actor_user_id: uuid.UUID, *, version: int | None = None) -> Repair:
+        repair = self.session.scalar(select(Repair).where(Repair.id == repair_id, Repair.branch_id == branch_id).with_for_update())
+        if repair is None:
+            raise RepairValidationError("Repair not found")
+        if version is not None and repair.version != version:
+            raise RepairValidationError("Repair changed; reload before editing")
+        now = datetime.now(timezone.utc)
+        repair.customer_notified_at = now
+        repair.version += 1
+        self._audit(branch_id, actor_user_id, "REPAIR_CUSTOMER_NOTIFIED", repair, now, {"customer_notified_at": now.isoformat()})
+        self.session.flush()
+        return repair
+
+    def mark_unrepairable(self, repair_id: uuid.UUID, branch_id: uuid.UUID, actor_user_id: uuid.UUID, *, version: int | None = None, reason: str) -> Repair:
+        cleaned_reason = (reason or "").strip()
+        if not cleaned_reason:
+            raise RepairValidationError("Return reason is required")
+        repair = self.session.scalar(select(Repair).where(Repair.id == repair_id, Repair.branch_id == branch_id).with_for_update())
+        if repair is None:
+            raise RepairValidationError("Repair not found")
+        if version is not None and repair.version != version:
+            raise RepairValidationError("Repair changed; reload before editing")
+        if repair.status in {"DELIVERED", "RETURNED TO CUSTOMER", "CANCELLED"}:
+            raise RepairValidationError(f"Repair cannot be marked unrepairable while status is {repair.status}")
+        now = datetime.now(timezone.utc)
+        parts = list(self.session.scalars(select(RepairPart).where(RepairPart.repair_id == repair.id).with_for_update()))
+        for part in parts:
+            if part.status == "USED":
+                self._restore_part_if_good(part, branch_id, repair.id, now, actor_user_id)
+        repair.status = "RETURNED TO CUSTOMER"
+        repair.return_reason = cleaned_reason
+        repair.hand_over_date = today_local()
+        repair.final_amount = ZERO
+        repair.total_amount = ZERO
+        repair.labour_amount = ZERO
+        repair.version += 1
+        repair.notes = (repair.notes + "\n" if repair.notes else "") + f"Returned (unrepairable): {cleaned_reason}"
+        self._audit(branch_id, actor_user_id, "REPAIR_RETURNED_UNREPAIRABLE", repair, now, {"reason": cleaned_reason})
+        self.session.flush()
+        return repair
+
+    def timeline(self, repair_id: uuid.UUID, branch_id: uuid.UUID) -> list[dict]:
+        repair = self.session.scalar(select(Repair).where(Repair.id == repair_id, Repair.branch_id == branch_id))
+        if repair is None:
+            raise RepairValidationError("Repair not found")
+        events: list[dict] = []
+        if repair.date_in:
+            events.append({
+                "type": "RECEIVED",
+                "timestamp": repair.date_in.isoformat(),
+                "title": "Device received",
+                "detail": repair.reported_fault or "Repair job created",
+            })
+        audit_rows = self.session.scalars(
+            select(AuditLog)
+            .where(AuditLog.entity_type == "REPAIR", AuditLog.entity_id == repair.id)
+            .order_by(AuditLog.timestamp.asc())
+        ).all()
+        for row in audit_rows:
+            after = row.after_json or {}
+            action = row.action_type or "EVENT"
+            if action == "REPAIR_CREATED":
+                continue
+            elif action == "REPAIR_STATUS_CHANGED":
+                title = f"Status → {after.get('status', 'Updated')}"
+                detail = None
+            elif action == "REPAIR_CUSTOMER_NOTIFIED":
+                title = "Customer notified to collect"
+                detail = "Phone call recorded"
+            elif action == "REPAIR_RETURNED_UNREPAIRABLE":
+                title = "Returned — Unrepairable"
+                detail = after.get("reason")
+            elif action == "REPAIR_DELIVERED":
+                title = "Collected & Delivered"
+                detail = "Handed over to customer"
+            elif action == "REPAIR_FINALIZED":
+                title = "Final amounts updated"
+                detail = f"Final: Rs. {after.get('final_amount', '0')} (Labour: Rs. {after.get('labour_amount', '0')})"
+            elif action == "REPAIR_CANCELLED":
+                title = "Repair cancelled"
+                detail = after.get("reason")
+            else:
+                title = action.replace("REPAIR_", "").replace("_", " ").title()
+                detail = row.reason
+            events.append({
+                "type": action,
+                "timestamp": row.timestamp.isoformat(),
+                "title": title,
+                "detail": detail,
+            })
+        payments = self.session.scalars(
+            select(RepairPayment)
+            .where(RepairPayment.repair_id == repair.id)
+            .order_by(RepairPayment.payment_datetime.asc())
+        ).all()
+        for pay in payments:
+            is_rev = pay.payment_type == "REVERSAL"
+            events.append({
+                "type": "PAYMENT_REVERSED" if is_rev else "PAYMENT",
+                "timestamp": pay.payment_datetime.isoformat(),
+                "title": f"Payment {'reversed' if is_rev else 'received'} · {pay.payment_method}",
+                "detail": f"Rs. {self.money(Decimal(pay.amount))}" + (f" · {pay.proof_no}" if pay.proof_no else ""),
+            })
+        events.sort(key=lambda e: e["timestamp"])
+        return events
 
     def _restore_part_if_good(self, part: RepairPart, branch_id: uuid.UUID, repair_id: uuid.UUID, now: datetime, actor_user_id: uuid.UUID) -> None:
         if part.serialized_unit_id:

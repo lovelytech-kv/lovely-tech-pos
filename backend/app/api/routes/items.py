@@ -39,16 +39,40 @@ def admin_list_items(q: str = "", active_only: bool = False, kind: str | None = 
     if category_id:
         stmt = stmt.where(Item.category_id == category_id)
     if term:
-        like = f"%{term}%"
-        from sqlalchemy import or_
-        stmt = stmt.where(or_(
-            Item.item_code.ilike(like),
-            Item.description.ilike(like),
-            Item.brand.ilike(like),
-            Item.model.ilike(like),
-            Item.compatible_models.ilike(like),
-            Item.id.in_(select(ItemBarcode.item_id).where(ItemBarcode.barcode.ilike(like))),
-        ))
+        from sqlalchemy import and_, or_
+
+        def _token_clause(tok: str):
+            like = f"%{tok}%"
+            single_brand = select(Brand.id).where(Brand.id == Item.brand_id, Brand.name.ilike(like)).exists()
+            single_model = select(PhoneModel.id).where(PhoneModel.id == Item.model_id, PhoneModel.name.ilike(like)).exists()
+            compat_match = (
+                select(ItemCompatibility.id)
+                .join(Brand, Brand.id == ItemCompatibility.brand_id)
+                .join(PhoneModel, PhoneModel.id == ItemCompatibility.model_id)
+                .where(
+                    ItemCompatibility.item_id == Item.id,
+                    or_(Brand.name.ilike(like), PhoneModel.name.ilike(like)),
+                )
+                .exists()
+            )
+            return or_(
+                Item.item_code.ilike(like),
+                Item.description.ilike(like),
+                Item.quality_description.ilike(like),
+                Item.brand.ilike(like),
+                Item.model.ilike(like),
+                Item.compatible_models.ilike(like),
+                single_brand,
+                single_model,
+                compat_match,
+                Item.id.in_(select(ItemBarcode.item_id).where(ItemBarcode.barcode.ilike(like))),
+            )
+
+        tokens = [t for t in term.split() if t]
+        if len(tokens) > 1:
+            stmt = stmt.where(or_(_token_clause(term), and_(*[_token_clause(tok) for tok in tokens])))
+        else:
+            stmt = stmt.where(_token_clause(term))
     # Newest items first so a newly-created item appears at the top of the list.
     stmt = stmt.order_by(Item.created_at.desc(), Item.item_code)
     if offset and offset > 0:
@@ -256,20 +280,25 @@ def _assert_prefix_unique(db: Session, field: str, value: str | None, *, exclude
 
 
 def _pair_tuples(pairs) -> list:
-    """Normalise raw compatibility input to a list (each entry keeps brand_id/model_id)."""
+    """Normalise raw compatibility input to (brand_id, model_id, is_primary) tuples."""
     if not pairs:
         return []
     out = []
     for entry in pairs:
         if isinstance(entry, (tuple, list)):
-            out.append((entry[0], entry[1]))
+            b = entry[0]
+            m = entry[1]
+            p = bool(entry[2]) if len(entry) > 2 else False
+            out.append((b, m, p))
             continue
         brand_id = getattr(entry, 'brand_id', None)
         model_id = getattr(entry, 'model_id', None)
+        is_primary = bool(getattr(entry, 'is_primary', False))
         if isinstance(entry, dict):
             brand_id = entry.get('brand_id')
             model_id = entry.get('model_id')
-        out.append((brand_id, model_id))
+            is_primary = bool(entry.get('is_primary', False))
+        out.append((brand_id, model_id, is_primary))
     return out
 
 
@@ -312,7 +341,8 @@ def _validate_compatibility(db: Session, item_kind: str, mode_raw, brand_id, mod
             raise HTTPException(400, "At least one brand/model compatibility pair is required for MULTIPLE_MODELS")
         seen = set()
         normalized = []
-        for pair_brand_id, pair_model_id in pairs:
+        primary_idx: int | None = None
+        for idx, (pair_brand_id, pair_model_id, is_primary) in enumerate(pairs):
             if not pair_brand_id or not pair_model_id:
                 raise HTTPException(400, "Each compatibility row requires both brand_id and model_id")
             brand = db.get(Brand, pair_brand_id)
@@ -327,8 +357,16 @@ def _validate_compatibility(db: Session, item_kind: str, mode_raw, brand_id, mod
             if key in seen:
                 raise HTTPException(400, "Duplicate compatibility pair")
             seen.add(key)
-            normalized.append(key)
-        return mode, None, None, normalized
+            if is_primary and primary_idx is None:
+                primary_idx = len(normalized)
+            normalized.append((brand.id, model.id, False))
+        # Ensure exactly one primary pair (default to the first pair).
+        chosen_primary = primary_idx if primary_idx is not None else 0
+        final_pairs = [
+            (b, m, i == chosen_primary)
+            for i, (b, m, _) in enumerate(normalized)
+        ]
+        return mode, None, None, final_pairs
     # PART_CONNECTOR_BASED / UNIVERSAL
     if brand_id or model_id:
         raise HTTPException(400, f"brand_id and model_id must be empty for {mode} compatibility")
@@ -338,7 +376,10 @@ def _validate_compatibility(db: Session, item_kind: str, mode_raw, brand_id, mod
 
 
 def _compat_pairs_out(item) -> list[dict]:
-    rows = getattr(item, 'compatibility_rows', None) or []
+    rows = sorted(
+        list(getattr(item, 'compatibility_rows', None) or []),
+        key=lambda r: (not bool(getattr(r, 'is_primary', False)), r.created_at),
+    )
     out = []
     for row in rows:
         brand = getattr(row, 'brand_ref', None)
@@ -348,6 +389,7 @@ def _compat_pairs_out(item) -> list[dict]:
             "brand_name": brand.name if brand else None,
             "model_id": str(row.model_id),
             "model_name": model.name if model else None,
+            "is_primary": bool(getattr(row, 'is_primary', False)),
         })
     return out
 
@@ -363,6 +405,7 @@ def _out(item, barcodes, *, has_movements: bool | None = None):
     brand_ref = getattr(item, 'brand_ref', None)
     model_ref = getattr(item, 'model_ref', None)
     return {"item_id": str(item.id), "item_code": item.item_code, "description": item.description,
+            "quality_description": item.quality_description,
             "has_stock_movements": bool(has_movements),
             "brand": item.brand, "model": item.model, "compatible_models": item.compatible_models, "category_id": str(item.category_id),
             "item_type_id": str(item.item_type_id) if item.item_type_id else None,
@@ -428,15 +471,17 @@ def create_item(payload: ItemCreateIn, user: User = Depends(require_any_permissi
         db, payload.item_kind, payload.compatibility_mode, payload.brand_id, payload.model_id,
         payload.item_compatibility,
     )
-    item = Item(item_code=code, description=description, brand=payload.brand, model=payload.model, compatible_models=(payload.compatible_models or None),
+    quality_description = (payload.quality_description or "").strip() or None
+    item = Item(item_code=code, description=description, quality_description=quality_description,
+                brand=payload.brand, model=payload.model, compatible_models=(payload.compatible_models or None),
                 category_id=payload.category_id, item_type_id=payload.item_type_id,
                 item_kind=payload.item_kind, tracking_method=tracking_method,
                 master_sale_price=payload.master_sale_price,
                 low_stock_threshold=payload.low_stock_threshold,
                 compatibility_mode=compat_mode, brand_id=compat_brand_id, model_id=compat_model_id)
     db.add(item); db.flush()
-    for pair_brand_id, pair_model_id in compat_pairs:
-        db.add(ItemCompatibility(item_id=item.id, brand_id=pair_brand_id, model_id=pair_model_id))
+    for pair_brand_id, pair_model_id, is_primary in compat_pairs:
+        db.add(ItemCompatibility(item_id=item.id, brand_id=pair_brand_id, model_id=pair_model_id, is_primary=is_primary))
     db.flush()
     if payload.barcode:
         db.add(ItemBarcode(item_id=item.id, barcode=payload.barcode.strip(), is_primary=True))
@@ -518,7 +563,7 @@ def update_item(item_id: str, payload: ItemUpdateIn, user: User = Depends(requir
         # Switching away from MODEL_SPECIFIC clears the item-level brand/model.
         candidate_brand_id = None
         candidate_model_id = None
-    old_pairs = [(row.brand_id, row.model_id) for row in item.compatibility_rows]
+    old_pairs = [(row.brand_id, row.model_id, bool(getattr(row, 'is_primary', False))) for row in item.compatibility_rows]
     if 'item_compatibility' in fields_set:
         candidate_pairs = payload.item_compatibility or []
     elif mode_changed:
@@ -537,7 +582,10 @@ def update_item(item_id: str, payload: ItemUpdateIn, user: User = Depends(requir
               "model_id": str(item.model_id) if item.model_id else None,
               "master_sale_price": str(item.master_sale_price) if item.master_sale_price is not None else None,
               "low_stock_threshold": item.low_stock_threshold}
-    item.description = description; item.brand = payload.brand; item.model = payload.model; item.compatible_models = (payload.compatible_models or None)
+    item.description = description
+    if 'quality_description' in fields_set:
+        item.quality_description = (payload.quality_description or "").strip() or None
+    item.brand = payload.brand; item.model = payload.model; item.compatible_models = (payload.compatible_models or None)
     item.category_id = payload.category_id; item.item_type_id = payload.item_type_id
     item.item_kind = new_kind
     item.tracking_method = new_tracking
@@ -547,8 +595,8 @@ def update_item(item_id: str, payload: ItemUpdateIn, user: User = Depends(requir
     if compat_pairs != old_pairs:
         item.compatibility_rows.clear()
         db.flush()
-        for pair_brand_id, pair_model_id in compat_pairs:
-            item.compatibility_rows.append(ItemCompatibility(brand_id=pair_brand_id, model_id=pair_model_id))
+        for pair_brand_id, pair_model_id, is_primary in compat_pairs:
+            item.compatibility_rows.append(ItemCompatibility(brand_id=pair_brand_id, model_id=pair_model_id, is_primary=is_primary))
     elif compat_mode != 'MULTIPLE_MODELS' and item.compatibility_rows:
         item.compatibility_rows.clear()
         db.flush()
@@ -652,10 +700,8 @@ def add_barcode(item_id: str, payload: BarcodeIn, user: User = Depends(require_p
 
 @router.put('/{item_id}/warranty-default')
 def set_warranty_default(item_id: str, payload: WarrantyDefaultIn,
-                         user: User = Depends(require_permission('ITEM_EDIT')),
+                         user: User = Depends(require_permission('ITEM_WARRANTY_MANAGE')),
                          db: Session = Depends(db_session)):
-    if user.role.code.upper() != 'ADMIN':
-        raise HTTPException(403, 'Admin only')
     allowed = {'NONE', 'DAYS', 'MONTHS', 'CHECKING ONLY', 'CUSTOM'}
     wt = payload.warranty_type.strip().upper()
     if wt not in allowed:

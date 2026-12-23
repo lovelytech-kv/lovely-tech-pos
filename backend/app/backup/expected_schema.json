@@ -4393,6 +4393,12 @@
           "type": "uuid"
         },
         {
+          "default": "false",
+          "name": "is_primary",
+          "nullable": false,
+          "type": "boolean"
+        },
+        {
           "default": null,
           "name": "item_id",
           "nullable": false,
@@ -4717,6 +4723,12 @@
           "name": "needs_admin_review",
           "nullable": false,
           "type": "boolean"
+        },
+        {
+          "default": null,
+          "name": "quality_description",
+          "nullable": true,
+          "type": "text"
         },
         {
           "default": "'QUANTITY_FIFO'::character varying",
@@ -8330,6 +8342,12 @@
         },
         {
           "default": null,
+          "name": "customer_notified_at",
+          "nullable": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
           "name": "date_in",
           "nullable": false,
           "type": "timestamp with time zone"
@@ -8415,6 +8433,12 @@
         {
           "default": null,
           "name": "reported_fault",
+          "nullable": true,
+          "type": "text"
+        },
+        {
+          "default": null,
+          "name": "return_reason",
           "nullable": true,
           "type": "text"
         },
@@ -11257,6 +11281,12 @@
           "type": "timestamp with time zone"
         },
         {
+          "default": null,
+          "name": "user_id",
+          "nullable": true,
+          "type": "uuid"
+        },
+        {
           "default": "1",
           "name": "version",
           "nullable": false,
@@ -11285,6 +11315,20 @@
           "definition": "PRIMARY KEY (id)",
           "name": "targets_pkey",
           "type": "primary_key"
+        },
+        {
+          "columns": [
+            "user_id"
+          ],
+          "definition": "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT",
+          "name": "targets_user_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "users",
+          "type": "foreign_key"
         }
       ],
       "indexes": [
@@ -11296,6 +11340,19 @@
           ],
           "method": "btree",
           "name": "ix_targets_branch_period",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "branch_id",
+            "user_id",
+            "period_start",
+            "period_end"
+          ],
+          "method": "btree",
+          "name": "ix_targets_branch_user_period",
           "primary": false,
           "unique": false,
           "where": null

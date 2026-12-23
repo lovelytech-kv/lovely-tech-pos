@@ -16,6 +16,7 @@ export const DEFAULT_POS_PREFERENCES: PosPreferences = {
 };
 
 const CACHE_KEY = 'ltpos_pos_prefs';
+export const POS_PREFS_UPDATED_EVENT = 'ltpos:pos-prefs-updated';
 
 function normalize(raw: unknown): PosPreferences {
   const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
@@ -49,19 +50,45 @@ export function readCachedPosPreferences(): PosPreferences {
   }
 }
 
-function writeCachedPosPreferences(prefs: PosPreferences): void {
+function writeCachedPosPreferences(prefs: PosPreferences, notify = false): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(CACHE_KEY, JSON.stringify(prefs));
   } catch {
     // ignore storage errors
   }
+  if (notify) {
+    try {
+      window.dispatchEvent(new CustomEvent<PosPreferences>(POS_PREFS_UPDATED_EVENT, { detail: prefs }));
+    } catch {
+      // ignore event dispatch errors in restricted envs
+    }
+  }
+}
+
+export function subscribePosPreferences(listener: (prefs: PosPreferences) => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const onCustom = (event: Event) => {
+    const custom = event as CustomEvent<PosPreferences>;
+    listener(custom.detail ? normalize(custom.detail) : readCachedPosPreferences());
+  };
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === CACHE_KEY) {
+      listener(readCachedPosPreferences());
+    }
+  };
+  window.addEventListener(POS_PREFS_UPDATED_EVENT, onCustom);
+  window.addEventListener('storage', onStorage);
+  return () => {
+    window.removeEventListener(POS_PREFS_UPDATED_EVENT, onCustom);
+    window.removeEventListener('storage', onStorage);
+  };
 }
 
 export async function fetchPosPreferences(): Promise<PosPreferences> {
   const data = await api<Partial<PosPreferences>>('/preferences/pos');
   const next = normalize(data);
-  writeCachedPosPreferences(next);
+  writeCachedPosPreferences(next, false);
   return next;
 }
 
@@ -73,6 +100,6 @@ export async function savePosPreferences(
     body: JSON.stringify(patch),
   });
   const next = normalize(data);
-  writeCachedPosPreferences(next);
+  writeCachedPosPreferences(next, true);
   return next;
 }

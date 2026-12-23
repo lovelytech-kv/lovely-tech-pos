@@ -401,17 +401,18 @@ class SaleService:
                 raise SaleValidationError("Warranty override duration is required")
             if warranty_type == "CUSTOM" and not (warranty_custom_rule or '').strip():
                 raise SaleValidationError("Custom warranty rule is required")
-        from app.services.warranty_calculator import calculate_expiry, WarrantyCalculationError
+        from app.services.warranty_calculator import calculate_expiry, warranty_status, WarrantyCalculationError
         try:
             expiry = calculate_expiry(sale_date, warranty_type, warranty_duration_value, warranty_custom_rule)
         except WarrantyCalculationError as exc:
             raise SaleValidationError(str(exc)) from exc
+        computed_status = warranty_status(sale_date, expiry, sale_date, warranty_type=warranty_type)
         warranty = ProductWarranty(
             branch_id=branch_id, sale_line_id=sale_line.id, serialized_unit_id=serialized_unit_id,
             warranty_no=NumberingService.next_number(self.session, "WAR", str(branch_id)),
             start_date=sale_date, expiry_date=expiry, warranty_type=warranty_type,
             duration_value=warranty_duration_value, custom_rule=warranty_custom_rule,
-            source="SALE", status="ACTIVE",
+            source="SALE", status=computed_status,
         )
         self.session.add(warranty); self.session.flush(); return warranty
 
@@ -522,7 +523,24 @@ class SaleService:
                 preferred_lot_id=serialized.purchase_lot_id if serialized else None,
             )
             total_cost += allocation.total_cost
-            negative_stock = negative_stock or allocation.negative_quantity > ZERO
+            # Fix 5: only warn about negative stock when actual on-hand stock
+            # (SUM of stock_movements after this sale's movement) is below zero.
+            # FIFO negative allocation stays internal for cost reconciliation
+            # (e.g. PURCHASE_PENDING stock has no lot lineage yet).
+            if allocation.negative_quantity > ZERO:
+                from app.models.inventory import StockMovement
+                from sqlalchemy import func as sa_func
+                actual_stock = Decimal(
+                    self.session.scalar(
+                        select(sa_func.coalesce(sa_func.sum(StockMovement.quantity_delta), 0))
+                        .where(
+                            StockMovement.branch_id == request.branch_id,
+                            StockMovement.item_id == item.id,
+                        )
+                    ) or 0
+                )
+                if actual_stock < ZERO:
+                    negative_stock = True
 
             if serialized:
                 serialized.status = "SOLD"

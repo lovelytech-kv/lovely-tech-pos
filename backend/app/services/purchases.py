@@ -27,10 +27,12 @@ class PurchaseService:
     def create_purchase(
         self, *, branch_id: uuid.UUID, actor_user_id: uuid.UUID, purchase_date: date,
         lines: list[dict], reference_no: str | None = None, notes: str | None = None,
-        supplier_id: uuid.UUID | None = None, admin_side: bool = False, idempotency_key: str | None = None,
+        supplier_id: uuid.UUID | None = None, admin_side: bool = False,
+        can_assign_supplier: bool | None = None, idempotency_key: str | None = None,
     ) -> Purchase:
         if not lines:
             raise ValueError("At least one purchase line is required")
+        supplier_allowed = admin_side if can_assign_supplier is None else (admin_side or can_assign_supplier)
         request_payload = {
             "branch_id": str(branch_id), "actor_user_id": str(actor_user_id), "purchase_date": purchase_date.isoformat(),
             "reference_no": reference_no.strip() if reference_no else None, "notes": notes,
@@ -68,12 +70,12 @@ class PurchaseService:
             ))
             if supplier is None:
                 raise ValueError("Active supplier not found")
-            if not admin_side:
-                raise ValueError("Supplier assignment is Admin-only")
+            if not supplier_allowed:
+                raise ValueError("Supplier assignment requires PURCHASE_SUPPLIER_VIEW permission")
         purchase = Purchase(
             branch_id=branch_id,
             reference_no=reference_no.strip() if reference_no else None,
-            supplier_id=supplier_id if admin_side else None,
+            supplier_id=supplier_id if supplier_allowed else None,
             purchase_date=purchase_date,
             status="PENDING_COST",
             notes=notes,

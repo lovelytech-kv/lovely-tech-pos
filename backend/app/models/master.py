@@ -122,6 +122,7 @@ class Item(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     __tablename__ = "items"
     item_code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
     description: Mapped[str] = mapped_column(String(255), nullable=False)
+    quality_description: Mapped[str | None] = mapped_column(Text)
     brand: Mapped[str | None] = mapped_column(String(100))
     model: Mapped[str | None] = mapped_column(String(100))
     compatible_models: Mapped[str | None] = mapped_column(Text)
@@ -176,6 +177,7 @@ class ItemCompatibility(UUIDPrimaryKeyMixin, Base):
     item_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("items.id", ondelete="CASCADE"), nullable=False)
     brand_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("brands.id", ondelete="RESTRICT"), nullable=False)
     model_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("phone_models.id", ondelete="RESTRICT"), nullable=False)
+    is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     item = relationship(Item, back_populates="compatibility_rows")
     brand_ref = relationship(Brand, lazy="joined")
@@ -243,9 +245,13 @@ class TargetProgressSnapshot(UUIDPrimaryKeyMixin, Base):
 class Target(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     __tablename__ = "targets"
     branch_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("branches.id", ondelete="RESTRICT"), nullable=False)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"))
     target_type: Mapped[str] = mapped_column(String(50), nullable=False)
     target_value: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
     period_type: Mapped[str] = mapped_column(String(20), nullable=False)
     period_start: Mapped[date] = mapped_column(Date, nullable=False)
     period_end: Mapped[date] = mapped_column(Date, nullable=False)
-    __table_args__ = (Index("ix_targets_branch_period", "branch_id", "period_start", "period_end"),)
+    __table_args__ = (
+        Index("ix_targets_branch_period", "branch_id", "period_start", "period_end"),
+        Index("ix_targets_branch_user_period", "branch_id", "user_id", "period_start", "period_end"),
+    )

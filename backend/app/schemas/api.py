@@ -383,9 +383,24 @@ class OtherIncomeIn(BaseModel):
 class TargetIn(BaseModel):
     target_type: Literal["SALES_AMOUNT","ITEM_SALES_PROFIT","REPAIR_INCOME","REPAIR_PROFIT","BILLS_COUNT","ITEMS_SOLD_COUNT"]
     target_value: Decimal = Field(gt=0)
-    period_type: Literal["DAILY","MONTHLY"]
+    period_type: Literal["DAILY","WEEKLY","MONTHLY","YEARLY"]
     period_start: date
     period_end: date
+    user_id: UUID | None = None
+
+class TargetUpdateIn(BaseModel):
+    target_type: Literal["SALES_AMOUNT","ITEM_SALES_PROFIT","REPAIR_INCOME","REPAIR_PROFIT","BILLS_COUNT","ITEMS_SOLD_COUNT"]
+    target_value: Decimal = Field(gt=0)
+    period_type: Literal["DAILY","WEEKLY","MONTHLY","YEARLY"]
+    period_start: date
+    period_end: date
+    user_id: UUID | None = None
+    version: int | None = None
+
+class TargetProgressQueryIn(BaseModel):
+    start: date
+    end: date
+    user_id: UUID | None = None
 
 class RolePermissionUpdateIn(BaseModel):
     permission_codes: list[str]

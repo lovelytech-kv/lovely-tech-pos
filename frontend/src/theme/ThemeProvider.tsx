@@ -200,6 +200,8 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
   useEffect(() => {
     const resolved: 'light' | 'dark' = theme === 'system' ? systemTheme : theme;
     document.documentElement.dataset.theme = resolved;
+    document.documentElement.style.backgroundColor = resolved === 'dark' ? '#0b0d11' : '#f4f5f7';
+    document.documentElement.style.colorScheme = resolved;
   }, [theme, systemTheme]);
 
   useEffect(() => {

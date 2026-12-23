@@ -178,10 +178,10 @@ def list_warranties(q: str = '', status: str | None = None, limit: int = 500, us
     for warranty, unit, line, sale, customer, item, linked_claim_id, linked_claim_no, manual_customer_name, manual_item_description in rows:
         if linked_claim_id is not None:
             computed = 'CLAIMED'
-        elif warranty.expiry_date is None:
-            computed = 'CHECKING_ONLY' if warranty.start_date <= today else 'NOT_STARTED'
         else:
-            computed = warranty_status(warranty.start_date, warranty.expiry_date, today)
+            computed = warranty_status(
+                warranty.start_date, warranty.expiry_date, today, warranty_type=warranty.warranty_type
+            )
         customer_name = customer.name if customer else manual_customer_name
         item_code = item.item_code if item else None
         description = item.description if item else manual_item_description
@@ -196,7 +196,12 @@ def list_warranties(q: str = '', status: str | None = None, limit: int = 500, us
         ) if value).lower()
         if term and term not in haystack:
             continue
-        if wanted and wanted != computed:
+        # Fix 4: exclude NONE (no warranty) from the default warranty cards list
+        # unless the caller explicitly requests status=NONE.
+        if wanted:
+            if wanted != computed:
+                continue
+        elif computed == 'NONE':
             continue
         result.append({
             'warranty_id': str(warranty.id),

@@ -1,2 +1,35 @@
-<link rel="icon" href="data:," />
-<div id="root"></div><script type="module" src="/src/main.tsx"></script>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Lovely Tech POS</title>
+    <link rel="icon" href="data:," />
+    <script>
+      (function () {
+        try {
+          var stored = window.localStorage.getItem('ltpos_theme');
+          var theme = stored === 'dark' || stored === 'light' || stored === 'system' ? stored : 'light';
+          var resolved = theme === 'system'
+            ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+            : theme;
+          var root = document.documentElement;
+          root.dataset.theme = resolved;
+          root.style.backgroundColor = resolved === 'dark' ? '#0b0d11' : '#f4f5f7';
+          root.style.colorScheme = resolved;
+        } catch (e) {
+          document.documentElement.dataset.theme = 'light';
+          document.documentElement.style.backgroundColor = '#f4f5f7';
+        }
+      })();
+    </script>
+    <style>
+      html[data-theme="dark"], html[data-theme="dark"] body { background-color: #0b0d11; color: #f3f4f6; }
+      html[data-theme="light"], html[data-theme="light"] body { background-color: #f4f5f7; color: #111827; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

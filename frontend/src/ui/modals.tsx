@@ -124,13 +124,15 @@ export function ModalProvider({ children }: { children: ReactNode }) {
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <button
                 type='button'
+                className='btn-secondary btn-md'
                 onClick={() => close(pending.kind === 'confirm' ? false : null)}
-                style={{ padding: '0.5rem 1rem', background: 'transparent', border: '1px solid var(--line)', borderRadius: 8, cursor: 'pointer' }}
+                style={{ padding: '0.5rem 1rem', background: 'var(--surface-2)', color: 'var(--text)', border: '1px solid var(--line)', borderRadius: 8, cursor: 'pointer' }}
               >
                 {pending.opts.cancelText ?? 'Cancel'}
               </button>
               <button
                 type='button'
+                className='btn-primary btn-md'
                 onClick={() => close(pending.kind === 'confirm' ? true : input)}
                 style={{ padding: '0.5rem 1rem', background: 'var(--accent)', color: '#fff', border: 0, borderRadius: 8, cursor: 'pointer', fontWeight: 600 }}
               >

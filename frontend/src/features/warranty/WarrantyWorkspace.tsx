@@ -65,6 +65,7 @@ const STATUS_TONE: Record<string, string> = {
   CLAIMED: 'status-warning',
   CHECKING_ONLY: 'status-info',
   NOT_STARTED: 'status-info',
+  NONE: 'status-neutral',
 };
 
 const DECISION_TONE: Record<string, string> = {
@@ -77,11 +78,12 @@ const DECISION_TONE: Record<string, string> = {
   CUSTOMER_KEEPS_ITEM: 'status-info',
 };
 
-const STATUS_OPTIONS = ['ALL', 'ACTIVE', 'EXPIRED', 'CLAIMED', 'CHECKING_ONLY', 'NOT_STARTED'];
+const STATUS_OPTIONS = ['ALL', 'ACTIVE', 'EXPIRED', 'CLAIMED', 'CHECKING_ONLY', 'NOT_STARTED', 'NONE'];
 
 function statusLabel(status: string) {
   if (status === 'CHECKING_ONLY') return 'Checking only';
   if (status === 'NOT_STARTED') return 'Not started';
+  if (status === 'NONE') return 'No warranty';
   return status.charAt(0) + status.slice(1).toLowerCase();
 }
 
@@ -99,7 +101,8 @@ function formatDate(value?: string | null) {
 }
 
 function warrantyTerm(card: WarrantyCard) {
-  if (card.warranty_type === 'CHECKING ONLY' || card.warranty_type === 'NONE') return card.warranty_type;
+  if (card.warranty_type === 'NONE') return 'No warranty';
+  if (card.warranty_type === 'CHECKING ONLY') return 'Checking only';
   if (card.warranty_type === 'CUSTOM') return card.custom_rule || 'Custom';
   return card.duration_value ? `${card.warranty_type} · ${card.duration_value}` : card.warranty_type;
 }
@@ -148,10 +151,15 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
   const [outcomeQuantity, setOutcomeQuantity] = useState<Record<string, string>>({});
   const modal = useModal();
 
-  async function loadCards() {
+  async function loadCards(filterStatus?: string) {
+    const wanted = (filterStatus ?? statusFilter).toUpperCase();
     try {
       setCardsLoading(true);
-      setCards(await api<WarrantyCard[]>('/warranty/list'));
+      setCards(
+        await api<WarrantyCard[]>(
+          wanted === 'NONE' ? '/warranty/list?status=NONE' : '/warranty/list',
+        ),
+      );
     } catch (error) {
       onError((error as Error).message);
     } finally {
@@ -171,7 +179,10 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
   }
 
   useEffect(() => {
-    void loadCards();
+    void loadCards(statusFilter);
+  }, [statusFilter]);
+
+  useEffect(() => {
     void loadClaims();
   }, []);
 
@@ -214,6 +225,7 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
   const counts = useMemo(() => {
     const tally = { ACTIVE: 0, EXPIRED: 0, CLAIMED: 0, OTHER: 0 };
     for (const card of cards) {
+      if (card.status === 'NONE') continue;
       if (card.status === 'ACTIVE') tally.ACTIVE += 1;
       else if (card.status === 'EXPIRED') tally.EXPIRED += 1;
       else if (card.status === 'CLAIMED') tally.CLAIMED += 1;
@@ -604,8 +616,14 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
                     <button
                       type="button"
                       className="btn-secondary btn-sm"
-                      disabled={!card.item_id}
-                      title={card.item_id ? 'Create a warranty claim for this product' : 'No item is linked to this warranty'}
+                      disabled={!card.item_id || card.status === 'NONE'}
+                      title={
+                        card.status === 'NONE'
+                          ? 'No warranty applies to this item'
+                          : card.item_id
+                            ? 'Create a warranty claim for this product'
+                            : 'No item is linked to this warranty'
+                      }
                       onClick={() => { setClaimTarget(card); setClaimQuantity('1'); setClaimNotes(''); }}
                     >
                       Create Claim
@@ -830,7 +848,8 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
                   <button
                     type="button"
                     className="btn-primary btn-md"
-                    disabled={!detail.item_id}
+                    disabled={!detail.item_id || detail.status === 'NONE'}
+                    title={detail.status === 'NONE' ? 'No warranty applies to this item' : undefined}
                     onClick={() => { setClaimTarget(detail); setClaimQuantity('1'); setClaimNotes(''); setDetail(null); }}
                   >
                     Create Claim

@@ -165,7 +165,9 @@ class WarrantyService:
             warranty = self._resolve_manual_warranty(req)
         if warranty is not None:
             self._validate_warranty_item(warranty, req.item_id)
-            current = warranty_status(warranty.start_date, warranty.expiry_date, today_local())
+            current = warranty_status(warranty.start_date, warranty.expiry_date, today_local(), warranty_type=warranty.warranty_type)
+            if current == 'NONE':
+                raise WarrantyValidationError('No warranty applies to this item')
             if current != 'ACTIVE':
                 if current == 'EXPIRED':
                     warranty.status = 'EXPIRED'

@@ -1,23 +1,80 @@
 from datetime import date, datetime
 from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 from app.api.deps import db_session, require_permission
 from uuid import UUID
-from app.models.master import User, Item, ItemBarcode
+from app.models.master import User, Item, ItemBarcode, Brand, PhoneModel, ItemCompatibility
 from app.models.inventory import StockMovement, WarrantyHolding, SerializedUnit, PurchaseLot
 from app.services.stock_movements import list_movements
 from app.services.unit_tracking import fifo_next_lot_id, is_unit_tracked
 
 router=APIRouter(prefix="/inventory",tags=["inventory"])
 
+
+def _item_search_clause(term: str):
+    """Match a single search token across code, name, legacy fields, barcodes, and structured brand/model/compat."""
+    like = f"%{term}%"
+    single_brand = select(Brand.id).where(Brand.id == Item.brand_id, Brand.name.ilike(like)).exists()
+    single_model = select(PhoneModel.id).where(PhoneModel.id == Item.model_id, PhoneModel.name.ilike(like)).exists()
+    compat_match = (
+        select(ItemCompatibility.id)
+        .join(Brand, Brand.id == ItemCompatibility.brand_id)
+        .join(PhoneModel, PhoneModel.id == ItemCompatibility.model_id)
+        .where(
+            ItemCompatibility.item_id == Item.id,
+            or_(Brand.name.ilike(like), PhoneModel.name.ilike(like)),
+        )
+        .exists()
+    )
+    barcode_match = (
+        select(ItemBarcode.id)
+        .where(ItemBarcode.item_id == Item.id, or_(ItemBarcode.barcode == term, ItemBarcode.barcode.ilike(like)))
+        .exists()
+    )
+    return or_(
+        Item.item_code.ilike(like),
+        Item.description.ilike(like),
+        Item.quality_description.ilike(like),
+        Item.brand.ilike(like),
+        Item.model.ilike(like),
+        Item.compatible_models.ilike(like),
+        single_brand,
+        single_model,
+        compat_match,
+        barcode_match,
+    )
+
+
+def _compat_summary(item: Item) -> list[dict]:
+    rows = sorted(
+        list(getattr(item, "compatibility_rows", None) or []),
+        key=lambda r: (not bool(getattr(r, "is_primary", False)), r.created_at),
+    )
+    return [
+        {
+            "brand_id": str(row.brand_id),
+            "brand_name": row.brand_ref.name if getattr(row, "brand_ref", None) else None,
+            "model_id": str(row.model_id),
+            "model_name": row.model_ref.name if getattr(row, "model_ref", None) else None,
+            "is_primary": bool(getattr(row, "is_primary", False)),
+        }
+        for row in rows
+    ]
+
+
 @router.get("/items/search")
 def search_items(q:str=Query(default="",max_length=120),limit:int=20,
                  kind:str|None=Query(default=None),category_id:str|None=None,item_type_id:str|None=None,
                  user:User=Depends(require_permission("STOCK_VIEW")),db:Session=Depends(db_session)):
     q=q.strip()
-    stmt=select(Item).options(selectinload(Item.warranty_defaults)).where(Item.is_active.is_(True))
+    stmt=select(Item).options(
+        selectinload(Item.warranty_defaults),
+        selectinload(Item.brand_ref),
+        selectinload(Item.model_ref),
+        selectinload(Item.compatibility_rows),
+    ).where(Item.is_active.is_(True))
     # Chunk 42 — POS only sees POS items; repair parts are requested with
     # kind=REPAIR. Purchases deliberately omit kind so any item can add stock.
     if kind:
@@ -30,7 +87,14 @@ def search_items(q:str=Query(default="",max_length=120),limit:int=20,
     if item_type_id:
         stmt=stmt.where(Item.item_type_id==item_type_id)
     if q:
-        stmt=stmt.outerjoin(ItemBarcode,ItemBarcode.item_id==Item.id).where((Item.item_code.ilike(f"%{q}%")) | (Item.description.ilike(f"%{q}%")) | (Item.brand.ilike(f"%{q}%")) | (Item.model.ilike(f"%{q}%")) | (Item.compatible_models.ilike(f"%{q}%")) | (ItemBarcode.barcode==q))
+        tokens = [t for t in q.split() if t]
+        if len(tokens) > 1:
+            stmt = stmt.where(or_(
+                _item_search_clause(q),
+                and_(*[_item_search_clause(tok) for tok in tokens]),
+            ))
+        else:
+            stmt = stmt.where(_item_search_clause(q))
     stock_expr = func.coalesce(select(func.sum(StockMovement.quantity_delta)).where(StockMovement.branch_id==user.branch_id, StockMovement.item_id==Item.id).scalar_subquery(), 0)
     rows=db.scalars(stmt.order_by((stock_expr <= 0), Item.description).limit(min(limit,50))).all()
     item_ids=[item.id for item in rows]
@@ -61,8 +125,35 @@ def search_items(q:str=Query(default="",max_length=120),limit:int=20,
             None,
         )
         tracking_method = item.tracking_method or "QUANTITY_FIFO"
-        result.append({"item_id":str(item.id),"item_code":item.item_code,"description":item.description,"brand":item.brand,"model":item.model,"compatible_models":item.compatible_models,"sale_price":item.master_sale_price,"stock":stock,"held_stock":held,"warranty_held":held,"available_stock":stock,"is_serialized":tracking_method in ("IMEI","INDIVIDUAL_UNIT"),"tracking_method":tracking_method,"item_kind":item.item_kind or "POS",
-                       "warranty_default": ({"warranty_type": warranty.warranty_type, "duration_value": warranty.duration_value, "custom_rule": warranty.custom_rule} if warranty else None)})
+        brand_ref = getattr(item, "brand_ref", None)
+        model_ref = getattr(item, "model_ref", None)
+        result.append({
+            "item_id": str(item.id),
+            "item_code": item.item_code,
+            "description": item.description,
+            "quality_description": item.quality_description,
+            "brand": item.brand,
+            "model": item.model,
+            "compatible_models": item.compatible_models,
+            "compatibility_mode": item.compatibility_mode,
+            "brand_id": str(item.brand_id) if item.brand_id else None,
+            "brand_name": brand_ref.name if brand_ref else None,
+            "model_id": str(item.model_id) if item.model_id else None,
+            "model_name": model_ref.name if model_ref else None,
+            "item_compatibility": _compat_summary(item),
+            "sale_price": item.master_sale_price,
+            "stock": stock,
+            "held_stock": held,
+            "warranty_held": held,
+            "available_stock": stock,
+            "is_serialized": tracking_method in ("IMEI", "INDIVIDUAL_UNIT"),
+            "tracking_method": tracking_method,
+            "item_kind": item.item_kind or "POS",
+            "warranty_default": (
+                {"warranty_type": warranty.warranty_type, "duration_value": warranty.duration_value, "custom_rule": warranty.custom_rule}
+                if warranty else None
+            ),
+        })
     return result
 
 @router.get("/items/{item_id}/available-units")

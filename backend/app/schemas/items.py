@@ -8,12 +8,14 @@ class CompatibilityPairIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     brand_id: UUID | None = None
     model_id: UUID | None = None
+    is_primary: bool = False
 
 
 class ItemCreateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     item_code: str | None = Field(default=None, max_length=30)
     description: str = Field(min_length=1, max_length=255)
+    quality_description: str | None = Field(default=None, max_length=500)
     # Chunk 42 — Category is mandatory; the Item Type is an optional refinement.
     category_id: UUID
     item_type_id: UUID | None = None
@@ -34,6 +36,7 @@ class ItemCreateIn(BaseModel):
 class ItemUpdateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     description: str = Field(min_length=1, max_length=255)
+    quality_description: str | None = Field(default=None, max_length=500)
     category_id: UUID
     item_type_id: UUID | None = None
     item_kind: Literal['POS', 'REPAIR', 'CONSUMABLE'] | None = None

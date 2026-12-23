@@ -19,10 +19,22 @@ export type RepairRow = {
   device_imei?: string | null;
   customer_name?: string | null;
   contact_no?: string | null;
+  reported_fault?: string | null;
   date_in?: string | null;
+  hand_over_date?: string | null;
+  customer_notified_at?: string | null;
+  return_reason?: string | null;
   total_amount?: string | number | null;
   final_amount?: string | number | null;
   outstanding?: string | number | null;
+  version?: number;
+};
+
+type RepairTimelineEvent = {
+  type: string;
+  timestamp: string;
+  title: string;
+  detail?: string | null;
 };
 
 type RepairDetail = RepairRow & {
@@ -87,25 +99,45 @@ type RepairPayment = {
 type Props = {
   isAdmin: boolean;
   onError: (message: string) => void;
+  refreshKey?: number;
+  selectedRepairId?: string;
 };
 
 const STATUS_FLOW: Record<string, string[]> = {
-  RECEIVED: ['CHECKING'],
-  CHECKING: ['REPAIRING', 'WAITING FOR PART'],
-  'WAITING FOR PART': ['REPAIRING'],
-  REPAIRING: ['READY'],
-  READY: ['DELIVERED'],
+  RECEIVED: ['CHECKING', 'WAITING FOR CUSTOMER', 'WAITING FOR PART', 'REPAIRING'],
+  CHECKING: ['WAITING FOR CUSTOMER', 'WAITING FOR PART', 'REPAIRING'],
+  'WAITING FOR CUSTOMER': ['CHECKING', 'WAITING FOR PART', 'REPAIRING'],
+  'WAITING FOR PART': ['CHECKING', 'WAITING FOR CUSTOMER', 'REPAIRING'],
+  REPAIRING: ['WAITING FOR CUSTOMER', 'WAITING FOR PART'],
+  READY: [],
 };
 
 const STATUS_TONE: Record<string, string> = {
   RECEIVED: 'status-info',
   CHECKING: 'status-warning',
+  'WAITING FOR CUSTOMER': 'status-warning',
   'WAITING FOR PART': 'status-warning',
   REPAIRING: 'status-info',
   READY: 'status-success',
   DELIVERED: 'status-success',
+  'RETURNED TO CUSTOMER': 'status-neutral',
   CANCELLED: 'status-danger',
 };
+
+function partCompatText(item: any): string {
+  const parts: string[] = [];
+  const brand = item?.brand_name || item?.brand || '';
+  const model = item?.model_name || item?.model || '';
+  const single = [brand, model].filter(Boolean).join(' ').trim();
+  if (single) parts.push(single);
+  if (Array.isArray(item?.item_compatibility) && item.item_compatibility.length > 0) {
+    const pairs = item.item_compatibility
+      .map((c: any) => [c?.brand_name, c?.model_name].filter(Boolean).join(' ').trim())
+      .filter(Boolean);
+    if (pairs.length) parts.push(`Compat: ${pairs.join(', ')}`);
+  }
+  return parts.length ? ` · ${parts.join(' | ')}` : '';
+}
 
 function statusLabel(status: string): string {
   const value = String(status || '').trim();
@@ -118,7 +150,7 @@ function statusLabel(status: string): string {
 }
 
 function canMarkReady(status: string): boolean {
-  return !['READY', 'DELIVERED', 'CANCELLED'].includes(String(status || '').toUpperCase());
+  return !['READY', 'DELIVERED', 'RETURNED TO CUSTOMER', 'CANCELLED'].includes(String(status || '').toUpperCase());
 }
 
 function formatDate(value?: string | null): string {
@@ -183,10 +215,11 @@ export function jobSheetHTML(row: RepairRow | RepairDetail): string {
   </body></html>`;
 }
 
-export function RepairWorkspace({ isAdmin, onError }: Props) {
+export function RepairWorkspace({ isAdmin, onError, refreshKey = 0, selectedRepairId }: Props) {
   const [rows, setRows] = useState<RepairRow[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [detail, setDetail] = useState<RepairDetail | null>(null);
+  const [timeline, setTimeline] = useState<RepairTimelineEvent[]>([]);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [loading, setLoading] = useState(false);
@@ -235,8 +268,12 @@ export function RepairWorkspace({ isAdmin, onError }: Props) {
 
   async function loadDetail(repairId: string, updateSelection = true) {
     try {
-      const result = await api<RepairDetail>(`/repairs/${encodeURIComponent(repairId)}`);
+      const [result, tl] = await Promise.all([
+        api<RepairDetail>(`/repairs/${encodeURIComponent(repairId)}`),
+        api<RepairTimelineEvent[]>(`/repairs/${encodeURIComponent(repairId)}/timeline`).catch(() => [] as RepairTimelineEvent[]),
+      ]);
       setDetail(result);
+      setTimeline(Array.isArray(tl) ? tl : []);
       if (updateSelection) setSelectedId(repairId);
     } catch (error) {
       onError((error as Error).message);
@@ -246,6 +283,14 @@ export function RepairWorkspace({ isAdmin, onError }: Props) {
   useEffect(() => {
     void loadRows(false);
   }, []);
+
+  useEffect(() => {
+    if (refreshKey > 0) {
+      void loadRows(true).then(() => {
+        if (selectedRepairId) void loadDetail(selectedRepairId, true);
+      });
+    }
+  }, [refreshKey, selectedRepairId]);
 
   async function action(
     path: string,
@@ -309,6 +354,28 @@ export function RepairWorkspace({ isAdmin, onError }: Props) {
     await printHtml(jobSheetHTML(data), { onError });
   }
 
+  async function markNotified() {
+    if (!detail) return;
+    await action(`/repairs/${detail.repair_id}/notify`, {}, `?version=${encodeURIComponent(detail.version)}`);
+    toast.success('Customer notification recorded');
+  }
+
+  async function markUnrepairable() {
+    if (!detail) return;
+    const reason = await modal.prompt({
+      title: 'Return / Unrepairable',
+      message: 'Enter why the device could not be repaired. Unused parts will be restored to stock and final amount set to 0.',
+      placeholder: 'e.g. Motherboard IC damaged beyond repair',
+      confirmText: 'Mark Returned',
+    });
+    if (!reason?.trim()) return;
+    await action(`/repairs/${detail.repair_id}/unrepairable`, {
+      version: detail.version,
+      reason: reason.trim(),
+    });
+    toast.success('Marked as Returned (Unrepairable)');
+  }
+
   async function cancel() {
     if (!detail) return;
     const reason = await modal.prompt({
@@ -325,47 +392,52 @@ export function RepairWorkspace({ isAdmin, onError }: Props) {
   }
 
   return (
-    <section className="workspace">
-      <div className="glass panel">
-        <div className="section-head">
+    <section className="repairs-workspace-root">
+      <div className="glass panel repairs-shell">
+        <div className="section-head repairs-head">
           <div>
             <span className="eyebrow">SERVICE DESK</span>
             <h2>Repair jobs</h2>
             <p className="muted">
-              Track intake, diagnosis, parts, payment, final amount, warranty
-              and customer hand-over from one repair record.
+              Intake, diagnosis, parts, consumables, payments, customer notification and hand-over.
             </p>
           </div>
-
-          <button type="button" className="btn-secondary btn-sm" disabled={loading} onClick={() => void loadRows()}>
-            {loading ? 'Refreshing…' : 'Refresh'}
-          </button>
+          <div className="repairs-head-actions">
+            <span className="feature-badge">{visibleRows.length} job{visibleRows.length === 1 ? '' : 's'}</span>
+            <button type="button" className="btn-secondary btn-sm" disabled={loading} onClick={() => void loadRows()}>
+              {loading ? 'Refreshing…' : 'Refresh'}
+            </button>
+          </div>
         </div>
 
-        <div className="search-row">
+        <div className="repairs-toolbar">
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Repair no / customer / device / contact"
+            placeholder="Search repair no, customer, phone, brand, model, IMEI..."
+            aria-label="Search repair jobs"
           />
 
           <select
             value={statusFilter}
             onChange={(event) => setStatusFilter(event.target.value)}
+            aria-label="Filter repair status"
           >
             <option value="ALL">All statuses</option>
             <option value="RECEIVED">Received</option>
             <option value="CHECKING">Checking</option>
-            <option value="REPAIRING">Repairing</option>
+            <option value="WAITING FOR CUSTOMER">Waiting for Customer</option>
             <option value="WAITING FOR PART">Waiting for Part</option>
-            <option value="READY">Ready</option>
+            <option value="REPAIRING">Repairing</option>
+            <option value="READY">Ready to Collect</option>
             <option value="DELIVERED">Delivered</option>
+            <option value="RETURNED TO CUSTOMER">Returned / Unrepairable</option>
             <option value="CANCELLED">Cancelled</option>
           </select>
         </div>
 
-        <div className={detail ? 'split repair-split' : 'repair-split repair-split-full'}>
-          <div className="repair-card-grid">
+        <div className="repairs-master-detail">
+          <div className="repairs-list-pane">
             {visibleRows.length === 0 && (
               <div className="empty-state repair-empty">
                 <b>No repair jobs found</b>
@@ -375,48 +447,52 @@ export function RepairWorkspace({ isAdmin, onError }: Props) {
 
             {visibleRows.map((row) => {
               const status = String(row.status || '').toUpperCase();
+              const isSelected = selectedId === row.repair_id;
               return (
                 <article
-                  className={`repair-card ${selectedId === row.repair_id ? 'selected' : ''}`}
+                  className={`rp-card ${isSelected ? 'selected' : ''}`}
                   key={row.repair_id}
                 >
                   <button
                     type="button"
-                    className="repair-card-main"
+                    className="rp-card-main"
                     onClick={() => void loadDetail(row.repair_id)}
                   >
-                    <span className="repair-card-top">
-                      <span className="repair-job-no">{row.repair_no}</span>
+                    <span className="rp-card-top">
+                      <span className="rp-job-no">{row.repair_no}</span>
                       <span className={`status-badge ${STATUS_TONE[status] ?? 'status-info'}`}>
                         {statusLabel(status)}
                       </span>
                     </span>
-                    <span className="repair-customer">
+                    <span className="rp-customer">
                       <b>{row.customer_name || 'Walk-in customer'}</b>
                       <small>{row.contact_no || 'No contact number'}</small>
                     </span>
-                    <span className="repair-device">
+                    <span className="rp-device">
                       {[row.device_brand, row.model].filter(Boolean).join(' ') || 'Device not specified'}
                     </span>
                     {row.device_imei && (
-                      <span className="repair-device">IMEI / Serial: {row.device_imei}</span>
+                      <span className="rp-imei">IMEI: {row.device_imei}</span>
                     )}
-                    <span className="repair-card-meta">
+                    {status === 'READY' && !row.customer_notified_at && (
+                      <span className="rp-call-reminder">Call customer to collect</span>
+                    )}
+                    <span className="rp-card-meta">
                       <span>
                         <small>Date In</small>
                         <b>{formatDate(row.date_in)}</b>
                       </span>
-                      <span className="repair-card-outstanding">
+                      <span className="rp-card-outstanding">
                         <small>Outstanding</small>
                         <b>Rs. {money(row.outstanding)}</b>
                       </span>
                     </span>
                   </button>
-                  <div className="repair-card-actions">
+                  <div className="rp-card-actions">
                     {canMarkReady(status) && (
                       <button
                         type="button"
-                        className="btn-sm"
+                        className="btn-primary btn-sm"
                         disabled={quickBusy === row.repair_id}
                         onClick={() => void markReady(row)}
                       >
@@ -436,25 +512,32 @@ export function RepairWorkspace({ isAdmin, onError }: Props) {
             })}
           </div>
 
-          {detail ? (
-            <RepairDetailPanel
-              detail={detail}
-              isAdmin={isAdmin}
-              onError={onError}
-              onReload={() => loadDetail(detail.repair_id, false)}
-              onAction={action}
-              onStatus={changeStatus}
-              onDeliver={deliver}
-              onCancel={cancel}
-            />
-          ) : (
-            <div className="empty-state">
-              <b>Select a repair</b>
-              <span>
-                The complete job timeline, parts, payments and hand-over controls will appear here.
-              </span>
-            </div>
-          )}
+          <div className="repairs-detail-pane">
+            {detail ? (
+              <RepairDetailPanel
+                detail={detail}
+                timeline={timeline}
+                isAdmin={isAdmin}
+                onError={onError}
+                onReload={() => loadDetail(detail.repair_id, false)}
+                onAction={action}
+                onStatus={changeStatus}
+                onDeliver={deliver}
+                onNotify={markNotified}
+                onUnrepairable={markUnrepairable}
+                onPrint={() => void printJobSheet(detail)}
+                onCancel={cancel}
+              />
+            ) : (
+              <div className="empty-state rp-empty-detail">
+                <b>Select a repair job</b>
+                <span>
+                  Choose any repair on the left to manage diagnosis, parts, consumables,
+                  customer calls, payments, warranty and timeline.
+                </span>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </section>
@@ -463,15 +546,20 @@ export function RepairWorkspace({ isAdmin, onError }: Props) {
 
 function RepairDetailPanel({
   detail,
+  timeline,
   isAdmin,
   onError,
   onReload,
   onAction,
   onStatus,
   onDeliver,
+  onNotify,
+  onUnrepairable,
+  onPrint,
   onCancel,
 }: {
   detail: RepairDetail;
+  timeline: RepairTimelineEvent[];
   isAdmin: boolean;
   onError: (message: string) => void;
   onReload: () => Promise<void>;
@@ -482,6 +570,9 @@ function RepairDetailPanel({
   ) => Promise<void>;
   onStatus: (status: string) => Promise<void>;
   onDeliver: () => Promise<void>;
+  onNotify: () => Promise<void>;
+  onUnrepairable: () => Promise<void>;
+  onPrint: () => void;
   onCancel: () => Promise<void>;
 }) {
   const [paymentAmount, setPaymentAmount] = useState('');
@@ -692,7 +783,7 @@ function RepairDetailPanel({
     if (!pw) return;
     await onAction(
       `/repairs/${detail.repair_id}/part/${part.id}/damage-review?admin_password=${encodeURIComponent(pw)}`,
-      { approve: true, reject_reason: null },
+      { approve: true, reject_reason: null, version: detail.version },
     );
   }
 
@@ -747,24 +838,58 @@ function RepairDetailPanel({
     }
   }
 
+  const isTerminal = ['DELIVERED', 'RETURNED TO CUSTOMER', 'CANCELLED'].includes(detail.status);
   return (
-    <div className="detail-card">
+    <div className="detail-card rp-detail-card">
       <div className="section-head">
         <div>
           <span className="eyebrow">REPAIR {detail.repair_no}</span>
-          <h3>{detail.status}</h3>
-          <p className="muted">
-            Version {detail.version} · {detail.customer_name || 'Walk-in customer'} ·{' '}
-            {detail.contact_no || 'No contact'}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <h3 style={{ margin: 0 }}>{[detail.device_brand, detail.model].filter(Boolean).join(' ') || 'Repair Job'}</h3>
+            <span className={`status-badge ${STATUS_TONE[detail.status] ?? 'status-info'}`}>
+              {statusLabel(detail.status)}
+            </span>
+          </div>
+          <p className="muted" style={{ marginTop: 4 }}>
+            {detail.customer_name || 'Walk-in customer'} · {detail.contact_no || 'No contact'} · v{detail.version}
           </p>
         </div>
 
-        <button className="ghost btn-sm" onClick={() => void onReload()}>
-          Reload
-        </button>
+        <div className="button-row">
+          <button type="button" className="btn-secondary btn-sm" onClick={onPrint}>
+            Print Job Sheet
+          </button>
+          <button type="button" className="btn-ghost btn-sm" onClick={() => void onReload()}>
+            Reload
+          </button>
+        </div>
       </div>
 
-      <div className="status-strip">
+      {detail.status === 'READY' && !detail.customer_notified_at && (
+        <div className="rp-notify-banner" role="status">
+          <div>
+            <b>Call customer to collect</b>
+            <span>{detail.contact_no ? `Contact: ${detail.contact_no}` : 'No phone number on file'}</span>
+          </div>
+          <button type="button" className="btn-primary btn-sm" onClick={() => void onNotify()}>
+            Mark Customer Notified
+          </button>
+        </div>
+      )}
+
+      {detail.customer_notified_at && (
+        <p className="muted" style={{ margin: '0.25rem 0 0', fontSize: 'var(--text-xs)' }}>
+          Customer notified: <b>{formatDateTime(detail.customer_notified_at)}</b>
+        </p>
+      )}
+
+      {detail.return_reason && (
+        <div className="rp-return-reason">
+          <b>Return / Unrepairable reason:</b> {detail.return_reason}
+        </div>
+      )}
+
+      <div className="status-strip rp-status-strip">
         <div>
           <span>Estimate</span>
           <b>Rs. {money(detail.estimated_amount)}</b>
@@ -779,30 +904,45 @@ function RepairDetailPanel({
         </div>
       </div>
 
-      <div className="info-grid">
+      <div className="info-grid rp-info-grid">
         <div><span>Device</span><b>{[detail.device_brand, detail.model].filter(Boolean).join(' ') || '—'}</b></div>
         {detail.device_imei && <div><span>IMEI / Serial</span><b>{detail.device_imei}</b></div>}
         <div><span>Date In</span><b>{formatDateTime(detail.date_in)}</b></div>
+        <div><span>Hand-over</span><b>{detail.hand_over_date || '—'}</b></div>
         <div><span>Reported Fault</span><b>{detail.reported_fault || '—'}</b></div>
         <div><span>Accessories</span><b>{detail.given_accessories || '—'}</b></div>
         <div><span>Warranty Period</span><b>{detail.warranty_period || '—'}</b></div>
         <div><span>Special Note</span><b>{detail.special_note || '—'}</b></div>
       </div>
 
-      <h4>Status workflow</h4>
-      <div className="button-row">
+      <h4>Workflow actions</h4>
+      <div className="button-row rp-workflow-actions">
+        {canMarkReady(detail.status) && (
+          <button type="button" className="btn-primary btn-sm" onClick={() => void onStatus('READY')}>
+            Mark Repair Success / Ready
+          </button>
+        )}
+
+        {detail.status === 'READY' && (
+          <button type="button" className="btn-primary btn-sm" onClick={() => void onDeliver()}>
+            Collect &amp; Deliver
+          </button>
+        )}
+
+        {!isTerminal && (
+          <button type="button" className="btn-secondary btn-sm" onClick={() => void onUnrepairable()}>
+            Return / Unrepairable
+          </button>
+        )}
+
         {(STATUS_FLOW[detail.status] ?? []).map((status) => (
-          <button key={status} className="btn-sm" onClick={() => void onStatus(status)}>
-            {status === 'WAITING FOR PART' ? 'Waiting for Part' : `Move to ${status}`}
+          <button key={status} type="button" className="btn-ghost btn-sm" onClick={() => void onStatus(status)}>
+            {statusLabel(status)}
           </button>
         ))}
 
-        {detail.status === 'READY' && (
-          <button className="btn-sm" onClick={() => void onDeliver()}>Deliver / Hand Over</button>
-        )}
-
-        {!['DELIVERED', 'CANCELLED'].includes(detail.status) && (
-          <button className="btn-danger btn-sm" onClick={() => void onCancel()}>
+        {!isTerminal && (
+          <button type="button" className="btn-danger btn-sm" onClick={() => void onCancel()}>
             Cancel Repair
           </button>
         )}
@@ -843,7 +983,7 @@ function RepairDetailPanel({
           <option value="">Select part</option>
           {partItems.map((item) => (
             <option key={item.item_id} value={item.item_id}>
-              {item.item_code} · {item.description} · Stock {item.stock ?? '—'}
+              {item.item_code} · {item.description}{partCompatText(item)} · Stock {item.stock ?? '—'}
             </option>
           ))}
         </select>
@@ -966,7 +1106,7 @@ function RepairDetailPanel({
                     onClick={() =>
                       void onAction(
                         `/repairs/${detail.repair_id}/part/${part.id}/damage-review`,
-                        { approve: false, reject_reason: 'Damage review rejected; part remains used' },
+                        { approve: false, reject_reason: 'Damage review rejected; part remains used', version: detail.version },
                       )
                     }
                   >
@@ -1130,6 +1270,28 @@ function RepairDetailPanel({
           <b>{warranty.status}</b> · {warranty.start_date} →{' '}
           {warranty.expiry_date || 'No expiry'} · {warranty.warranty_period}
         </div>
+      )}
+
+      <div className="section-divider" />
+
+      <h4>Timeline</h4>
+      {timeline.length === 0 ? (
+        <p className="muted">No timeline events recorded yet.</p>
+      ) : (
+        <ol className="rp-timeline">
+          {timeline.map((evt, idx) => (
+            <li key={`${evt.type}-${evt.timestamp}-${idx}`} className="rp-timeline-item">
+              <span className="rp-timeline-dot" aria-hidden="true" />
+              <div className="rp-timeline-body">
+                <div className="rp-timeline-top">
+                  <b>{evt.title}</b>
+                  <small className="muted">{formatDateTime(evt.timestamp)}</small>
+                </div>
+                {evt.detail && <span className="muted">{evt.detail}</span>}
+              </div>
+            </li>
+          ))}
+        </ol>
       )}
       {consumablePickerOpen && (
         <ConsumablePickerModal

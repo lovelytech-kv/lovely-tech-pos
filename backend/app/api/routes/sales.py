@@ -73,11 +73,20 @@ def _warranty_fields(warranty: ProductWarranty | None) -> dict:
             "warranty_custom_rule": None,
             "warranty_status": None,
         }
+    from app.services.warranty_calculator import warranty_status as calc_warranty_status
+    from app.core.time import today_local
     duration_days: int | None = None
     if warranty.warranty_type == "DAYS" and warranty.duration_value is not None:
         duration_days = warranty.duration_value
     elif warranty.start_date and warranty.expiry_date:
         duration_days = (warranty.expiry_date - warranty.start_date).days
+    stored = (warranty.status or "").upper()
+    if stored in {"VOID", "VOIDED", "CANCELLED", "CANCELED", "INACTIVE", "CLAIMED"}:
+        display_status = stored
+    else:
+        display_status = calc_warranty_status(
+            warranty.start_date, warranty.expiry_date, today_local(), warranty_type=warranty.warranty_type
+        )
     return {
         "warranty_no": warranty.warranty_no,
         "warranty_type": warranty.warranty_type,
@@ -85,7 +94,7 @@ def _warranty_fields(warranty: ProductWarranty | None) -> dict:
         "warranty_days": duration_days,
         "warranty_expiry_date": warranty.expiry_date,
         "warranty_custom_rule": warranty.custom_rule,
-        "warranty_status": warranty.status,
+        "warranty_status": display_status,
     }
 
 

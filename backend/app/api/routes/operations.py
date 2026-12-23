@@ -97,6 +97,22 @@ def repair_cancel(repair_id:str,payload:RepairCancelIn,user:User=Depends(require
     if payload.version is None: raise HTTPException(409,'Repair version is required; reload the record')
     r=commit_or_400(db,lambda:RepairService(db).cancel(repair_id,user.branch_id,user.id,version=payload.version,reason=payload.reason)); return {'repair_id':str(r.id),'status':r.status}
 
+@router.post('/repairs/{repair_id}/notify', dependencies=[Depends(require_permission('REPAIR_UPDATE'))])
+def repair_notify(repair_id:str,version:int|None=None,user:User=Depends(require_permission('REPAIR_UPDATE')),db:Session=Depends(db_session)):
+    if version is None: raise HTTPException(409,'Repair version is required; reload the record')
+    r=commit_or_400(db,lambda:RepairService(db).mark_notified(repair_id,user.branch_id,user.id,version=version))
+    return {'repair_id':str(r.id),'customer_notified_at':r.customer_notified_at,'version':r.version}
+
+@router.post('/repairs/{repair_id}/unrepairable', dependencies=[Depends(require_permission('REPAIR_UPDATE'))])
+def repair_unrepairable(repair_id:str,payload:RepairCancelIn,user:User=Depends(require_permission('REPAIR_UPDATE')),db:Session=Depends(db_session)):
+    if payload.version is None: raise HTTPException(409,'Repair version is required; reload the record')
+    r=commit_or_400(db,lambda:RepairService(db).mark_unrepairable(repair_id,user.branch_id,user.id,version=payload.version,reason=payload.reason))
+    return {'repair_id':str(r.id),'status':r.status,'return_reason':r.return_reason,'hand_over_date':r.hand_over_date,'version':r.version}
+
+@router.get('/repairs/{repair_id}/timeline', dependencies=[Depends(require_permission('REPAIR_CREATE'))])
+def repair_timeline(repair_id:str,user:User=Depends(require_permission('REPAIR_CREATE')),db:Session=Depends(db_session)):
+    return RepairService(db).timeline(repair_id,user.branch_id)
+
 @router.post('/day/start', dependencies=[Depends(require_permission('DAY_MANAGE'))])
 def day_start(payload:DayStartIn,user:User=Depends(require_permission('DAY_MANAGE')),db:Session=Depends(db_session)):
     r=commit_or_400(db,lambda:DayFinanceService(db).start_day(branch_id=user.branch_id,user_id=user.id,**payload.model_dump())); return {'day_session_id':str(r.day_session_id),'business_date':r.business_date,'opening_cash':r.opening_cash}
@@ -239,12 +255,22 @@ def repair_warranty(repair_id:str,user:User=Depends(require_permission('REPAIR_C
 def repair_list(user:User=Depends(require_permission('REPAIR_CREATE')),db:Session=Depends(db_session)):
     from app.models.sales import Repair, RepairPayment
     from decimal import Decimal
+    from sqlalchemy import func
     rows=db.scalars(select(Repair).where(Repair.branch_id==user.branch_id).order_by(Repair.date_in.desc()).limit(100)).all()
     out=[]
     for r in rows:
-        paid=db.scalar(select(__import__('sqlalchemy', fromlist=['func']).func.coalesce(__import__('sqlalchemy', fromlist=['func']).func.sum(RepairPayment.amount),0)).where(RepairPayment.repair_id==r.id)) or 0
-        outstanding = max(Decimal('0'), Decimal(r.final_amount or 0) - Decimal(paid))
-        out.append({'repair_id':str(r.id),'repair_no':r.repair_no,'status':r.status,'device_brand':r.device_brand,'model':r.model,'device_imei':r.device_imei,'customer_name':r.customer_name,'contact_no':r.contact_no,'date_in':r.date_in,'total_amount':r.total_amount,'final_amount':r.final_amount,'outstanding':outstanding})
+        paid=db.scalar(select(func.coalesce(func.sum(RepairPayment.amount),0)).where(RepairPayment.repair_id==r.id)) or 0
+        base = r.final_amount if r.final_amount is not None else r.total_amount
+        outstanding = max(Decimal('0'), Decimal(base or 0) - Decimal(paid))
+        out.append({
+            'repair_id':str(r.id),'repair_no':r.repair_no,'status':r.status,
+            'device_brand':r.device_brand,'model':r.model,'device_imei':r.device_imei,
+            'customer_name':r.customer_name,'contact_no':r.contact_no,
+            'reported_fault':r.reported_fault,'date_in':r.date_in,'hand_over_date':r.hand_over_date,
+            'customer_notified_at':r.customer_notified_at,'return_reason':r.return_reason,
+            'total_amount':r.total_amount,'final_amount':r.final_amount,'outstanding':outstanding,
+            'version':r.version,
+        })
     return out
 
 @router.get('/day/status', response_model=DayStatusOut, dependencies=[Depends(require_permission('DAY_MANAGE'))])

@@ -50,7 +50,7 @@ export function PitrRestoreDialog({ onClose }: Props) {
     try {
       const r = await api<Range>(
         `/admin/pitr/restore-range?admin_password=${encodeURIComponent(adminPassword)}`,
-        { timeoutMs: 15000 },
+        { timeoutMs: 15000, skipAuthLogout: true },
       );
       setRange(r);
       if (!r.earliest || !r.latest) {
@@ -91,7 +91,7 @@ export function PitrRestoreDialog({ onClose }: Props) {
     try {
       const r = await api<Range>(
         `/admin/pitr/restore-range?admin_password=${encodeURIComponent(adminPassword)}`,
-        { timeoutMs: 15000 },
+        { timeoutMs: 15000, skipAuthLogout: true },
       );
       if (!r.earliest || !r.latest) throw new Error('Restore range disappeared — refresh');
       const baseId = 1;

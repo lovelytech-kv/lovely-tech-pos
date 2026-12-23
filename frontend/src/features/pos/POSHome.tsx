@@ -13,7 +13,7 @@ import { CustomReports } from '../reports/CustomReports';
 import { ProfitSeparationPanel } from '../reports/ProfitSeparationPanel';
 import { AuditLogPanel } from '../reports/AuditLogPanel';
 import { SettingsPanel } from '../settings/SettingsPanel';
-import { fetchPosPreferences, readCachedPosPreferences, type PaymentMethodPref, type PosPreferences } from '../settings/posPreferences';
+import { fetchPosPreferences, readCachedPosPreferences, subscribePosPreferences, type PaymentMethodPref, type PosPreferences } from '../settings/posPreferences';
 import { HomeDashboard } from '../home/HomeDashboard';
 import { SalesHistory } from '../sales/SalesHistory';
 import { UserManagement } from '../users/UserManagement';
@@ -126,6 +126,8 @@ function buildGenericReprintHTML(r: any): string {
 export function POSHome({user,onLogout}:{user:User,onLogout:()=>void}) {
   const [tab,setTab]=useState('Dashboard'); const [error,setError]=useState('');
   const [purchasesNavStatus,setPurchasesNavStatus]=useState<'ALL'|'PENDING'>('ALL');
+  const [repairRefreshKey,setRepairRefreshKey]=useState(0);
+  const [lastCreatedRepairId,setLastCreatedRepairId]=useState('');
   const isAdmin=user.role.toUpperCase()==='ADMIN';
   const serverPermissions = useMyPermissions();
   const reloadSim = reloadSimAccess(user.role, serverPermissions);
@@ -172,7 +174,7 @@ export function POSHome({user,onLogout}:{user:User,onLogout:()=>void}) {
   }
   return <DashboardLayout user={user} activeKey={tab} onNavigate={navigate} onLogout={doLogout} serverPermissions={serverPermissions ?? []} headerActions={tab!=='Sales'&&<button type="button" className="app-header-action" onClick={()=>navigate('Sales')}>+ New Sale</button>}>
     {error&&<div className="error-banner" role="alert"><span>{error}</span><button className="error-dismiss" aria-label="Dismiss error" onClick={()=>setError('')}><Icon name="close-x" size={16} /></button></div>}
-    {tab==='Dashboard'&&<HomeDashboard user={user} onNavigate={navigate}/>} {tab==='Customers'&&<CustomersTab onError={setError}/>} {tab==='Items'&&<ItemsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Sales'&&<SalesTab isAdmin={isAdmin} onError={setError} onNavigate={setTab}/>} {tab==='SalesHistory'&&<SalesHistory isAdmin={isAdmin} onError={setError} onNavigate={setTab} user={user}/>} {tab==='Returns'&&<ReturnsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Repairs'&&<><RepairForm onError={setError} /><RepairWorkspace isAdmin={isAdmin} onError={setError}/></>} {tab==='Warranty'&&<WarrantyWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Stock'&&<StockMovements isAdmin={isAdmin} onError={setError}/>} {tab==='Purchases'&&<Purchases isAdmin={isAdmin} onError={setError} initialStatusFilter={purchasesNavStatus}/>} {tab==='Expenses'&&<ExpensesTab isAdmin={isAdmin} onError={setError}/>} {tab==='Cash/Day'&&<DayEnd isAdmin={isAdmin} onError={setError}/>} {tab==='ReloadSim'&&canViewReloadSim&&<ReloadSimWorkspace isAdmin={isAdmin} canAdd={canViewReloadSim} canEdit={canEditReloadSim} canManageBrands={canManageReloadBrands} onError={setError}/>} {tab==='Reports'&&<ReportsTab isAdmin={isAdmin} onError={setError}/>} {tab==='Documents'&&<DocumentsTab onError={setError}/>} {tab==='Settings'&&<SettingsPanel isAdmin={isAdmin} permissions={serverPermissions ?? []}/>} {tab==='Users'&&isAdmin&&<UserManagement isAdmin={isAdmin} onError={setError}/>} {tab==='Backup'&&isAdmin&&<BackupTab isAdmin={isAdmin} onError={setError} onNavigate={navigate}/>} {tab==='ErrorLogs'&&isAdmin&&<ErrorLogPanel onError={setError}/>}
+    {tab==='Dashboard'&&<HomeDashboard user={user} onNavigate={navigate}/>} {tab==='Customers'&&<CustomersTab onError={setError}/>} {tab==='Items'&&<ItemsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Sales'&&<SalesTab isAdmin={isAdmin} onError={setError} onNavigate={setTab}/>} {tab==='SalesHistory'&&<SalesHistory isAdmin={isAdmin} onError={setError} onNavigate={setTab} user={user}/>} {tab==='Returns'&&<ReturnsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Repairs'&&<><RepairForm onError={setError} onCreated={(created)=>{setLastCreatedRepairId(created?.repair_id||'');setRepairRefreshKey(k=>k+1);}} /><RepairWorkspace isAdmin={isAdmin} onError={setError} refreshKey={repairRefreshKey} selectedRepairId={lastCreatedRepairId}/></>} {tab==='Warranty'&&<WarrantyWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Stock'&&<StockMovements isAdmin={isAdmin} onError={setError}/>} {tab==='Purchases'&&<Purchases isAdmin={isAdmin} onError={setError} initialStatusFilter={purchasesNavStatus}/>} {tab==='Expenses'&&<ExpensesTab isAdmin={isAdmin} onError={setError}/>} {tab==='Cash/Day'&&<DayEnd isAdmin={isAdmin} onError={setError}/>} {tab==='ReloadSim'&&canViewReloadSim&&<ReloadSimWorkspace isAdmin={isAdmin} canAdd={canViewReloadSim} canEdit={canEditReloadSim} canManageBrands={canManageReloadBrands} onError={setError}/>} {tab==='Reports'&&<ReportsTab isAdmin={isAdmin} onError={setError}/>} {tab==='Documents'&&<DocumentsTab onError={setError}/>} {tab==='Settings'&&<SettingsPanel isAdmin={isAdmin} permissions={serverPermissions ?? []}/>} {tab==='Users'&&isAdmin&&<UserManagement isAdmin={isAdmin} onError={setError}/>} {tab==='Backup'&&isAdmin&&<BackupTab isAdmin={isAdmin} onError={setError} onNavigate={navigate}/>} {tab==='ErrorLogs'&&isAdmin&&<ErrorLogPanel onError={setError}/>}
   </DashboardLayout>;
 }
 
@@ -402,7 +404,18 @@ export function SalesTab({isAdmin,onError,onNavigate}:{isAdmin:boolean,onError:(
         }
       })
       .catch(() => { /* fallback to cached/default prefs when unavailable */ });
-    return () => { alive = false; };
+    const unsubscribe = subscribePosPreferences((next) => {
+      if (!alive) return;
+      setPosPrefs(next);
+      if (!paymentMethodTouchedRef.current) setPaymentMethod(next.default_payment_method);
+      if (!discountModeTouchedRef.current) {
+        setBillDiscountMode(next.default_discount_method === 'PERCENT' ? 'PERCENT' : 'RS');
+      }
+    });
+    return () => {
+      alive = false;
+      unsubscribe();
+    };
   }, []);
   const cartRef = useRef<CartLine[]>(cart);
   const itemsRef = useRef<Item[]>(items);
@@ -1160,7 +1173,10 @@ useEffect(() => {
           // apply without restarting the app. Falls back to cache/built-in.
           const printTemplate = await loadDefaultTemplate('80mm');
           setInvoiceTemplate(printTemplate);
-          await writeReceipt(result, shop, fullShop, printTemplate);
+          const printed = await writeReceipt(result, shop, fullShop, printTemplate);
+          if (!printed) {
+            globalToast.error('Auto-print was blocked or failed. Use Reprint Receipt to print manually.');
+          }
         }
       } catch(e) {
         const msg = (e as Error).message;

@@ -223,7 +223,7 @@ export function BackupTab({ onError, onNavigate, isAdmin = false }: {
     try {
       await api(
         `/backup/upload/retry/${row.queue_id}?admin_password=${encodeURIComponent(password)}`,
-        { method: 'POST' },
+        { method: 'POST', skipAuthLogout: true },
       );
       toast.success('Google Drive upload queued for retry');
       await load();
@@ -259,7 +259,7 @@ export function BackupTab({ onError, onNavigate, isAdmin = false }: {
     try {
       const result = await api<{ count_reset: number }>(
         `/backup/upload/retry-all-abandoned?admin_password=${encodeURIComponent(password)}`,
-        { method: 'POST' },
+        { method: 'POST', skipAuthLogout: true },
       );
       toast.success(`${result.count_reset} upload${result.count_reset === 1 ? '' : 's'} queued for retry`);
       await load();
@@ -296,7 +296,7 @@ export function BackupTab({ onError, onNavigate, isAdmin = false }: {
       const confirmParam = isLatest ? '&confirm_latest=true' : '';
       const result = await api<BackupDeleteResult>(
         `/backup/points/${row.backup_id}?admin_password=${encodeURIComponent(password)}${confirmParam}`,
-        { method: 'DELETE', timeoutMs: 60000 },
+        { method: 'DELETE', timeoutMs: 60000, skipAuthLogout: true },
       );
       if (!result.local_deleted) {
         setManageError(
@@ -392,6 +392,7 @@ export function BackupTab({ onError, onNavigate, isAdmin = false }: {
             admin_password: password,
           }),
           timeoutMs: 120000,
+          skipAuthLogout: true,
         });
         deleted += result.deleted_count;
         failed += result.failed.length;
@@ -481,6 +482,7 @@ export function BackupTab({ onError, onNavigate, isAdmin = false }: {
       }>(`/backup/run-drill?admin_password=${encodeURIComponent(password)}${freshParam}`, {
         method: 'POST',
         timeoutMs: createFresh ? 120000 : 70000,
+        skipAuthLogout: true,
       });
       if (result.ok) {
         const text = `Drill PASSED in ${Number(result.elapsed_seconds).toFixed(1)}s`;
@@ -766,7 +768,7 @@ export function BackupTab({ onError, onNavigate, isAdmin = false }: {
                 try {
                   await api(
                     `/backup/restore/${row.backup_id}?confirm=true&admin_password=${encodeURIComponent(password)}`,
-                    { method: 'POST' },
+                    { method: 'POST', skipAuthLogout: true },
                   );
                   toast.success('Restore completed. Please log in again if the server session was reset.');
                 } catch (exc) {

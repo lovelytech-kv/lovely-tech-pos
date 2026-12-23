@@ -14,18 +14,19 @@ import { useMyPermissions } from '../../hooks/useMyPermissions';
 type ItemKind = 'POS' | 'REPAIR' | 'CONSUMABLE';
 type TrackingMethod = 'QUANTITY_FIFO' | 'INDIVIDUAL_UNIT' | 'IMEI';
 type CompatibilityMode = 'MODEL_SPECIFIC' | 'MULTIPLE_MODELS' | 'PART_CONNECTOR_BASED' | 'UNIVERSAL';
-type CompatibilityPair = { brand_id: string; model_id: string };
+type CompatibilityPair = { brand_id: string; model_id: string; is_primary?: boolean };
 type Brand = { id: string; name: string; is_active: boolean };
 type PhoneModel = { id: string; brand_id: string; brand_name?: string | null; name: string; is_active: boolean };
-type Category = { id: string; name: string; parent_id: string | null; category_kind?: ItemKind | null };
+type Category = { id: string; name: string; parent_id: string | null; category_kind?: ItemKind | null; category_kind_explicit?: boolean };
 type ItemType = { id: string; code: string; name: string; is_serialized: boolean; category_id: string | null };
 type Masters = { categories: Category[]; item_types: ItemType[] };
 type WarrantyDefault = { warranty_type: string; duration_value: number | null; custom_rule: string | null };
-type ItemCompatibilityRow = { brand_id: string; brand_name: string | null; model_id: string; model_name: string | null };
+type ItemCompatibilityRow = { brand_id: string; brand_name: string | null; model_id: string; model_name: string | null; is_primary?: boolean };
 type ItemRow = {
   item_id: string;
   item_code: string;
   description: string;
+  quality_description?: string | null;
   brand: string | null;
   model: string | null;
   compatible_models: string | null;
@@ -63,6 +64,7 @@ const EMPTY_MASTERS: Masters = { categories: [], item_types: [] };
 function categoryKindCompatible(category: Category | undefined, kind: ItemKind): boolean {
   if (!category) return true;
   if (!category.category_kind) return true;
+  if (category.category_kind_explicit === false) return true;
   return category.category_kind === kind;
 }
 
@@ -117,6 +119,7 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
   const canAddItem = isAdmin || (permissions ?? []).includes('ITEM_ADD');
   const canEditItem = isAdmin || (permissions ?? []).includes('ITEM_EDIT');
   const canManageCategories = isAdmin || (permissions ?? []).includes('ITEM_CATEGORY_MANAGE');
+  const canManageWarranty = isAdmin || (permissions ?? []).includes('ITEM_WARRANTY_MANAGE');
   const [posRows, setPosRows] = useState<ItemRow[]>([]);
   const [repairRows, setRepairRows] = useState<ItemRow[]>([]);
   const [consumableRows, setConsumableRows] = useState<ItemRow[]>([]);
@@ -281,15 +284,23 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
       const stock = stockMap && item.item_id in stockMap ? stockMap[item.item_id] : null;
       if (!stockFilterMatch(stockFilter, stock, lowStockThreshold(item))) return false;
       if (!term) return true;
+      const compatHaystack = (item.item_compatibility ?? [])
+        .map((c) => `${c.brand_name ?? ''} ${c.model_name ?? ''}`)
+        .join(' ');
       const haystack = [
         item.description,
+        item.quality_description ?? '',
         item.item_code,
         item.brand ?? '',
         item.model ?? '',
+        item.brand_name ?? '',
+        item.model_name ?? '',
         item.compatible_models ?? '',
+        compatHaystack,
         item.barcodes.join(' '),
       ].join(' ').toLowerCase();
-      return haystack.includes(term);
+      const tokens = term.split(/\s+/).filter(Boolean);
+      return haystack.includes(term) || (tokens.length > 1 && tokens.every((tok) => haystack.includes(tok)));
     });
   }, [rows, searchRows, debouncedQuery, categoryId, stockFilter, stockMap, isAdmin, showInactive, itemKind]);
 
@@ -655,6 +666,7 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
           phoneModels={phoneModels}
           readOnly={modalItem === 'new' ? !canAddItem : !canEditItem}
           canManageCategories={canManageCategories}
+          canManageWarranty={canManageWarranty}
           onClose={closeModal}
           onSaved={load}
           onRefreshMasters={refreshMasters}
@@ -716,6 +728,7 @@ function trackingOptionsForKind(kind: ItemKind): TrackingMethod[] {
 
 type ItemFormState = {
   description: string;
+  quality_description: string;
   category_id: string;
   item_type_id: string;
   item_kind: ItemKind;
@@ -736,8 +749,12 @@ type ItemFormState = {
 };
 
 function buildInitialState(item: ItemRow | null, defaultKind: ItemKind = 'POS'): ItemFormState {
+  const sortedCompat = [...(item?.item_compatibility ?? [])].sort(
+    (a, b) => Number(Boolean(b.is_primary)) - Number(Boolean(a.is_primary)),
+  );
   return {
     description: item?.description ?? '',
+    quality_description: item?.quality_description ?? '',
     category_id: item?.category_id ?? '',
     item_type_id: item?.item_type_id ?? '',
     item_kind: item?.item_kind ?? defaultKind,
@@ -747,9 +764,10 @@ function buildInitialState(item: ItemRow | null, defaultKind: ItemKind = 'POS'):
     compatibility_mode: item?.compatibility_mode ?? '',
     compat_brand_id: item?.brand_id ?? '',
     compat_model_id: item?.model_id ?? '',
-    item_compatibility: (item?.item_compatibility ?? []).map((row) => ({
+    item_compatibility: sortedCompat.map((row, idx) => ({
       brand_id: row.brand_id,
       model_id: row.model_id,
+      is_primary: idx === 0 ? true : Boolean(row.is_primary),
     })),
     brand: item?.brand ?? '',
     model: item?.model ?? '',
@@ -963,6 +981,7 @@ function ItemFormModal({
   phoneModels,
   readOnly,
   canManageCategories = false,
+  canManageWarranty = false,
   onClose,
   onSaved,
   onRefreshMasters,
@@ -975,6 +994,7 @@ function ItemFormModal({
   phoneModels: PhoneModel[];
   readOnly: boolean;
   canManageCategories?: boolean;
+  canManageWarranty?: boolean;
   onClose: () => void;
   onSaved: () => Promise<void> | void;
   onRefreshMasters: () => Promise<Masters>;
@@ -983,6 +1003,7 @@ function ItemFormModal({
   const modal = useModal();
   const [form, setForm] = useState<ItemFormState>(() => buildInitialState(item, defaultKind));
   const [initial] = useState<ItemFormState>(() => buildInitialState(item, defaultKind));
+  const [autoNameManual, setAutoNameManual] = useState<boolean>(() => !!(item && item.item_kind === 'REPAIR' && item.description));
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [serverError, setServerError] = useState('');
@@ -1224,8 +1245,8 @@ function ItemFormModal({
     return null;
   })();
   const errors = {
-    description: !form.description.trim()
-      ? (form.item_kind === 'REPAIR' ? 'Description / Quality is required' : 'Item name is required')
+    description: !(form.item_kind === 'REPAIR' ? (form.description.trim() || form.quality_description.trim()) : form.description.trim())
+      ? (form.item_kind === 'REPAIR' ? 'Item name or Description / Quality is required' : 'Item name is required')
       : form.description.trim().length > 255
         ? 'Maximum 255 characters'
         : null,
@@ -1290,31 +1311,53 @@ function ItemFormModal({
   const categoryName = categoryOptions.find((category) => category.id === form.category_id)?.name ?? 'No category';
   const itemTypeName = itemTypeOptions.find((type) => type.id === form.item_type_id)?.name ?? 'No item type';
 
-  // Chunk 13b-2 — live display-name preview for REPAIR items (does not
-  // overwrite the user's Description value).
-  const repairNamePreview = (() => {
+  // Chunk 13b-2 / 16i — auto-generate canonical UPPERCASE name for REPAIR items.
+  const repairAutoName = useMemo(() => {
     if (form.item_kind !== 'REPAIR') return '';
     const rawCategoryName = masters.categories.find((category) => category.id === form.category_id)?.name ?? '';
-    const description = form.description.trim();
+    const quality = form.quality_description.trim();
     const parts: string[] = [];
     if (form.compatibility_mode === 'MODEL_SPECIFIC') {
       const brandName = brands.find((brand) => brand.id === form.compat_brand_id)?.name ?? '';
       const modelName = phoneModels.find((model) => model.id === form.compat_model_id)?.name ?? '';
-      parts.push(brandName, modelName, rawCategoryName, description);
+      parts.push(brandName, modelName, rawCategoryName, quality);
     } else if (form.compatibility_mode === 'MULTIPLE_MODELS') {
-      parts.push(rawCategoryName, description);
+      const primary = form.item_compatibility[0];
+      const brandName = primary ? (brands.find((brand) => brand.id === primary.brand_id)?.name ?? '') : '';
+      const modelName = primary ? (phoneModels.find((model) => model.id === primary.model_id)?.name ?? '') : '';
+      parts.push(brandName, modelName, rawCategoryName, quality);
+    } else if (form.compatibility_mode === 'PART_CONNECTOR_BASED' || form.compatibility_mode === 'UNIVERSAL') {
+      parts.push(rawCategoryName, quality);
     } else {
-      parts.push(description);
+      parts.push(rawCategoryName, quality);
     }
     return parts.filter((part) => part.trim() !== '').join(' ').replace(/\s+/g, ' ').trim().toUpperCase();
-  })();
+  }, [
+    form.item_kind,
+    form.category_id,
+    form.quality_description,
+    form.compatibility_mode,
+    form.compat_brand_id,
+    form.compat_model_id,
+    form.item_compatibility,
+    masters.categories,
+    brands,
+    phoneModels,
+  ]);
+  const repairNamePreview = repairAutoName;
+
+  useEffect(() => {
+    if (form.item_kind !== 'REPAIR' || autoNameManual || readOnly) return;
+    setForm((prev) => (prev.description === repairAutoName ? prev : { ...prev, description: repairAutoName }));
+  }, [form.item_kind, autoNameManual, readOnly, repairAutoName]);
+
   const descriptionLabel = form.item_kind === 'REPAIR'
-    ? 'Description / Quality *'
+    ? 'Item Name *'
     : form.item_kind === 'CONSUMABLE'
       ? 'Item name / Description *'
       : 'Item name *';
   const descriptionPlaceholder = form.item_kind === 'REPAIR'
-    ? 'e.g. Sunlong or X088 Open Mouth'
+    ? 'Auto-generated from brand, model, category & quality'
     : form.item_kind === 'CONSUMABLE'
       ? 'e.g. Soldering flux'
       : 'e.g. iPhone 13 128GB — Midnight';
@@ -1369,7 +1412,11 @@ function ItemFormModal({
           brand_id: form.compatibility_mode === 'MODEL_SPECIFIC' ? (form.compat_brand_id || null) : null,
           model_id: form.compatibility_mode === 'MODEL_SPECIFIC' ? (form.compat_model_id || null) : null,
           item_compatibility: form.compatibility_mode === 'MULTIPLE_MODELS'
-            ? form.item_compatibility.map((pair) => ({ brand_id: pair.brand_id, model_id: pair.model_id }))
+            ? form.item_compatibility.map((pair, idx) => ({
+                brand_id: pair.brand_id,
+                model_id: pair.model_id,
+                is_primary: idx === 0,
+              }))
             : [],
         }
       : { compatibility_mode: null, brand_id: null, model_id: null, item_compatibility: [] };
@@ -1397,10 +1444,14 @@ function ItemFormModal({
       adminOverride = { admin_override: true, override_reason: reason.trim() };
     }
 
+    const effectiveDescription = form.item_kind === 'REPAIR'
+      ? (form.description.trim() || repairAutoName || form.quality_description.trim())
+      : form.description.trim();
     const payload = {
-      description: form.description.trim(),
+      description: effectiveDescription,
+      quality_description: form.item_kind === 'REPAIR' ? (form.quality_description.trim() || null) : null,
       category_id: form.category_id,
-      item_type_id: form.item_type_id || null,
+      item_type_id: form.item_kind === 'REPAIR' ? null : (form.item_type_id || null),
       item_kind: form.item_kind,
       tracking_method: form.tracking_method,
       ...adminOverride,
@@ -1436,20 +1487,22 @@ function ItemFormModal({
       }
       saved = true;
 
-      try {
-        await api(`/items/${itemId}/warranty-default`, {
-          method: 'PUT',
-          body: JSON.stringify({
-            warranty_type: form.warranty_type,
-            duration_value: form.duration_value.trim() ? Number(form.duration_value) : null,
-            custom_rule: form.custom_rule.trim() || null,
-          }),
-        });
-      } catch (warrantyErr) {
-        toast.error(`Item saved, but the warranty default failed: ${(warrantyErr as Error).message}`);
-        await onSaved();
-        onClose();
-        return;
+      if (canManageWarranty) {
+        try {
+          await api(`/items/${itemId}/warranty-default`, {
+            method: 'PUT',
+            body: JSON.stringify({
+              warranty_type: form.warranty_type,
+              duration_value: form.duration_value.trim() ? Number(form.duration_value) : null,
+              custom_rule: form.custom_rule.trim() || null,
+            }),
+          });
+        } catch (warrantyErr) {
+          toast.error(`Item saved, but the warranty default failed: ${(warrantyErr as Error).message}`);
+          await onSaved();
+          onClose();
+          return;
+        }
       }
 
       if (item && form.barcode.trim()) {
@@ -1673,93 +1726,6 @@ function ItemFormModal({
           <div className="item-form-grid">
             <div className="item-form-col">
               <div className="item-field">
-                <label htmlFor="item-name">{descriptionLabel} {form.description.trim() && !errors.description && !showError('description') && !duplicateNameError && <span className="field-ok"><Icon name="check" size={14} /></span>}</label>
-                <input
-                  id="item-name"
-                  ref={nameRef}
-                  value={form.description}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    patch('description', value);
-                    if (serverError) setServerError('');
-                    if (nameCheck.exists || nameCheck.checking) {
-                      nameCheckSeq.current += 1;
-                      setNameCheck({ value: value.trim(), exists: false, checking: false });
-                    }
-                  }}
-                  onBlur={() => { markTouched('description'); void checkName(form.description); }}
-                  maxLength={255}
-                  disabled={readOnly}
-                  placeholder={descriptionPlaceholder}
-                  className={showError('description') || duplicateNameError ? 'input-error' : ''}
-                  aria-invalid={showError('description') || !!duplicateNameError || undefined}
-                  aria-describedby={showError('description') || duplicateNameError ? 'item-name-error' : undefined}
-                />
-                {form.description.length >= 204 && <small className="item-counter">{form.description.length}/255</small>}
-                {form.item_kind === 'REPAIR' && (
-                  <small className="item-hint" data-testid="repair-name-preview">
-                    Display name preview: <b>{repairNamePreview || 'Enter Description / Quality'}</b>
-                  </small>
-                )}
-                {showError('description') && <span className="item-field-error" id="item-name-error">{errors.description}</span>}
-                {!showError('description') && duplicateNameError && <span className="item-field-error" id="item-name-error">{duplicateNameError}</span>}
-              </div>
-
-              <div className="item-form-row">
-                <div className="item-field">
-                  <div className="item-label-row">
-                    <label htmlFor="item-category">Category *</label>
-                    {!readOnly && canManageCategories && <button type="button" className="ghost" onClick={() => openMaster('category')}>+ New</button>}
-                  </div>
-                  <select
-                    id="item-category"
-                    value={form.category_id}
-                    onChange={(event) => patchCategory(event.target.value)}
-                    onBlur={() => markTouched('category_id')}
-                    disabled={readOnly}
-                    className={showError('category_id') ? 'input-error' : ''}
-                    aria-invalid={showError('category_id') || undefined}
-                    aria-describedby={showError('category_id') ? 'item-category-error' : undefined}
-                  >
-                    <option value="">Select category</option>
-                    {categoryOptions.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
-                  </select>
-                  <small className="item-hint">
-                    {form.item_kind === 'POS'
-                      ? 'POS categories only.'
-                      : form.item_kind === 'REPAIR'
-                        ? 'Repair categories only. Add or reassign kinds in Manage Categories & Types.'
-                        : 'Consumable categories only. Add or reassign kinds in Manage Categories & Types.'}
-                  </small>
-                  {showError('category_id') && <span className="item-field-error" id="item-category-error">{errors.category_id}</span>}
-                </div>
-
-                <div className="item-field">
-                  <div className="item-label-row">
-                    <label htmlFor="item-type">Item type <span className="muted">(optional)</span></label>
-                    {!readOnly && canManageCategories && <button type="button" className="ghost" onClick={() => openMaster('type')}>+ New</button>}
-                  </div>
-                  <select
-                    id="item-type"
-                    value={form.item_type_id}
-                    onChange={(event) => patch('item_type_id', event.target.value)}
-                    onBlur={() => markTouched('item_type_id')}
-                    disabled={readOnly}
-                  >
-                    <option value="">No item type</option>
-                    {itemTypeOptions.map((type) => (
-                      <option key={type.id} value={type.id}>
-                        {type.name}
-                        {!type.category_id ? ' · Legacy (Uncategorized)' : ''}
-                        {type.is_serialized ? ' · IMEI' : ''}
-                      </option>
-                    ))}
-                  </select>
-                  <small className="item-hint">Filtered by the selected category. Legacy uncategorized types stay available. Leave blank if no type applies.</small>
-                </div>
-              </div>
-
-              <div className="item-field">
                 <label>Item kind</label>
                 <div className="button-row" role="group" aria-label="Item kind">
                   <button
@@ -1788,12 +1754,268 @@ function ItemFormModal({
               </div>
 
               <div className="item-field">
+                <div className="item-label-row">
+                  <label htmlFor="item-name">{descriptionLabel} {form.description.trim() && !errors.description && !showError('description') && !duplicateNameError && <span className="field-ok"><Icon name="check" size={14} /></span>}</label>
+                  {form.item_kind === 'REPAIR' && !readOnly && (
+                    <button
+                      type="button"
+                      className="ghost btn-sm"
+                      onClick={() => {
+                        setAutoNameManual(false);
+                        patch('description', repairAutoName);
+                      }}
+                    >
+                      Auto regenerate
+                    </button>
+                  )}
+                </div>
+                <input
+                  id="item-name"
+                  ref={nameRef}
+                  value={form.description}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (form.item_kind === 'REPAIR') setAutoNameManual(true);
+                    patch('description', value);
+                    if (serverError) setServerError('');
+                    if (nameCheck.exists || nameCheck.checking) {
+                      nameCheckSeq.current += 1;
+                      setNameCheck({ value: value.trim(), exists: false, checking: false });
+                    }
+                  }}
+                  onBlur={() => { markTouched('description'); void checkName(form.description); }}
+                  maxLength={255}
+                  disabled={readOnly}
+                  placeholder={descriptionPlaceholder}
+                  className={showError('description') || duplicateNameError ? 'input-error' : ''}
+                  aria-invalid={showError('description') || !!duplicateNameError || undefined}
+                  aria-describedby={showError('description') || duplicateNameError ? 'item-name-error' : undefined}
+                />
+                {form.description.length >= 204 && <small className="item-counter">{form.description.length}/255</small>}
+                {form.item_kind === 'REPAIR' && (
+                  <small className="item-hint" data-testid="repair-name-preview">
+                    {autoNameManual ? 'Custom name (auto suggestion: ' : 'Auto name preview: '}
+                    <b>{repairNamePreview || 'Select category / brand / model & enter quality'}</b>
+                    {autoNameManual ? ')' : ''}
+                  </small>
+                )}
+                {showError('description') && <span className="item-field-error" id="item-name-error">{errors.description}</span>}
+                {!showError('description') && duplicateNameError && <span className="item-field-error" id="item-name-error">{duplicateNameError}</span>}
+              </div>
+
+              <div className={form.item_kind === 'REPAIR' ? '' : 'item-form-row'}>
+                <div className="item-field">
+                  <div className="item-label-row">
+                    <label htmlFor="item-category">Category *</label>
+                    {!readOnly && canManageCategories && <button type="button" className="ghost" onClick={() => openMaster('category')}>+ New</button>}
+                  </div>
+                  <select
+                    id="item-category"
+                    value={form.category_id}
+                    onChange={(event) => patchCategory(event.target.value)}
+                    onBlur={() => markTouched('category_id')}
+                    disabled={readOnly}
+                    className={showError('category_id') ? 'input-error' : ''}
+                    aria-invalid={showError('category_id') || undefined}
+                    aria-describedby={showError('category_id') ? 'item-category-error' : undefined}
+                  >
+                    <option value="">Select category</option>
+                    {categoryOptions.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+                  </select>
+                  <small className="item-hint">
+                    {form.item_kind === 'POS'
+                      ? 'POS categories only.'
+                      : form.item_kind === 'REPAIR'
+                        ? 'Repair & legacy categories. Add or reassign kinds in Manage Categories & Types.'
+                        : 'Consumable & legacy categories. Add or reassign kinds in Manage Categories & Types.'}
+                  </small>
+                  {showError('category_id') && <span className="item-field-error" id="item-category-error">{errors.category_id}</span>}
+                </div>
+
+                {form.item_kind !== 'REPAIR' && (
+                  <div className="item-field">
+                    <div className="item-label-row">
+                      <label htmlFor="item-type">Item type <span className="muted">(optional)</span></label>
+                      {!readOnly && canManageCategories && <button type="button" className="ghost" onClick={() => openMaster('type')}>+ New</button>}
+                    </div>
+                    <select
+                      id="item-type"
+                      value={form.item_type_id}
+                      onChange={(event) => patch('item_type_id', event.target.value)}
+                      onBlur={() => markTouched('item_type_id')}
+                      disabled={readOnly}
+                    >
+                      <option value="">No item type</option>
+                      {itemTypeOptions.map((type) => (
+                        <option key={type.id} value={type.id}>
+                          {type.name}
+                          {!type.category_id ? ' · Legacy (Uncategorized)' : ''}
+                          {type.is_serialized ? ' · IMEI' : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <small className="item-hint">Filtered by the selected category. Legacy uncategorized types stay available. Leave blank if no type applies.</small>
+                  </div>
+                )}
+              </div>
+
+              {form.item_kind === 'REPAIR' && (
+                <>
+                  <div className="item-field">
+                    <label htmlFor="item-compat-mode">
+                      Compatibility Mode {compatibilityRequired ? '*' : <span className="muted">(legacy — optional)</span>}
+                    </label>
+                    <select
+                      id="item-compat-mode"
+                      value={form.compatibility_mode}
+                      onChange={(event) => patchCompatibilityMode(event.target.value as CompatibilityMode | '')}
+                      onBlur={() => markTouched('compatibility')}
+                      disabled={readOnly}
+                      aria-invalid={showError('compatibility') || undefined}
+                    >
+                      <option value="">{item && item.compatibility_mode === null ? 'Legacy (not set)' : 'Select compatibility mode'}</option>
+                      <option value="MODEL_SPECIFIC">Model Specific (one brand + model)</option>
+                      <option value="MULTIPLE_MODELS">Multiple Models (compatible list)</option>
+                      <option value="PART_CONNECTOR_BASED">Part / Connector Based</option>
+                      <option value="UNIVERSAL">Universal</option>
+                    </select>
+
+                    {form.compatibility_mode === 'MODEL_SPECIFIC' && (
+                      <div className="item-form-row">
+                        <div className="item-field">
+                          <label>Brand *</label>
+                          <InlineBrandSelect
+                            label="Compatibility brand"
+                            value={form.compat_brand_id}
+                            brands={brands}
+                            disabled={readOnly}
+                            canCreate={canManageCategories}
+                            onRefreshCatalog={onRefreshCatalog}
+                            onChange={(value) => setForm((prev) => ({ ...prev, compat_brand_id: value, compat_model_id: '' }))}
+                          />
+                        </div>
+                        <div className="item-field">
+                          <label>Model *</label>
+                          <InlineModelSelect
+                            label="Compatible model"
+                            value={form.compat_model_id}
+                            models={phoneModels}
+                            brandId={form.compat_brand_id}
+                            disabled={readOnly}
+                            canCreate={canManageCategories}
+                            onRefreshCatalog={onRefreshCatalog}
+                            onChange={(value) => patch('compat_model_id', value)}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {form.compatibility_mode === 'MULTIPLE_MODELS' && (
+                      <>
+                        {form.item_compatibility.map((pair, index) => (
+                          <div className="item-form-row" key={index} style={{ alignItems: 'flex-end' }}>
+                            <div className="item-field">
+                              <label>
+                                Brand *{' '}
+                                {index === 0 && (
+                                  <span className="status-badge status-info" data-testid="primary-compat-badge">Primary</span>
+                                )}
+                              </label>
+                              <InlineBrandSelect
+                                label={`Compatibility brand ${index + 1}`}
+                                value={pair.brand_id}
+                                brands={brands}
+                                disabled={readOnly}
+                                canCreate={canManageCategories}
+                                onRefreshCatalog={onRefreshCatalog}
+                                onChange={(value) => updateCompatibilityPair(index, { brand_id: value, model_id: '' })}
+                              />
+                            </div>
+                            <div className="item-field">
+                              <label>Model *</label>
+                              <InlineModelSelect
+                                label={`Compatible model ${index + 1}`}
+                                value={pair.model_id}
+                                models={phoneModels}
+                                brandId={pair.brand_id}
+                                disabled={readOnly}
+                                canCreate={canManageCategories}
+                                onRefreshCatalog={onRefreshCatalog}
+                                onChange={(value) => updateCompatibilityPair(index, { model_id: value })}
+                              />
+                            </div>
+                            {!readOnly && (
+                              <button
+                                type="button"
+                                className="ghost btn-sm"
+                                onClick={() => setForm((prev) => ({
+                                  ...prev,
+                                  item_compatibility: prev.item_compatibility
+                                    .filter((_, pairIndex) => pairIndex !== index)
+                                    .map((p, idx) => ({ ...p, is_primary: idx === 0 })),
+                                }))}
+                              >
+                                Remove
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            className="ghost btn-sm"
+                            onClick={() => setForm((prev) => ({
+                              ...prev,
+                              item_compatibility: prev.item_compatibility.concat({
+                                brand_id: '',
+                                model_id: '',
+                                is_primary: prev.item_compatibility.length === 0,
+                              }),
+                            }))}
+                          >
+                            + Add pair
+                          </button>
+                        )}
+                        <small className="item-hint">First pair is marked Primary and is used in the auto-generated Item Name. Removing the primary pair promotes the next one.</small>
+                      </>
+                    )}
+
+                    {(form.compatibility_mode === 'PART_CONNECTOR_BASED' || form.compatibility_mode === 'UNIVERSAL') && (
+                      <small className="item-hint">
+                        {form.compatibility_mode === 'PART_CONNECTOR_BASED'
+                          ? 'Part identifier goes in Description / Quality. '
+                          : 'Universal — works with any compatible phone. '}
+                        No brand or model is needed. Item Name is generated from Category + Description / Quality (for example &quot;CHARGING PIN X088 OPEN MOUTH&quot;).
+                      </small>
+                    )}
+                    {showError('compatibility') && <span className="item-field-error" id="item-compat-error">{errors.compatibility}</span>}
+                  </div>
+
+                  <div className="item-field">
+                    <label htmlFor="item-quality-desc">Description / Quality</label>
+                    <input
+                      id="item-quality-desc"
+                      value={form.quality_description}
+                      onChange={(event) => {
+                        patch('quality_description', event.target.value);
+                        if (serverError) setServerError('');
+                      }}
+                      maxLength={255}
+                      disabled={readOnly}
+                      placeholder="e.g. COTEL, Sunlong, or X088 Open Mouth"
+                    />
+                    <small className="item-hint">Feeds the auto-generated uppercase Item Name above.</small>
+                  </div>
+                </>
+              )}
+
+              <div className="item-field">
                 <label htmlFor="item-tracking-method">Tracking Method</label>
                 <select
                   id="item-tracking-method"
                   value={form.tracking_method}
                   onChange={(event) => patch('tracking_method', event.target.value as TrackingMethod)}
-                  disabled={readOnly || form.item_kind === 'CONSUMABLE' || (itemHasMovements && readOnly)}
+                  disabled={readOnly || form.item_kind === 'CONSUMABLE'}
                   aria-describedby="item-tracking-method-hint"
                 >
                   {trackingOptions.map((method) => (
@@ -1818,126 +2040,6 @@ function ItemFormModal({
                   <small className="item-hint">Changing tracking method on an item with stock requires admin override confirmation on save.</small>
                 )}
               </div>
-
-              {form.item_kind === 'REPAIR' && (
-                <div className="item-field">
-                  <label htmlFor="item-compat-mode">
-                    Compatibility Mode {compatibilityRequired ? '*' : <span className="muted">(legacy — optional)</span>}
-                  </label>
-                  <select
-                    id="item-compat-mode"
-                    value={form.compatibility_mode}
-                    onChange={(event) => patchCompatibilityMode(event.target.value as CompatibilityMode | '')}
-                    onBlur={() => markTouched('compatibility')}
-                    disabled={readOnly}
-                    aria-invalid={showError('compatibility') || undefined}
-                  >
-                    <option value="">{item && item.compatibility_mode === null ? 'Legacy (not set)' : 'Select compatibility mode'}</option>
-                    <option value="MODEL_SPECIFIC">Model Specific (one brand + model)</option>
-                    <option value="MULTIPLE_MODELS">Multiple Models (compatible list)</option>
-                    <option value="PART_CONNECTOR_BASED">Part / Connector Based</option>
-                    <option value="UNIVERSAL">Universal</option>
-                  </select>
-
-                  {form.compatibility_mode === 'MODEL_SPECIFIC' && (
-                    <div className="item-form-row">
-                      <div className="item-field">
-                        <label>Brand *</label>
-                        <InlineBrandSelect
-                          label="Compatibility brand"
-                          value={form.compat_brand_id}
-                          brands={brands}
-                          disabled={readOnly}
-                          canCreate={canManageCategories}
-                          onRefreshCatalog={onRefreshCatalog}
-                          onChange={(value) => setForm((prev) => ({ ...prev, compat_brand_id: value, compat_model_id: '' }))}
-                        />
-                      </div>
-                      <div className="item-field">
-                        <label>Model *</label>
-                        <InlineModelSelect
-                          label="Compatible model"
-                          value={form.compat_model_id}
-                          models={phoneModels}
-                          brandId={form.compat_brand_id}
-                          disabled={readOnly}
-                          canCreate={canManageCategories}
-                          onRefreshCatalog={onRefreshCatalog}
-                          onChange={(value) => patch('compat_model_id', value)}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {form.compatibility_mode === 'MULTIPLE_MODELS' && (
-                    <>
-                      {form.item_compatibility.map((pair, index) => (
-                        <div className="item-form-row" key={index}>
-                          <div className="item-field">
-                            <label>Brand *</label>
-                            <InlineBrandSelect
-                              label={`Compatibility brand ${index + 1}`}
-                              value={pair.brand_id}
-                              brands={brands}
-                              disabled={readOnly}
-                              canCreate={canManageCategories}
-                              onRefreshCatalog={onRefreshCatalog}
-                              onChange={(value) => updateCompatibilityPair(index, { brand_id: value, model_id: '' })}
-                            />
-                          </div>
-                          <div className="item-field">
-                            <label>Model *</label>
-                            <InlineModelSelect
-                              label={`Compatible model ${index + 1}`}
-                              value={pair.model_id}
-                              models={phoneModels}
-                              brandId={pair.brand_id}
-                              disabled={readOnly}
-                              canCreate={canManageCategories}
-                              onRefreshCatalog={onRefreshCatalog}
-                              onChange={(value) => updateCompatibilityPair(index, { model_id: value })}
-                            />
-                          </div>
-                          {!readOnly && (
-                            <button
-                              type="button"
-                              className="ghost btn-sm"
-                              onClick={() => setForm((prev) => ({
-                                ...prev,
-                                item_compatibility: prev.item_compatibility.filter((_, pairIndex) => pairIndex !== index),
-                              }))}
-                            >
-                              Remove
-                            </button>
-                          )}
-                        </div>
-                      ))}
-                      {!readOnly && (
-                        <button
-                          type="button"
-                          className="ghost btn-sm"
-                          onClick={() => setForm((prev) => ({
-                            ...prev,
-                            item_compatibility: prev.item_compatibility.concat({ brand_id: '', model_id: '' }),
-                          }))}
-                        >
-                          + Add pair
-                        </button>
-                      )}
-                    </>
-                  )}
-
-                  {(form.compatibility_mode === 'PART_CONNECTOR_BASED' || form.compatibility_mode === 'UNIVERSAL') && (
-                    <small className="item-hint">
-                      {form.compatibility_mode === 'PART_CONNECTOR_BASED'
-                        ? 'Part identifier goes in Description. '
-                        : 'Universal — works with any compatible phone. '}
-                      No brand or model is needed. Put the part identifier in the item name/description (for example "X088 CHARGING PIN OPEN MOUTH").
-                    </small>
-                  )}
-                  {showError('compatibility') && <span className="item-field-error" id="item-compat-error">{errors.compatibility}</span>}
-                </div>
-              )}
 
               {form.item_kind === 'POS' && (
                 <>
@@ -2060,44 +2162,46 @@ function ItemFormModal({
                 </>
               )}
 
-              <div className="item-field">
-                <label>Warranty default</label>
-                <div className="item-warranty-row">
-                  <select
-                    value={form.warranty_type}
-                    onChange={(event) => patch('warranty_type', event.target.value)}
-                    disabled={readOnly}
-                    aria-label="Warranty type"
-                  >
-                    <option value="NONE">None</option>
-                    <option value="DAYS">Days</option>
-                    <option value="MONTHS">Months</option>
-                    <option value="CHECKING ONLY">Checking only</option>
-                    <option value="CUSTOM">Custom</option>
-                  </select>
-                  {(form.warranty_type === 'DAYS' || form.warranty_type === 'MONTHS') && (
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      value={form.duration_value}
-                      onChange={(event) => { if (/^\d*$/.test(event.target.value)) patch('duration_value', event.target.value); }}
-                      placeholder="Duration"
-                      aria-label="Warranty duration"
+              {canManageWarranty && (
+                <div className="item-field">
+                  <label>Warranty default</label>
+                  <div className="item-warranty-row">
+                    <select
+                      value={form.warranty_type}
+                      onChange={(event) => patch('warranty_type', event.target.value)}
                       disabled={readOnly}
-                    />
-                  )}
-                  {form.warranty_type === 'CUSTOM' && (
-                    <input
-                      value={form.custom_rule}
-                      onChange={(event) => patch('custom_rule', event.target.value)}
-                      placeholder="Custom warranty rule"
-                      aria-label="Custom warranty rule"
-                      disabled={readOnly}
-                    />
-                  )}
+                      aria-label="Warranty type"
+                    >
+                      <option value="NONE">None</option>
+                      <option value="DAYS">Days</option>
+                      <option value="MONTHS">Months</option>
+                      <option value="CHECKING ONLY">Checking only</option>
+                      <option value="CUSTOM">Custom</option>
+                    </select>
+                    {(form.warranty_type === 'DAYS' || form.warranty_type === 'MONTHS') && (
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={form.duration_value}
+                        onChange={(event) => { if (/^\d*$/.test(event.target.value)) patch('duration_value', event.target.value); }}
+                        placeholder="Duration"
+                        aria-label="Warranty duration"
+                        disabled={readOnly}
+                      />
+                    )}
+                    {form.warranty_type === 'CUSTOM' && (
+                      <input
+                        value={form.custom_rule}
+                        onChange={(event) => patch('custom_rule', event.target.value)}
+                        placeholder="Custom warranty rule"
+                        aria-label="Custom warranty rule"
+                        disabled={readOnly}
+                      />
+                    )}
+                  </div>
+                  {showError('warranty') && <span className="item-field-error" id="item-warranty-error">{errors.warranty}</span>}
                 </div>
-                {showError('warranty') && <span className="item-field-error" id="item-warranty-error">{errors.warranty}</span>}
-              </div>
+              )}
             </div>
 
             <aside className="item-form-col item-preview-col">

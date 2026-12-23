@@ -110,6 +110,6 @@ describe('Chunk 6a — brand and item hierarchy UI', () => {
     // Switching mode away clears the selected brand/model.
     fireEvent.change(screen.getByLabelText(/^Compatibility Mode/), { target: { value: 'UNIVERSAL' } });
     expect(screen.queryByLabelText('Compatibility brand')).not.toBeInTheDocument();
-    expect(screen.getByText(/Put the part identifier in the item name\/description/i)).toBeInTheDocument();
+    expect(screen.getByText(/Item Name is generated from Category \+ Description \/ Quality/i)).toBeInTheDocument();
   });
 });

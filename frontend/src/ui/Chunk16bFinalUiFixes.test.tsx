@@ -93,7 +93,7 @@ describe('Chunk 16b — Part A & I: Purchases qty format, placeholder, header hi
 
     expect(await screen.findByText('2 · 3 qty')).toBeInTheDocument();
     expect(screen.queryByText('3.00 qty')).not.toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Search invoice, supplier, item...')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Search invoice, item...')).toBeInTheDocument();
     expect(screen.getByText('Awaiting admin review')).toHaveClass('status-badge', 'status-warning');
     expect(screen.getByRole('button', { name: 'New Purchase' })).toHaveClass('btn-primary');
     expect(screen.getByRole('button', { name: 'History' })).toHaveClass('btn-secondary');
