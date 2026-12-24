@@ -13,6 +13,7 @@ type CategoryRow = {
   code_prefix?: string | null;
   unit_prefix?: string | null;
   category_kind?: CategoryKind | null;
+  category_kind_explicit?: boolean;
   item_count?: number;
 };
 type ItemTypeRow = { id: string; code: string; name: string; is_serialized: boolean; category_id: string | null };
@@ -679,6 +680,9 @@ export function CategoryTypeManager({
                       >
                         <span className="category-manager-name">{category.name}</span>
                         <span className={`category-kind-badge category-kind-${(category.category_kind || 'POS').toLowerCase()}`}>{category.category_kind || 'POS'}</span>
+                        {category.category_kind_explicit === false && (
+                          <span className="category-manager-tag category-manager-tag--warning" title="Legacy category created without an explicit kind">Legacy</span>
+                        )}
                         <small>{Number(category.item_count || 0)} items</small>
                       </button>
                       <span className="category-manager-actions">

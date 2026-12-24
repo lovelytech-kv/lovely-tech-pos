@@ -5,7 +5,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 from app.api.deps import db_session, require_permission
 from uuid import UUID
-from app.models.master import User, Item, ItemBarcode, Brand, PhoneModel, ItemCompatibility
+from app.models.master import User, Item, ItemBarcode, Brand, PhoneModel, ItemCompatibility, Category
 from app.models.inventory import StockMovement, WarrantyHolding, SerializedUnit, PurchaseLot
 from app.services.stock_movements import list_movements
 from app.services.unit_tracking import fifo_next_lot_id, is_unit_tracked
@@ -83,6 +83,14 @@ def search_items(q:str=Query(default="",max_length=120),limit:int=20,
             raise HTTPException(400,'kind must be POS, REPAIR or CONSUMABLE')
         stmt=stmt.where(Item.item_kind==kind_code)
     if category_id:
+        if kind:
+            cat = db.get(Category, category_id)
+            if cat is None:
+                return []
+            cat_kind = cat.category_kind or "POS"
+            cat_explicit = bool(getattr(cat, "category_kind_explicit", False))
+            if cat_kind != kind.strip().upper() and not (not cat_explicit and cat_kind == "POS" and kind.strip().upper() != "POS"):
+                return []
         stmt=stmt.where(Item.category_id==category_id)
     if item_type_id:
         stmt=stmt.where(Item.item_type_id==item_type_id)

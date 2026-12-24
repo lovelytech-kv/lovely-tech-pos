@@ -2137,11 +2137,11 @@ export function ReportsTab({isAdmin,onError}:{isAdmin:boolean,onError:(x:string)
  const drawerHasData=!!summary&&((summary.cash_drawer?.by_day||[]).length>0||drawerDays.length>0);
  const sessionByDate=new Map<string,any>(drawerDays.map((x:any)=>[String(x.business_date),x]));
  const drawerDates=Array.from(new Set<string>([...(summary?.cash_drawer?.by_day||[]).map((x:any)=>String(x.date)),...drawerDays.map((x:any)=>String(x.business_date))])).sort();
- const drawerRows=drawerDates.map(dateStr=>{
-  const line=(summary?.cash_drawer?.by_day||[]).find((x:any)=>String(x.date)===dateStr);
-  const session=sessionByDate.get(dateStr);
-  return [dateStr,session?`Rs. ${money(session.opening_cash)}`:'—',`Rs. ${money(line?.inflow)}`,`Rs. ${money(line?.outflow)}`,`Rs. ${money(line?.reload)}`,`Rs. ${money(line?.amount)}`,session?`Rs. ${money(session.actual_cash)}`:'—',session?`Rs. ${money(session.difference)}`:'—'];
- });
+  const drawerRows=drawerDates.map(dateStr=>{
+   const line=(summary?.cash_drawer?.by_day||[]).find((x:any)=>String(x.date)===dateStr);
+   const session=sessionByDate.get(dateStr);
+   return [dateStr,session?`Rs. ${money(session.opening_cash)}`:'—',`Rs. ${money(line?.inflow)}`,`Rs. ${money(line?.outflow)}`,`Rs. ${money(line?.amount)}`,session?`Rs. ${money(session.actual_cash)}`:'—',session?`Rs. ${money(session.difference)}`:'—'];
+  });
  return <section className="report-page">
   <div className="glass panel report-view-tabs"><div className="button-row"><button className={reportView==='standard'?'':'ghost'} onClick={()=>setReportView('standard')}>Standard Reports</button>{isAdmin&&<button className={reportView==='custom'?'':'ghost'} onClick={()=>setReportView('custom')}>Custom Reports</button>}{isAdmin&&<button className={reportView==='audit'?'':'ghost'} onClick={()=>setReportView('audit')}>Audit Report</button>}</div></div>
   {reportView==='custom'&&<CustomReports isAdmin={isAdmin} onError={onError}/>}
@@ -2197,8 +2197,8 @@ export function ReportsTab({isAdmin,onError}:{isAdmin:boolean,onError:(x:string)
    </>}
   </>}
   {!loading&&reportType==='cash-drawer'&&summary&&<>
-   <div className="glass panel"><div className="report-grid"><Metric t="Net Drawer Movement" v={`Rs. ${money(summary.cash_drawer?.amount)}`}/><Metric t="Drawer In" v={`Rs. ${money(summary.cash_drawer?.breakdown?.drawer_in)}`}/><Metric t="Drawer Out" v={`Rs. ${money(summary.cash_drawer?.breakdown?.drawer_out)}`}/><Metric t="Reloads" v={`Rs. ${money(summary.cash_drawer?.breakdown?.reload_in)}`}/></div></div>
-   {!drawerHasData?<div className="glass panel"><p className="muted">No data for this date range.</p></div>:<ReportTable title="Cash Drawer by day" head={['Date','Opening','Inflow','Outflow','Reload','Net Drawer','Actual','Difference']} rows={drawerRows}/>}
+   <div className="glass panel"><div className="report-grid"><Metric t="Net Drawer Movement" v={`Rs. ${money(summary.cash_drawer?.amount)}`}/><Metric t="Drawer In" v={`Rs. ${money(summary.cash_drawer?.breakdown?.drawer_in)}`}/><Metric t="Drawer Out" v={`Rs. ${money(summary.cash_drawer?.breakdown?.drawer_out)}`}/></div></div>
+   {!drawerHasData?<div className="glass panel"><p className="muted">No data for this date range.</p></div>:<ReportTable title="Cash Drawer by day" head={['Date','Opening','Inflow','Outflow','Net Drawer','Actual','Difference']} rows={drawerRows}/>}
   </>}
   {!loading&&reportType==='sales'&&<><div className="glass panel"><div className="report-grid"><Metric t="Sales" v={`Rs. ${money(d?.sales_total)}`}/><Metric t="Bills" v={d?.sales_count??0}/><Metric t="Cash" v={`Rs. ${money(d?.cash_total)}`}/><Metric t="Card" v={`Rs. ${money(d?.card_total)}`}/><Metric t="Online" v={`Rs. ${money(d?.online_total)}`}/>{isAdmin&&<><Metric t="Cost" v={`Rs. ${money(d?.cost_total)}`}/><Metric t="Gross Profit" v={`Rs. ${money(d?.gross_profit)}`}/><Metric t="Refunds" v={`Rs. ${money(d?.refunds_total)}`}/><Metric t="Return Charges" v={`Rs. ${money(d?.return_charge_total)}`}/><Metric t="Expenses" v={`Rs. ${money(d?.expenses_total)}`}/><Metric t="Other Income" v={`Rs. ${money(d?.other_income_total)}`}/><Metric t="Repair Income" v={`Rs. ${money(d?.repair_income)}`}/><Metric t="Repair Profit" v={`Rs. ${money(d?.repair_profit)}`}/><Metric t="Damage/Loss" v={`Rs. ${money(d?.damage_loss_total)}`}/><Metric t="Net Profit" v={`Rs. ${money(d?.net_profit)}`}/></>}</div></div><ReportRows title="Completed Sales" rows={rows} fields={['invoice_no','sale_datetime','cashier_name','grand_total']}/></>}
   {!loading&&reportType==='stock'&&<ReportRows title="Current Stock" rows={rows} fields={['item_code','description','stock']}/>}

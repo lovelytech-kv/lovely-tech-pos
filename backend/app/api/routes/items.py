@@ -37,6 +37,14 @@ def admin_list_items(q: str = "", active_only: bool = False, kind: str | None = 
             raise HTTPException(400, "kind must be POS, REPAIR or CONSUMABLE")
         stmt = stmt.where(Item.item_kind == kind_code)
     if category_id:
+        if kind:
+            cat = db.get(Category, category_id)
+            if cat is None:
+                return []
+            cat_kind = cat.category_kind or "POS"
+            cat_explicit = bool(getattr(cat, "category_kind_explicit", False))
+            if cat_kind != kind.strip().upper() and not (not cat_explicit and cat_kind == "POS" and kind.strip().upper() != "POS"):
+                return []
         stmt = stmt.where(Item.category_id == category_id)
     if term:
         from sqlalchemy import and_, or_
@@ -101,6 +109,7 @@ def _category_out(x: Category, item_count: int = 0) -> dict:
         "parent_id": str(x.parent_id) if x.parent_id else None,
         "code_prefix": x.code_prefix, "unit_prefix": x.unit_prefix,
         "category_kind": x.category_kind or "POS",
+        "category_kind_explicit": bool(getattr(x, "category_kind_explicit", False)),
         "item_count": int(item_count),
     }
 
@@ -137,10 +146,31 @@ def _validate_item_category_kind(category: Category, item_kind: str) -> None:
     )
 
 
+def _filter_categories_by_kind(cats: list[Category], kind: str | None, *, include_legacy: bool = True) -> list[Category]:
+    if not kind:
+        return cats
+    kind_code = _normalize_category_kind(kind)
+    out: list[Category] = []
+    for cat in cats:
+        cat_kind = cat.category_kind or "POS"
+        explicit = bool(getattr(cat, "category_kind_explicit", False))
+        if cat_kind == kind_code:
+            out.append(cat)
+        elif include_legacy and not explicit and cat_kind == "POS" and kind_code != "POS":
+            out.append(cat)
+    return out
+
+
 @router.get("/masters")
-def item_masters(user: User = Depends(require_any_permission("ITEM_VIEW", "ITEM_EDIT", "ITEM_CATEGORY_MANAGE", "STOCK_VIEW")), db: Session = Depends(db_session)):
+def item_masters(kind: str | None = None, include_legacy: bool = True,
+                 user: User = Depends(require_any_permission("ITEM_VIEW", "ITEM_EDIT", "ITEM_CATEGORY_MANAGE", "STOCK_VIEW")),
+                 db: Session = Depends(db_session)):
     cats = db.scalars(select(Category).where(Category.is_active.is_(True)).order_by(Category.name)).all()
+    cats = _filter_categories_by_kind(cats, kind, include_legacy=include_legacy)
     types = db.scalars(select(ItemType).where(ItemType.is_active.is_(True)).order_by(ItemType.name)).all()
+    if kind:
+        allowed_cat_ids = {c.id for c in cats}
+        types = [t for t in types if t.category_id is None or t.category_id in allowed_cat_ids]
     category_counts = dict(db.execute(
         select(Item.category_id, func.count(Item.id))
         .where(Item.category_id.is_not(None))
@@ -152,8 +182,11 @@ def item_masters(user: User = Depends(require_any_permission("ITEM_VIEW", "ITEM_
 
 
 @router.get("/categories")
-def list_categories(user: User = Depends(require_any_permission("ITEM_VIEW", "ITEM_EDIT", "ITEM_CATEGORY_MANAGE", "STOCK_VIEW")), db: Session = Depends(db_session)):
+def list_categories(kind: str | None = None, include_legacy: bool = True,
+                    user: User = Depends(require_any_permission("ITEM_VIEW", "ITEM_EDIT", "ITEM_CATEGORY_MANAGE", "STOCK_VIEW")),
+                    db: Session = Depends(db_session)):
     cats = db.scalars(select(Category).where(Category.is_active.is_(True)).order_by(Category.name)).all()
+    cats = _filter_categories_by_kind(cats, kind, include_legacy=include_legacy)
     category_counts = dict(db.execute(
         select(Item.category_id, func.count(Item.id))
         .where(Item.category_id.is_not(None))

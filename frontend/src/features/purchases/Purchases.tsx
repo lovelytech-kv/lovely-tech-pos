@@ -79,6 +79,7 @@ type PurchaseSummary = {
   pending_cost_lines: number;
   created_by: string | null;
   item_search?: string;
+  serial_numbers?: string[];
 };
 
 type DetailLine = {
@@ -91,6 +92,8 @@ type DetailLine = {
   line_date: string;
   line_total: string | number | null;
   version: number;
+  tracking_method?: TrackingMethod | string | null;
+  serial_numbers?: string[];
 };
 
 type PurchaseDetail = {
@@ -372,8 +375,9 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
       || null;
   }
 
-  // Selecting an item that is already on another line merges into that line instead of
-  // creating a duplicate. IMEI items merge their serial lists; others add quantities.
+  // Chunk 16j — serialized items (IMEI / INDIVIDUAL_UNIT) NEVER merge across lines so
+  // multiple units of the same phone/item can be entered on one invoice (each with its
+  // own IMEI/serial and/or unit cost). QUANTITY_FIFO items keep merge-by-item behavior.
   async function pickLineItem(key: string, picked: Item) {
     const current = lines.find(line => line.key === key);
     if (!current) return;
@@ -388,31 +392,26 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
         // Prefix preview falls back to a generic hint when details are unavailable.
       }
     }
+    const method = trackingMethodOf(resolved);
+    if (method !== 'QUANTITY_FIFO') {
+      patchLine(key, { item: resolved, results: [], search: '' });
+      return;
+    }
     const existing = lines.find(line => line.key !== key && line.item?.item_id === resolved.item_id);
     if (!existing) {
       patchLine(key, { item: resolved, results: [], search: '' });
       return;
     }
-    const method = trackingMethodOf(resolved);
-    if (method === 'IMEI') {
-      const mergedSerials = [existing.serials.trim(), current.serials.trim()].filter(Boolean).join('\n');
-      setLines(prev => prev
-        .filter(line => line.key !== key)
-        .map(line => (line.key === existing.key ? { ...line, serials: mergedSerials } : line)));
-    } else {
-      const added = Math.max(0, Math.trunc(Number(current.quantity || 0))) || 1;
-      setLines(prev => prev
-        .filter(line => line.key !== key)
-        .map(line => {
-          if (line.key !== existing.key) return line;
-          const base = Math.max(0, Math.trunc(Number(line.quantity || 0))) || 0;
-          return { ...line, quantity: String(base + added) };
-        }));
-    }
-    const mergedTotal = method === 'IMEI'
-      ? parseSerials(`${existing.serials}\n${current.serials}`).length
-      : (Math.max(0, Math.trunc(Number(existing.quantity || 0))) || 0) + (Math.max(0, Math.trunc(Number(current.quantity || 0))) || 1);
-    toast.success(`${resolved.item_code} is already on this purchase — merged into one line (${mergedTotal}${method === 'IMEI' ? ' IMEI' : ''}).`);
+    const added = Math.max(0, Math.trunc(Number(current.quantity || 0))) || 1;
+    setLines(prev => prev
+      .filter(line => line.key !== key)
+      .map(line => {
+        if (line.key !== existing.key) return line;
+        const base = Math.max(0, Math.trunc(Number(line.quantity || 0))) || 0;
+        return { ...line, quantity: String(base + added) };
+      }));
+    const mergedTotal = (Math.max(0, Math.trunc(Number(existing.quantity || 0))) || 0) + added;
+    toast.success(`${resolved.item_code} is already on this purchase — merged into one line (${mergedTotal}).`);
   }
 
   function addLine() {
@@ -896,7 +895,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
     if (filterStatus === 'COMPLETED' && row.pending_cost_lines > 0) return false;
     const term = filterSearch.trim().toLowerCase();
     if (!term) return true;
-    return [row.reference_no ?? '', row.supplier_name ?? '', row.created_by ?? '', row.purchase_date, row.item_search ?? '']
+    return [row.reference_no ?? '', row.supplier_name ?? '', row.created_by ?? '', row.purchase_date, row.item_search ?? '', ...(row.serial_numbers ?? [])]
       .join(' ').toLowerCase().includes(term);
   }), [history, filterFrom, filterTo, filterSupplier, filterStatus, filterSearch]);
 
@@ -1276,7 +1275,19 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                     >
                       <td>{row.purchase_date}</td>
                       {canViewSupplier && <td>{row.supplier_name || '—'}</td>}
-                      <td>{row.reference_no || '—'}</td>
+                      <td>
+                        <div>{row.reference_no || '—'}</div>
+                        {row.serial_numbers && row.serial_numbers.length > 0 && (
+                          <div className="purchase-serial-list" title={row.serial_numbers.join(', ')}>
+                            {row.serial_numbers.slice(0, 3).map(serial => (
+                              <span key={serial} className="purchase-serial-badge">{serial}</span>
+                            ))}
+                            {row.serial_numbers.length > 3 && (
+                              <span className="purchase-serial-badge purchase-serial-badge--more">+{row.serial_numbers.length - 3} more</span>
+                            )}
+                          </div>
+                        )}
+                      </td>
                       <td className="num">{row.line_count} · {formatQty(row.total_quantity)} qty</td>
                       {isAdmin && <td className="num">{row.total_cost == null ? '—' : `Rs. ${money(row.total_cost)}`}</td>}
                       <td>{statusBadge(row)}</td>
@@ -1328,7 +1339,17 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                   <tbody>
                     {detail.lines.map(line => (
                       <tr key={line.purchase_line_id}>
-                        <td><b>{line.item_code}</b> · {line.item_description}</td>
+                        <td>
+                          <div><b>{line.item_code}</b> · {line.item_description}</div>
+                          {line.serial_numbers && line.serial_numbers.length > 0 && (
+                            <div className="purchase-serial-list" aria-label={`Serial numbers for ${line.item_code}`}>
+                              <span className="purchase-serial-label">IMEI / Serial:</span>
+                              {line.serial_numbers.map(serial => (
+                                <span key={serial} className="purchase-serial-badge">{serial}</span>
+                              ))}
+                            </div>
+                          )}
+                        </td>
                         <td className="num">{formatQty(line.quantity)}</td>
                         {isAdmin && (
                           <td className="num">

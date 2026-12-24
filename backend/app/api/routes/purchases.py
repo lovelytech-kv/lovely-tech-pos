@@ -4,7 +4,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 from app.api.deps import db_session, effective_permission_codes, require_permission
 from app.models.master import User, Supplier, Item
-from app.models.inventory import Purchase, PurchaseLine
+from app.models.inventory import Purchase, PurchaseLine, SerializedUnit
 from app.models.security import AuditLog
 from app.schemas.api import PurchaseCostIn, PendingPurchaseLineOut, PurchaseCostCorrectionIn, PurchaseDateCorrectionIn, PurchaseQuantityCorrectionIn, PurchaseReferenceCorrectionIn
 from app.schemas.purchases import PurchaseCreateIn, PurchaseDetailLineOut, PurchaseDetailOut, PurchaseHistoryLineOut, PurchaseSummaryOut, PurchaseUpdateIn
@@ -72,6 +72,8 @@ def purchase_history(user: User = Depends(require_permission('PURCHASE_COST')), 
         .order_by(Purchase.purchase_date.desc(), Purchase.created_at.desc(), PurchaseLine.created_at)
         .limit(5000)
     ).all()
+    line_ids = [l.id for _, l, _, _ in rows]
+    serials_by_line = _serials_by_line(db, line_ids)
     return [
         PurchaseHistoryLineOut(
             version=l.version, purchase_version=p.version, purchase_id=p.id, purchase_line_id=l.id, purchase_date=p.purchase_date,
@@ -79,7 +81,9 @@ def purchase_history(user: User = Depends(require_permission('PURCHASE_COST')), 
             supplier_id=p.supplier_id if can_view_supplier else None,
             supplier_name=(s.name if s else None) if can_view_supplier else None,
             item_id=l.item_id, item_code=i.item_code, item_description=i.description,
-            quantity=l.quantity, unit_cost=l.unit_cost, status=p.status
+            quantity=l.quantity, unit_cost=l.unit_cost, status=p.status,
+            tracking_method=i.tracking_method or 'QUANTITY_FIFO',
+            serial_numbers=serials_by_line.get(l.id, []),
         ) for p,l,s,i in rows
     ]
 
@@ -213,6 +217,37 @@ def _can_view_supplier(user: User, db: Session) -> bool:
     return 'PURCHASE_SUPPLIER_VIEW' in effective_permission_codes(user, db)
 
 
+def _serials_by_line(db: Session, line_ids: list) -> dict:
+    if not line_ids:
+        return {}
+    rows = db.execute(
+        select(SerializedUnit.purchase_line_id, SerializedUnit.serial_number)
+        .where(SerializedUnit.purchase_line_id.in_(line_ids))
+        .order_by(SerializedUnit.created_at.asc(), SerializedUnit.serial_number.asc())
+    ).all()
+    out: dict = {}
+    for line_id, serial in rows:
+        if line_id is not None and serial:
+            out.setdefault(line_id, []).append(serial)
+    return out
+
+
+def _serials_by_purchase(db: Session, purchase_ids: list) -> dict:
+    if not purchase_ids:
+        return {}
+    rows = db.execute(
+        select(PurchaseLine.purchase_id, SerializedUnit.serial_number)
+        .join(PurchaseLine, PurchaseLine.id == SerializedUnit.purchase_line_id)
+        .where(PurchaseLine.purchase_id.in_(purchase_ids))
+        .order_by(PurchaseLine.created_at.asc(), SerializedUnit.created_at.asc(), SerializedUnit.serial_number.asc())
+    ).all()
+    out: dict = {}
+    for pid, serial in rows:
+        if serial:
+            out.setdefault(pid, []).append(serial)
+    return out
+
+
 def _created_by_map(db: Session, purchase_ids: list) -> dict:
     if not purchase_ids:
         return {}
@@ -246,10 +281,16 @@ def list_purchases(q: str = '', user: User = Depends(require_permission('PURCHAS
             .where(PurchaseLine.purchase_id == Purchase.id, Item.item_code.ilike(like) | Item.description.ilike(like))
             .exists()
         )
+        serial_match = (
+            select(SerializedUnit.id)
+            .join(PurchaseLine, PurchaseLine.id == SerializedUnit.purchase_line_id)
+            .where(PurchaseLine.purchase_id == Purchase.id, SerializedUnit.serial_number.ilike(like))
+            .exists()
+        )
         if can_view_supplier:
-            stmt = stmt.where(Purchase.reference_no.ilike(like) | Supplier.name.ilike(like) | item_match)
+            stmt = stmt.where(Purchase.reference_no.ilike(like) | Supplier.name.ilike(like) | item_match | serial_match)
         else:
-            stmt = stmt.where(Purchase.reference_no.ilike(like) | item_match)
+            stmt = stmt.where(Purchase.reference_no.ilike(like) | item_match | serial_match)
     rows = db.execute(
         stmt.order_by(Purchase.purchase_date.desc(), Purchase.created_at.desc()).limit(500)
     ).all()
@@ -278,17 +319,23 @@ def list_purchases(q: str = '', user: User = Depends(require_permission('PURCHAS
         ).all()
         for pid, code, description in item_rows:
             item_text.setdefault(pid, []).append(f'{code} {description}')
+    serials_map = _serials_by_purchase(db, purchase_ids)
     creators = _created_by_map(db, purchase_ids)
     out = []
     for purchase, supplier in rows:
         line_count, total_quantity, total_cost, pending = aggregates.get(purchase.id, (0, Decimal('0'), Decimal('0'), 0))
+        purchase_serials = serials_map.get(purchase.id, [])
+        search_parts = list(item_text.get(purchase.id, []))
+        if purchase_serials:
+            search_parts.extend(purchase_serials)
         out.append(PurchaseSummaryOut(
             purchase_id=purchase.id, purchase_date=purchase.purchase_date, reference_no=purchase.reference_no,
             supplier_id=purchase.supplier_id if can_view_supplier else None,
             supplier_name=(supplier.name if supplier else None) if can_view_supplier else None,
             status=purchase.status, line_count=line_count, total_quantity=total_quantity,
             total_cost=Decimal(total_cost) if is_admin else None, pending_cost_lines=pending,
-            created_by=creators.get(purchase.id), item_search=' '.join(item_text.get(purchase.id, [])),
+            created_by=creators.get(purchase.id), item_search=' '.join(search_parts),
+            serial_numbers=purchase_serials,
         ))
     return out
 
@@ -308,6 +355,7 @@ def purchase_detail(purchase_id: str, user: User = Depends(require_permission('P
         .where(PurchaseLine.purchase_id == purchase.id)
         .order_by(PurchaseLine.created_at)
     ).all()
+    serials_by_line = _serials_by_line(db, [line.id for line, _ in line_rows])
     total_quantity = Decimal('0')
     total_cost = Decimal('0')
     pending = 0
@@ -325,6 +373,8 @@ def purchase_detail(purchase_id: str, user: User = Depends(require_permission('P
             item_description=item.description, quantity=line.quantity,
             unit_cost=line.unit_cost if is_admin else None, line_date=line.line_date,
             line_total=line_total, version=line.version,
+            tracking_method=item.tracking_method or 'QUANTITY_FIFO',
+            serial_numbers=serials_by_line.get(line.id, []),
         ))
     creators = _created_by_map(db, [purchase.id])
     return PurchaseDetailOut(

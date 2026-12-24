@@ -59,13 +59,20 @@ const PAGE_SIZE = 200;
 const TILE_HUES = [6, 28, 45, 88, 148, 192, 216, 262, 312];
 const EMPTY_MASTERS: Masters = { categories: [], item_types: [] };
 
-// Chunk 13b-2 — categories created before category_kind existed (or mocked
-// without the field) are treated as legacy and stay compatible with any kind.
+// Chunk 13b-2 / 16j — strict category separation by item kind.
+// Explicit categories strictly match their kind only.
+// Legacy implicit POS categories (category_kind_explicit === false) stay
+// conservatively compatible with REPAIR/CONSUMABLE items so historical data
+// keeps working until Admin explicitly assigns a kind.
 function categoryKindCompatible(category: Category | undefined, kind: ItemKind): boolean {
   if (!category) return true;
   if (!category.category_kind) return true;
-  if (category.category_kind_explicit === false) return true;
-  return category.category_kind === kind;
+  const catKind = category.category_kind;
+  if (catKind === kind) return true;
+  if (category.category_kind_explicit === false && catKind === 'POS' && kind !== 'POS') {
+    return true;
+  }
+  return false;
 }
 
 function tileHue(categoryId: string): number {
@@ -274,6 +281,20 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
     return map;
   }, [masters.categories]);
 
+  const filterCategories = useMemo(
+    () => masters.categories.filter((category) => categoryKindCompatible(category, itemKind)),
+    [masters.categories, itemKind],
+  );
+
+  // Clear an incompatible category filter when switching between POS / Repair / Consumable tabs.
+  useEffect(() => {
+    if (!categoryId) return;
+    const selected = masters.categories.find((category) => category.id === categoryId);
+    if (selected && !categoryKindCompatible(selected, itemKind)) {
+      setCategoryId('');
+    }
+  }, [itemKind, categoryId, masters.categories]);
+
   const filtered = useMemo(() => {
     const term = debouncedQuery.trim().toLowerCase();
     const source = term && searchRows !== null ? searchRows : rows;
@@ -441,7 +462,7 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
           aria-label="Filter by category"
         >
           <option value="">All categories</option>
-          {masters.categories.map((category) => (
+          {filterCategories.map((category) => (
             <option key={category.id} value={category.id}>{category.name}</option>
           ))}
         </select>
