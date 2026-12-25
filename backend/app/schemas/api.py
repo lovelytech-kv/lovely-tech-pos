@@ -19,6 +19,7 @@ class LoginOut(BaseModel):
     role: str
     branch_id: UUID
     must_change_password: bool
+    discount_limit_percent: Decimal | None = None
 
 class SaleLineIn(BaseModel):
     item_id: UUID
@@ -179,7 +180,9 @@ class RepairPaymentIn(BaseModel):
 
 class RepairFinalizeIn(BaseModel):
     version: int | None = None
-    final_amount: Decimal = Field(ge=0); labour_amount: Decimal = Field(ge=0); repair_invoice_ref: str | None = None
+    final_amount: Decimal = Field(ge=0); labour_amount: Decimal = Field(ge=0)
+    discount_amount: Decimal = Field(default=Decimal("0"), ge=0)
+    repair_invoice_ref: str | None = None
     description_amount: str | None = None; hand_over_date: date | None = None
 
     @field_validator("repair_invoice_ref")

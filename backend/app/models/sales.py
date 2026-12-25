@@ -123,6 +123,7 @@ class Repair(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     advance_payment: Mapped[Decimal] = mapped_column(Numeric(18,2), nullable=False, default=0)
     total_amount: Mapped[Decimal] = mapped_column(Numeric(18,2), nullable=False, default=0)
     labour_amount: Mapped[Decimal] = mapped_column(Numeric(18,2), nullable=False, default=0)
+    discount_amount: Mapped[Decimal] = mapped_column(Numeric(18,2), nullable=False, default=0, server_default="0")
     reported_fault: Mapped[str | None] = mapped_column(Text)
     estimated_amount: Mapped[Decimal | None] = mapped_column(Numeric(18,2))
     final_amount: Mapped[Decimal | None] = mapped_column(Numeric(18,2))
@@ -141,6 +142,7 @@ class Repair(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
         Index("ix_repairs_contact", "contact_no"),
         Index("ix_repairs_is_quick_repair", "branch_id", "is_quick_repair"),
         CheckConstraint("quick_service_type IS NULL OR quick_service_type IN ('SOFTWARE', 'HARDWARE')", name="ck_repairs_quick_service_type"),
+        CheckConstraint("discount_amount >= 0", name="ck_repairs_discount_nonnegative"),
     )
 
 

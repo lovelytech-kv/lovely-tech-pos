@@ -355,7 +355,7 @@ def repair_payment_reverse(repair_id:str,payment_id:str,reason:str,admin_passwor
 @router.post('/repairs/{repair_id}/finalize', dependencies=[Depends(require_permission('REPAIR_UPDATE'))])
 def repair_finalize(repair_id:str,payload:RepairFinalizeIn,user:User=Depends(require_permission('REPAIR_UPDATE')),db:Session=Depends(db_session)):
     if payload.version is None: raise HTTPException(409,'Repair version is required; reload the record')
-    r=commit_or_400(db,lambda:RepairService(db).finalize_amounts(repair_id,user.branch_id,user.id,**payload.model_dump())); return {'repair_id':str(r.id),'total_amount':r.total_amount,'labour_amount':r.labour_amount}
+    r=commit_or_400(db,lambda:RepairService(db).finalize_amounts(repair_id,user.branch_id,user.id,**payload.model_dump())); return {'repair_id':str(r.id),'total_amount':r.total_amount,'labour_amount':r.labour_amount,'discount_amount':getattr(r,'discount_amount',Decimal('0')) or Decimal('0')}
 
 @router.post('/repairs/{repair_id}/deliver', dependencies=[Depends(require_permission('REPAIR_UPDATE'))])
 def repair_deliver(repair_id:str, version:int, payload:RepairDeliverIn|None=None, user:User=Depends(require_permission('REPAIR_UPDATE')), db:Session=Depends(db_session)):
@@ -672,6 +672,7 @@ def repair_list(
             'customer_notified_at': r.customer_notified_at, 'return_reason': r.return_reason,
             'description_amount': r.description_amount, 'warranty_period': r.warranty_period,
             'labour_amount': r.labour_amount,
+            'discount_amount': getattr(r, 'discount_amount', Decimal('0')) or Decimal('0'),
             'total_amount': r.total_amount, 'final_amount': r.final_amount, 'outstanding': outstanding,
             'is_quick_repair': bool(getattr(r, 'is_quick_repair', False)),
             'quick_service_name': getattr(r, 'quick_service_name', None),

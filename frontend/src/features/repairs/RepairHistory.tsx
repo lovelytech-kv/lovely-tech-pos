@@ -86,7 +86,17 @@ function formatDateTime(value?: string | null): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
 
-export function RepairHistory({ isAdmin = false, onError }: { isAdmin?: boolean; onError: (message: string) => void }) {
+export function RepairHistory({
+  isAdmin = false,
+  onError,
+  embedded = false,
+  refreshKey = 0,
+}: {
+  isAdmin?: boolean;
+  onError: (message: string) => void;
+  embedded?: boolean;
+  refreshKey?: number;
+}) {
   const modal = useModal();
   const [rows, setRows] = useState<RepairRow[]>([]);
   const [total, setTotal] = useState(0);
@@ -146,7 +156,7 @@ export function RepairHistory({ isAdmin = false, onError }: { isAdmin?: boolean;
       window.clearTimeout(timer);
       abortRef.current?.abort();
     };
-  }, [query, statusFilter, quickOnly]);
+  }, [query, statusFilter, quickOnly, refreshKey]);
 
   useEffect(() => {
     if (!detail) return;
@@ -264,29 +274,31 @@ export function RepairHistory({ isAdmin = false, onError }: { isAdmin?: boolean;
   }
 
   return (
-    <section className="rh-workspace">
-      <div className="glass panel rh-shell">
-        <div className="rp-header">
-          <div className="rp-header-text">
-            <span className="rp-eyebrow">SERVICE ARCHIVE</span>
-            <h2>Repair History</h2>
-            <p className="muted">
-              Delivered, returned (unrepairable), and cancelled repairs with live search and pagination.
-            </p>
+    <section className={embedded ? 'rh-workspace rh-embedded' : 'rh-workspace'}>
+      <div className={embedded ? 'rh-shell rh-shell-embedded' : 'glass panel rh-shell'}>
+        {!embedded && (
+          <div className="rp-header">
+            <div className="rp-header-text">
+              <span className="rp-eyebrow">SERVICE ARCHIVE</span>
+              <h2>Repair History</h2>
+              <p className="muted">
+                Delivered, returned (unrepairable), and cancelled repairs with live search and pagination.
+              </p>
+            </div>
+            <div className="repairs-head-actions">
+              <span className="rp-count-pill">{total} record{total === 1 ? '' : 's'}</span>
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                disabled={loading}
+                onClick={() => void fetchPage(0, false, query, statusFilter)}
+              >
+                <Icon name="refresh" size={14} />
+                <span>{loading ? 'Refreshing…' : 'Refresh'}</span>
+              </button>
+            </div>
           </div>
-          <div className="repairs-head-actions">
-            <span className="rp-count-pill">{total} record{total === 1 ? '' : 's'}</span>
-            <button
-              type="button"
-              className="btn-secondary btn-sm"
-              disabled={loading}
-              onClick={() => void fetchPage(0, false, query, statusFilter)}
-            >
-              <Icon name="refresh" size={14} />
-              <span>{loading ? 'Refreshing…' : 'Refresh'}</span>
-            </button>
-          </div>
-        </div>
+        )}
 
         <div className="rh-kpi-strip">
           <div className="rp-kpi-tile"><span>Total Matching</span><b>{total}</b></div>
@@ -414,6 +426,9 @@ export function RepairHistory({ isAdmin = false, onError }: { isAdmin?: boolean;
                       <td className="rh-num">
                         <div className="rh-cell-stack rh-align-end">
                           <b>Rs. {money(row.final_amount ?? row.total_amount)}</b>
+                          {Number(row.discount_amount ?? 0) > 0 && (
+                            <small className="rp-disc-tag">Disc. Rs. {money(row.discount_amount)}</small>
+                          )}
                           <small className={outstandingNum > 0 ? 'rp-amount-due' : 'muted'}>
                             {outstandingNum > 0 ? `Due Rs. ${money(row.outstanding)}` : 'Settled'}
                           </small>
@@ -502,9 +517,10 @@ export function RepairHistory({ isAdmin = false, onError }: { isAdmin?: boolean;
             </div>
 
             <div className="modal-body rh-drawer-body">
-              <div className="rp-kpi-grid">
-                <div className="rp-kpi-tile"><span>Final</span><b>Rs. {money(detail.final_amount ?? detail.total_amount)}</b></div>
+              <div className="rp-kpi-grid rp-kpi-grid-4">
                 <div className="rp-kpi-tile"><span>Labour</span><b>Rs. {money(detail.labour_amount)}</b></div>
+                <div className={`rp-kpi-tile${Number(detail.discount_amount ?? 0) > 0 ? ' is-disc' : ''}`}><span>Discount</span><b>Rs. {money(detail.discount_amount ?? 0)}</b></div>
+                <div className="rp-kpi-tile"><span>Final</span><b>Rs. {money(detail.final_amount ?? detail.total_amount)}</b></div>
                 <div className={`rp-kpi-tile ${Number(detail.outstanding ?? 0) > 0 ? 'is-due' : 'is-clear'}`}>
                   <span>Outstanding</span>
                   <b>Rs. {money(detail.outstanding)}</b>

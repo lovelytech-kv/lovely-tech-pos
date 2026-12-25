@@ -96,7 +96,7 @@ export function UserEditModal({ user, onClose, onSuccess }: Props) {
             <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} onBlur={() => markTouched('displayName')} maxLength={150} className={showError('displayName') ? 'input-error' : ''} />
             {showError('displayName') && <span className="field-error">{inlineErrs.displayName}</span>}
           </div>
-          {user.role === 'CASHIER' && (
+          {user.role === 'CASHIER' ? (
             <div className="field">
               <label>Discount Limit % {discount && !inlineErrs.discount && <span className="field-ok"><Icon name="check" size={12} /></span>}</label>
               <input
@@ -107,8 +107,14 @@ export function UserEditModal({ user, onClose, onSuccess }: Props) {
                 onBlur={() => { markTouched('discount'); const n = Number(discount); if (discount === '' || !Number.isFinite(n)) setDiscount('0'); else if (n < 0) setDiscount('0'); else if (n > 100) setDiscount('100'); }}
                 className={showError('discount') ? 'input-error' : ''}
               />
-              <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>0–100 (percentage)</small>
+              <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>0–100 (maximum bill discount percentage without Admin approval; audited)</small>
               {showError('discount') && <span className="field-error">{inlineErrs.discount}</span>}
+            </div>
+          ) : (
+            <div className="field">
+              <label>Discount Limit %</label>
+              <input value="Unlimited (Admin)" readOnly disabled />
+              <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>Admin accounts can apply any discount and approve cashier overrides.</small>
             </div>
           )}
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--text-sm)' }}>

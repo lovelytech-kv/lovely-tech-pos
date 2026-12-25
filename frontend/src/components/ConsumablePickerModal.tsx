@@ -35,7 +35,7 @@ export function ConsumablePickerModal({ repairId, onAttach, onClose, onError }: 
   const [busyId, setBusyId] = useState('');
 
   useEffect(() => {
-    const id = window.setTimeout(() => setDebouncedQuery(query.trim()), 250);
+    const id = window.setTimeout(() => setDebouncedQuery(query.trim()), 300);
     return () => window.clearTimeout(id);
   }, [query]);
 

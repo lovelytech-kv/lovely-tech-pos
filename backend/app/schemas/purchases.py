@@ -68,6 +68,8 @@ class PurchaseSummaryOut(BaseModel):
     pending_cost_lines: int
     created_by: str | None
     item_search: str = ''
+    items_summary: str = ''
+    first_item_code: str | None = None
     serial_numbers: list[str] = Field(default_factory=list)
 
 

@@ -3675,7 +3675,7 @@ button.warranty-search-btn {
 /* Bare legacy accent buttons keep a theme-matched hover too. Variants and
    non-CTA row/card/tab buttons are excluded so their own hover rules always win. */
 :is(.quick-actions, .form-grid, .panel, .day-card, .search-row, .date-row, .form-actions, .button-row)
-  button:not(.btn-primary):not(.primary):not(.btn-secondary):not(.btn-ghost):not(.ghost):not(.btn-danger):not(.danger-button):not(.btn-success):not(.items-list-main):not(.inv-card-open):not(.inv-card-edit):not(.warranty-tab-btn):not(.v0-brand):not(.v0-sidebar-toggle):not(.rp-card-main):not(.rp-phone-suggest-option):not(.customer-row):not(.timeline-row):not(.modal-close):hover:not(:disabled) {
+  button:not(.btn-primary):not(.primary):not(.btn-secondary):not(.btn-ghost):not(.ghost):not(.btn-danger):not(.danger-button):not(.btn-success):not(.items-list-main):not(.inv-card-open):not(.inv-card-edit):not(.warranty-tab-btn):not(.v0-brand):not(.v0-sidebar-toggle):not(.rp-card-main):not(.rp-phone-suggest-option):not(.purchase-line-result-item):not(.stock-subtab):not(.customer-row):not(.timeline-row):not(.modal-close):hover:not(:disabled) {
   background: var(--btn-primary-hover-bg);
 }
 
@@ -11778,4 +11778,643 @@ html[data-theme="dark"] .app-header .app-header-action:active {
   background: rgba(var(--accent-rgb), 0.16);
   border: 1px solid var(--accent);
   color: var(--text);
+}
+
+/* === Chunk 16p: Purchases dropdown, Items column, Stock modern tables, Repairs redesign & Job Card === */
+
+/* Fix 1 — Returns live search results list */
+.ret-live-results {
+  max-height: 240px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  padding: var(--space-1);
+}
+
+/* Fix 3 — Purchases item search dropdown (override legacy .panel button solid accent) */
+.purchases-entry-grid:focus-within {
+  position: relative;
+  z-index: 25;
+}
+.purchase-line-search {
+  position: relative;
+}
+.purchase-line-results {
+  display: grid;
+  gap: 2px;
+  margin-top: var(--space-1);
+  padding: var(--space-1);
+  max-height: 280px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--line-strong, var(--line));
+  border-radius: var(--radius-md);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+}
+:root[data-theme="dark"] .purchase-line-results {
+  background: var(--surface);
+  border-color: var(--line-strong, var(--line));
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45);
+}
+.panel .purchase-line-results button,
+.panel .purchase-line-results button.purchase-line-result-item,
+.purchase-line-results button.purchase-line-result-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font-size: var(--text-sm);
+  font-weight: var(--fw-normal);
+  line-height: 1.35;
+  box-shadow: none;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+.panel .purchase-line-results button.purchase-line-result-item:hover:not(:disabled),
+.purchase-line-results button.purchase-line-result-item:hover:not(:disabled) {
+  background: var(--surface-hover, var(--surface-2));
+  color: var(--text);
+  border-color: var(--line);
+}
+.panel .purchase-line-results button.purchase-line-result-item.active,
+.panel .purchase-line-results button.purchase-line-result-item.active:hover,
+.purchase-line-results button.purchase-line-result-item.active {
+  background: rgba(var(--accent-rgb), 0.10);
+  border-color: var(--accent);
+  color: var(--text);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+:root[data-theme="dark"] .panel .purchase-line-results button.purchase-line-result-item.active,
+:root[data-theme="dark"] .panel .purchase-line-results button.purchase-line-result-item.active:hover {
+  background: rgba(var(--accent-rgb), 0.16);
+  border-color: var(--accent);
+  color: var(--text);
+}
+.panel .purchase-line-results button.purchase-line-result-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.purchase-result-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.purchase-result-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  color: var(--text);
+}
+.purchase-result-title b {
+  font-weight: var(--fw-semibold);
+  color: var(--text);
+}
+.purchase-result-code {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-xs, 5px);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+}
+.purchase-result-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.purchase-result-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  flex-shrink: 0;
+}
+.purchase-result-price {
+  font-size: var(--text-xs);
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+/* Fix 4 — Purchase history Items column */
+.purchase-items-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.purchase-items-primary {
+  font-weight: var(--fw-semibold);
+  color: var(--text);
+}
+.purchase-items-more {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-full, 999px);
+  background: rgba(var(--accent-rgb), 0.10);
+  border: 1px solid rgba(var(--accent-rgb), 0.28);
+  color: var(--accent);
+  font-size: var(--text-xs);
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+}
+:root[data-theme="dark"] .purchase-items-more {
+  background: rgba(var(--accent-rgb), 0.18);
+  color: var(--text);
+}
+
+/* Fix 6 — Stock tab modern Overview & Serialized Units tables */
+.stock-modern-panel {
+  display: grid;
+  gap: var(--space-4);
+}
+.stock-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--space-2);
+}
+.stock-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.stock-toolbar .rp-search-wrap {
+  flex: 1 1 280px;
+  min-width: 220px;
+}
+.stock-modern-table-wrap {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  overflow-x: auto;
+}
+.stock-overview-table,
+.stock-serial-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.stock-serial-table tr.stock-row {
+  display: table-row;
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+}
+.stock-serial-table tr.stock-row:hover {
+  background: var(--surface-2);
+}
+.stock-serial-table th,
+.stock-serial-table td {
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.stock-serial-table td .rh-cell-stack {
+  white-space: normal;
+  min-width: 120px;
+}
+/* Override legacy .panel button solid accent on segmented subtabs (Stock + Repairs) */
+.panel button.stock-subtab,
+button.stock-subtab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: var(--fw-semibold);
+  box-shadow: none;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.panel button.stock-subtab:hover:not(:disabled),
+button.stock-subtab:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--surface-2);
+  border-color: rgba(var(--accent-rgb), 0.32);
+}
+.panel button.stock-subtab.active,
+.panel button.stock-subtab.active:hover:not(:disabled),
+button.stock-subtab.active {
+  background: rgba(var(--accent-rgb), 0.12);
+  border-color: rgba(var(--accent-rgb), 0.42);
+  color: var(--accent);
+  box-shadow: none;
+}
+:root[data-theme="dark"] .panel button.stock-subtab.active,
+:root[data-theme="dark"] .panel button.stock-subtab.active:hover:not(:disabled) {
+  background: rgba(var(--accent-rgb), 0.18);
+  border-color: rgba(var(--accent-rgb), 0.48);
+  color: var(--accent);
+}
+.stock-item-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.stock-matched-serials {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: 3px;
+}
+.stock-unit-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  align-items: center;
+}
+.stock-qty-pill {
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--fw-bold);
+}
+.stock-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+.stock-check-col {
+  width: 36px;
+  text-align: center;
+}
+.stock-bulk-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.stock-expand-row td {
+  padding: var(--space-3);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+}
+.stock-units-nested {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  overflow-x: auto;
+}
+.stock-nested-table {
+  width: 100%;
+}
+.stock-nested-msg {
+  padding: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+/* Fix 7 — Repairs tab modern service desk header, tabs, KPIs & modals */
+.rp-service-header {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.rp-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+.rp-view-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--line);
+}
+.rp-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  margin-left: var(--space-1);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-full, 999px);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-size: var(--text-xs);
+  font-weight: var(--fw-bold);
+}
+.rp-service-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: var(--space-2);
+}
+.rp-subhead-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.rp-subhead-row h3 {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--fw-semibold);
+}
+.rp-new-job-modal {
+  width: min(880px, 96vw);
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+}
+.rp-new-job-body {
+  overflow-y: auto;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+.rp-new-job-body .repair-form-card {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.rp-new-job-body .repair-form-card > .section-head {
+  display: none;
+}
+.rh-embedded {
+  margin: 0;
+  padding: 0;
+}
+.rh-shell-embedded {
+  display: grid;
+  gap: var(--space-3);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Fix 7.6 — Quick Repair Modal modern layout */
+.quick-repair-modal {
+  width: min(620px, 96vw);
+}
+.qr-modal-header {
+  align-items: flex-start;
+}
+.qr-header-identity {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+.qr-header-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-md);
+  background: rgba(var(--accent-rgb), 0.12);
+  border: 1px solid rgba(var(--accent-rgb), 0.28);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.qr-header-sub {
+  margin: 2px 0 0;
+  font-size: var(--text-sm);
+}
+.qr-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+.qr-grid-3 {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr 1.2fr;
+  gap: var(--space-3);
+}
+.qr-field {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--text-xs);
+  font-weight: var(--fw-semibold);
+  color: var(--muted);
+}
+.qr-field input,
+.qr-field select {
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--fw-normal);
+}
+.qr-field input:focus-visible,
+.qr-field select:focus-visible {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.12);
+}
+.qr-search-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.qr-search-icon {
+  position: absolute;
+  left: 11px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.qr-search-input-wrap input {
+  padding-left: var(--space-8, 32px);
+}
+.qr-amount-input {
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--fw-bold);
+}
+.qr-service-dropdown {
+  max-height: 240px;
+  overflow-y: auto;
+}
+.qr-service-option {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+}
+.qr-service-opt-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.qr-service-opt-price {
+  font-size: var(--text-xs);
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  white-space: nowrap;
+}
+.qr-modal-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.qr-footer-hint {
+  font-size: var(--text-xs);
+}
+
+/* Fix 8 & Fix 9 — Repair Parts labeled row, Discount, and 6-tile Job Card */
+.rp-kpi-grid-6 {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.rp-kpi-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.rp-kpi-tile.is-disc {
+  border-color: rgba(217, 119, 6, 0.35);
+  background: rgba(217, 119, 6, 0.08);
+}
+.rp-kpi-tile.is-disc b {
+  color: #b45309;
+}
+:root[data-theme="dark"] .rp-kpi-tile.is-disc b {
+  color: #fbbf24;
+}
+.rp-kpi-tile.is-final {
+  border-color: rgba(var(--accent-rgb), 0.38);
+  background: rgba(var(--accent-rgb), 0.08);
+}
+.rp-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.rp-selected-part-banner {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+}
+.rp-part-controls-row {
+  display: grid;
+  grid-template-columns: 88px 170px minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: end;
+}
+.rp-field-prominent span {
+  color: var(--text);
+  font-weight: var(--fw-bold);
+}
+.rp-field-prominent input {
+  border-color: rgba(var(--accent-rgb), 0.45);
+  font-size: var(--text-md);
+  font-weight: var(--fw-bold);
+  font-variant-numeric: tabular-nums;
+  background: var(--surface);
+}
+.rp-field-prominent input:focus-visible {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.16);
+}
+.rp-use-part-btn {
+  align-self: end;
+  white-space: nowrap;
+}
+.rp-payment-add-row {
+  display: grid;
+  grid-template-columns: 120px 160px minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: end;
+}
+.rp-field-span-2 {
+  grid-column: span 2;
+}
+.rp-disc-tag {
+  color: #b45309;
+  font-weight: var(--fw-semibold);
+}
+:root[data-theme="dark"] .rp-disc-tag {
+  color: #fbbf24;
+}
+.rp-handover-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  margin-bottom: var(--space-2);
+}
+.rp-handover-summary > span {
+  display: grid;
+  gap: 2px;
+}
+.rp-handover-summary small {
+  font-size: var(--text-xs);
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.rp-handover-summary b {
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 900px) {
+  .rp-kpi-grid-6 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .rp-kpi-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rp-part-controls-row,
+  .rp-payment-add-row {
+    grid-template-columns: 1fr 1fr;
+  }
+  .rp-field-span-2 {
+    grid-column: 1 / -1;
+  }
+  .qr-grid-2,
+  .qr-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 560px) {
+  .rp-kpi-grid-6 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rp-part-controls-row,
+  .rp-payment-add-row {
+    grid-template-columns: 1fr;
+  }
 }

@@ -265,7 +265,7 @@ class RepairService:
             "contact_no_normalized": normalize_phone(repair.contact_no),
             "date_in": repair.date_in, "hand_over_date": repair.hand_over_date, "reported_fault": repair.reported_fault,
             "estimated_amount": repair.estimated_amount, "final_amount": repair.final_amount, "total_amount": repair.total_amount,
-            "labour_amount": repair.labour_amount, "warranty_period": repair.warranty_period,
+            "labour_amount": repair.labour_amount, "discount_amount": getattr(repair, "discount_amount", ZERO) or ZERO, "warranty_period": repair.warranty_period,
             "repair_invoice_ref": repair.repair_invoice_ref, "description_amount": repair.description_amount,
             "customer_notified_at": repair.customer_notified_at,
             "return_reason": repair.return_reason,
@@ -593,8 +593,8 @@ class RepairService:
         reversed_amount = self.session.scalar(select(func.coalesce(func.sum(RepairPayment.amount), 0)).where(RepairPayment.repair_id == repair_id, RepairPayment.payment_type == "REVERSAL")) or 0
         return self.money(Decimal(repair.total_amount) - Decimal(paid) - Decimal(reversed_amount))   # reversals are negative amounts
 
-    def finalize_amounts(self, repair_id: uuid.UUID, branch_id: uuid.UUID, actor_user_id: uuid.UUID, *, version: int | None = None, final_amount: Decimal, labour_amount: Decimal, repair_invoice_ref: str | None = None, description_amount: str | None = None, hand_over_date: date | None = None) -> Repair:
-        if final_amount < ZERO or labour_amount < ZERO: raise RepairValidationError("Amounts cannot be negative")
+    def finalize_amounts(self, repair_id: uuid.UUID, branch_id: uuid.UUID, actor_user_id: uuid.UUID, *, version: int | None = None, final_amount: Decimal, labour_amount: Decimal, discount_amount: Decimal = ZERO, repair_invoice_ref: str | None = None, description_amount: str | None = None, hand_over_date: date | None = None) -> Repair:
+        if final_amount < ZERO or labour_amount < ZERO or discount_amount < ZERO: raise RepairValidationError("Amounts cannot be negative")
         repair = self.session.scalar(select(Repair).where(Repair.id == repair_id, Repair.branch_id == branch_id).with_for_update())
         if repair is None: raise RepairValidationError("Repair not found")
         if version is not None and repair.version != version: raise RepairValidationError("Repair changed; reload before editing")
@@ -602,10 +602,11 @@ class RepairService:
             raise RepairValidationError(f"Repair amounts cannot be finalized while repair is {repair.status}")
         cleaned_ref = self._check_invoice_ref_unique(branch_id, repair_invoice_ref, exclude_repair_id=repair.id) if repair_invoice_ref is not None else repair.repair_invoice_ref
         repair.final_amount = self.money(final_amount); repair.total_amount = self.money(final_amount); repair.labour_amount = self.money(labour_amount)
+        repair.discount_amount = self.money(discount_amount)
         repair.repair_invoice_ref = cleaned_ref; repair.description_amount = description_amount; repair.hand_over_date = hand_over_date
         # Chunk 16l: RepairWarranty creation moved from finalize_amounts to handover (deliver).
         repair.version += 1
-        self._audit(branch_id, actor_user_id, "REPAIR_FINALIZED", repair, datetime.now(timezone.utc), {"final_amount": str(repair.final_amount), "labour_amount": str(repair.labour_amount)})
+        self._audit(branch_id, actor_user_id, "REPAIR_FINALIZED", repair, datetime.now(timezone.utc), {"final_amount": str(repair.final_amount), "labour_amount": str(repair.labour_amount), "discount_amount": str(repair.discount_amount)})
         self.session.flush(); return repair
 
     def _apply_handover_warranty(self, repair: Repair, start: date, warranty_period: str | None) -> None:
@@ -991,6 +992,7 @@ class RepairService:
         repair.final_amount = ZERO
         repair.total_amount = ZERO
         repair.labour_amount = ZERO
+        repair.discount_amount = ZERO
         repair.version += 1
         repair.notes = (repair.notes + "\n" if repair.notes else "") + f"Returned (unrepairable): {cleaned_reason}"
         self._audit(branch_id, actor_user_id, "REPAIR_RETURNED_UNREPAIRABLE", repair, now, {"reason": cleaned_reason})
@@ -1071,7 +1073,11 @@ class RepairService:
                 detail = after.get("reason") or row.reason
             elif action == "REPAIR_FINALIZED":
                 title = "Final amounts updated"
-                detail = f"Final: Rs. {after.get('final_amount', '0')} (Labour: Rs. {after.get('labour_amount', '0')})"
+                disc_val = Decimal(str(after.get('discount_amount', '0') or '0'))
+                if disc_val > ZERO:
+                    detail = f"Final: Rs. {after.get('final_amount', '0')} (Labour: Rs. {after.get('labour_amount', '0')}, Discount: Rs. {self.money(disc_val)})"
+                else:
+                    detail = f"Final: Rs. {after.get('final_amount', '0')} (Labour: Rs. {after.get('labour_amount', '0')})"
             elif action == "REPAIR_CANCELLED":
                 title = "Repair cancelled"
                 detail = after.get("reason")

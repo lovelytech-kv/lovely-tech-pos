@@ -257,6 +257,8 @@ export function ReturnsWorkspace({ isAdmin, onError }: Props) {
   // Create Return modal state
   const [createOpen, setCreateOpen] = useState(false);
   const [saleQuery, setSaleQuery] = useState('');
+  const [saleSuggestions, setSaleSuggestions] = useState<ExchangeInvoiceOption[]>([]);
+  const [saleSuggestLoading, setSaleSuggestLoading] = useState(false);
   const [saleSearching, setSaleSearching] = useState(false);
   const [sale, setSale] = useState<Sale | null>(null);
   const [lines, setLines] = useState<ReturnLineDraft[]>([]);
@@ -273,6 +275,8 @@ export function ReturnsWorkspace({ isAdmin, onError }: Props) {
   const listSeqRef = useRef(0);
   const detailSeqRef = useRef(0);
   const debounceRef = useRef<number | null>(null);
+  const saleSuggestAbortRef = useRef<AbortController | null>(null);
+  const saleSuggestSeqRef = useRef(0);
 
   const loadReturnsList = useCallback(
     async (pageOverride?: number) => {
@@ -335,7 +339,7 @@ export function ReturnsWorkspace({ isAdmin, onError }: Props) {
   useEffect(() => {
     if (!canCreateReturn) return;
     if (debounceRef.current) window.clearTimeout(debounceRef.current);
-    const delay = searchQuery ? 250 : 0;
+    const delay = searchQuery ? 300 : 0;
     debounceRef.current = window.setTimeout(() => {
       void loadReturnsList();
     }, delay);
@@ -343,6 +347,41 @@ export function ReturnsWorkspace({ isAdmin, onError }: Props) {
       if (debounceRef.current) window.clearTimeout(debounceRef.current);
     };
   }, [canCreateReturn, searchQuery, dateFrom, dateTo, statusFilter, typeFilter, refundFilter, page, loadReturnsList]);
+
+  useEffect(() => {
+    if (!canCreateReturn || !createOpen) return;
+    const term = saleQuery.trim();
+    if (!term || (sale && term.toLowerCase() === sale.invoice_no.toLowerCase())) {
+      saleSuggestAbortRef.current?.abort();
+      setSaleSuggestions([]);
+      setSaleSuggestLoading(false);
+      return;
+    }
+    const seq = ++saleSuggestSeqRef.current;
+    const timer = window.setTimeout(async () => {
+      saleSuggestAbortRef.current?.abort();
+      const controller = new AbortController();
+      saleSuggestAbortRef.current = controller;
+      setSaleSuggestLoading(true);
+      try {
+        const rows = await api<ExchangeInvoiceOption[]>(
+          `/sales/exchange-search?q=${encodeURIComponent(term)}`,
+          { signal: controller.signal },
+        );
+        if (seq !== saleSuggestSeqRef.current || controller.signal.aborted) return;
+        setSaleSuggestions(Array.isArray(rows) ? rows : []);
+      } catch {
+        if (seq !== saleSuggestSeqRef.current || controller.signal.aborted) return;
+        setSaleSuggestions([]);
+      } finally {
+        if (seq === saleSuggestSeqRef.current && !controller.signal.aborted) setSaleSuggestLoading(false);
+      }
+    }, 300);
+    return () => {
+      window.clearTimeout(timer);
+      saleSuggestAbortRef.current?.abort();
+    };
+  }, [canCreateReturn, createOpen, saleQuery, sale]);
 
   useEffect(() => {
     if (!canCreateReturn) return;
@@ -428,7 +467,10 @@ export function ReturnsWorkspace({ isAdmin, onError }: Props) {
   }
 
   function resetCreateForm() {
+    saleSuggestAbortRef.current?.abort();
     setSaleQuery('');
+    setSaleSuggestions([]);
+    setSaleSuggestLoading(false);
     setSale(null);
     setLines([]);
     setReturnCharge('0.00');
@@ -1216,13 +1258,43 @@ export function ReturnsWorkspace({ isAdmin, onError }: Props) {
                       void findSale();
                     }
                   }}
-                  placeholder="Completed sale ID / invoice number"
+                  placeholder="Completed sale ID / invoice #, customer or phone…"
                   aria-label="Completed sale ID or invoice number"
+                  autoComplete="off"
                 />
                 <button type="button" className="btn-primary btn-md" disabled={saleSearching} onClick={() => void findSale()}>
                   {saleSearching ? 'Finding…' : 'Find Sale'}
                 </button>
               </div>
+
+              {!sale && saleQuery.trim() !== '' && (saleSuggestLoading || saleSuggestions.length > 0) && (
+                <div className="list-stack ret-live-results" role="listbox" aria-label="Matching sales">
+                  {saleSuggestLoading && saleSuggestions.length === 0 && (
+                    <div className="muted" style={{ padding: 'var(--space-2) var(--space-3)', fontSize: 'var(--text-sm)' }}>Searching sales…</div>
+                  )}
+                  {saleSuggestions.map((option) => (
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={false}
+                      className="list-row exchange-result"
+                      key={option.sale_id}
+                      onClick={() => {
+                        setSaleSuggestions([]);
+                        void findSale(option.sale_id);
+                      }}
+                    >
+                      <span>
+                        <b>{option.invoice_no}</b>
+                        <small>
+                          {customerText(option.customer_name, option.customer_contact)} · {formatDateTimeLocal(option.sale_datetime)}
+                        </small>
+                      </span>
+                      <span><b>{formatCurrency(option.grand_total)}</b><Icon name="chevron-right" size={16} /></span>
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {sale ? (
                 <>
@@ -1370,8 +1442,14 @@ function ExchangeModal({
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<any>(null);
   const [exchangeKey, setExchangeKey] = useState(() => crypto.randomUUID());
+  const invoiceAbortRef = useRef<AbortController | null>(null);
+  const invoiceSeqRef = useRef(0);
+  const catalogAbortRef = useRef<AbortController | null>(null);
+  const catalogSeqRef = useRef(0);
 
   function resetFlow() {
+    invoiceAbortRef.current?.abort();
+    catalogAbortRef.current?.abort();
     setStep(1);
     setInvoiceQuery('');
     setInvoiceResults([]);
@@ -1393,26 +1471,58 @@ function ExchangeModal({
 
   function closeExchange() {
     if (busy) return;
+    invoiceAbortRef.current?.abort();
+    catalogAbortRef.current?.abort();
     onClose();
   }
 
-  async function searchInvoices() {
-    const term = invoiceQuery.trim();
+  async function searchInvoices(options?: { silentEmpty?: boolean; termOverride?: string }) {
+    const term = (options?.termOverride ?? invoiceQuery).trim();
     if (!term) {
-      onError('Enter an invoice number, customer name or phone number.');
+      invoiceAbortRef.current?.abort();
+      setInvoiceResults([]);
+      if (!options?.silentEmpty) onError('Enter an invoice number, customer name or phone number.');
       return;
     }
+    const seq = ++invoiceSeqRef.current;
+    invoiceAbortRef.current?.abort();
+    const controller = new AbortController();
+    invoiceAbortRef.current = controller;
     try {
       setInvoiceBusy(true);
-      const rows = await api<ExchangeInvoiceOption[]>(`/sales/exchange-search?q=${encodeURIComponent(term)}`);
-      setInvoiceResults(rows);
-      if (!rows.length) onError(`No completed sale matches "${term}".`);
+      const rows = await api<ExchangeInvoiceOption[]>(
+        `/sales/exchange-search?q=${encodeURIComponent(term)}`,
+        { signal: controller.signal },
+      );
+      if (seq !== invoiceSeqRef.current || controller.signal.aborted) return;
+      setInvoiceResults(Array.isArray(rows) ? rows : []);
+      if (!options?.silentEmpty && !rows.length) onError(`No completed sale matches "${term}".`);
     } catch (error) {
+      if (seq !== invoiceSeqRef.current || controller.signal.aborted) return;
       onError((error as Error).message);
     } finally {
-      setInvoiceBusy(false);
+      if (seq === invoiceSeqRef.current && !controller.signal.aborted) setInvoiceBusy(false);
     }
   }
+
+  useEffect(() => {
+    if (step !== 1 || result) return;
+    const term = invoiceQuery.trim();
+    if (!term) {
+      invoiceAbortRef.current?.abort();
+      setInvoiceResults([]);
+      setInvoiceBusy(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void searchInvoices({ silentEmpty: true, termOverride: term });
+    }, 300);
+    return () => {
+      window.clearTimeout(timer);
+      invoiceAbortRef.current?.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [invoiceQuery, step, result]);
 
   async function chooseInvoice(option: ExchangeInvoiceOption) {
     try {
@@ -1433,22 +1543,53 @@ function ExchangeModal({
     setReturnDrafts((current) => current.map((line) => (line.sale_line_id === lineId ? { ...line, ...patch } : line)));
   }
 
-  async function searchCatalog() {
-    const term = catalogQuery.trim();
+  async function searchCatalog(options?: { silentEmpty?: boolean; termOverride?: string }) {
+    const term = (options?.termOverride ?? catalogQuery).trim();
     if (!term) {
-      onError('Enter an item code or description to search the catalogue.');
+      catalogAbortRef.current?.abort();
+      setCatalogResults([]);
+      if (!options?.silentEmpty) onError('Enter an item code or description to search the catalogue.');
       return;
     }
+    const seq = ++catalogSeqRef.current;
+    catalogAbortRef.current?.abort();
+    const controller = new AbortController();
+    catalogAbortRef.current = controller;
     try {
       setCatalogBusy(true);
       setSerialPick(null);
-      setCatalogResults(await api<ExchangeCatalogItem[]>(`/inventory/items/search?q=${encodeURIComponent(term)}&limit=20`));
+      const rows = await api<ExchangeCatalogItem[]>(
+        `/inventory/items/search?q=${encodeURIComponent(term)}&limit=20`,
+        { signal: controller.signal },
+      );
+      if (seq !== catalogSeqRef.current || controller.signal.aborted) return;
+      setCatalogResults(Array.isArray(rows) ? rows : []);
     } catch (error) {
+      if (seq !== catalogSeqRef.current || controller.signal.aborted) return;
       onError((error as Error).message);
     } finally {
-      setCatalogBusy(false);
+      if (seq === catalogSeqRef.current && !controller.signal.aborted) setCatalogBusy(false);
     }
   }
+
+  useEffect(() => {
+    if (step !== 3 || result) return;
+    const term = catalogQuery.trim();
+    if (!term) {
+      catalogAbortRef.current?.abort();
+      setCatalogResults([]);
+      setCatalogBusy(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void searchCatalog({ silentEmpty: true, termOverride: term });
+    }, 300);
+    return () => {
+      window.clearTimeout(timer);
+      catalogAbortRef.current?.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catalogQuery, step, result]);
 
   function priceOf(item: ExchangeCatalogItem): string {
     return item.sale_price == null || item.sale_price === '' ? '' : money(item.sale_price);

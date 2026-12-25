@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { Icon } from '../../components/Icon';
 import { Modal } from '../../ui/Modal';
+import { money } from '../../services/money';
 import { moneyInputProps } from '../../utils/numberInput';
 import { todayLocal } from '../../utils/date';
 import { notifyCashChanged } from '../../lib/cashEvents';
@@ -29,6 +30,7 @@ export function QuickRepairModal({
   const [services, setServices] = useState<QuickService[]>([]);
   const [selectedService, setSelectedService] = useState<QuickService | null>(null);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [searchingServices, setSearchingServices] = useState(false);
   const [serviceType, setServiceType] = useState<'SOFTWARE' | 'HARDWARE'>('SOFTWARE');
   const [amount, setAmount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'CARD' | 'ONLINE'>('CASH');
@@ -36,20 +38,32 @@ export function QuickRepairModal({
   const [addingService, setAddingService] = useState(false);
   const [saving, setSaving] = useState(false);
   const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const abortRef = useRef<AbortController | null>(null);
 
   async function loadServices(term: string) {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setSearchingServices(true);
     try {
       const qs = term.trim() ? `?q=${encodeURIComponent(term.trim())}` : '';
-      const rows = await api<QuickService[]>(`/repairs/services${qs}`);
-      setServices(Array.isArray(rows) ? rows : []);
+      const rows = await api<QuickService[]>(`/repairs/services${qs}`, { signal: controller.signal });
+      if (!controller.signal.aborted) {
+        setServices(Array.isArray(rows) ? rows : []);
+      }
     } catch {
-      setServices([]);
+      if (!controller.signal.aborted) setServices([]);
+    } finally {
+      if (!controller.signal.aborted) setSearchingServices(false);
     }
   }
 
   useEffect(() => {
-    const id = window.setTimeout(() => { void loadServices(serviceQuery); }, 250);
-    return () => window.clearTimeout(id);
+    const id = window.setTimeout(() => { void loadServices(serviceQuery); }, 300);
+    return () => {
+      window.clearTimeout(id);
+      abortRef.current?.abort();
+    };
   }, [serviceQuery]);
 
   useEffect(() => {
@@ -124,7 +138,7 @@ export function QuickRepairModal({
         }),
       });
       if (paymentMethod === 'CASH') notifyCashChanged();
-      toast.success('Quick repair saved');
+      toast.success('Quick repair saved to Repair History');
       onSaved();
       onClose();
     } catch (e) {
@@ -144,15 +158,18 @@ export function QuickRepairModal({
       onBackdropClick={() => !saving && onClose()}
     >
       <div className="modal-card quick-repair-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <div>
-            <span className="eyebrow">FAST SERVICE ENTRY</span>
-            <h3 style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-              <Icon name="wrench" size={18} /> Quick Repair
-            </h3>
-            <p className="muted" style={{ margin: '2px 0 0', fontSize: 'var(--text-sm)' }}>
-              Record a completed quick service directly to Repair History and payments.
-            </p>
+        <div className="modal-header qr-modal-header">
+          <div className="qr-header-identity">
+            <span className="qr-header-icon" aria-hidden="true">
+              <Icon name="wrench" size={20} />
+            </span>
+            <div>
+              <span className="eyebrow">FAST SERVICE ENTRY</span>
+              <h3>Quick Repair</h3>
+              <p className="muted qr-header-sub">
+                Record a completed walk-in service directly to Repair History and payments.
+              </p>
+            </div>
           </div>
           <button type="button" className="modal-close" aria-label="Close quick repair" disabled={saving} onClick={onClose}>
             <Icon name="close-x" size={18} />
@@ -160,13 +177,13 @@ export function QuickRepairModal({
         </div>
 
         <div className="modal-body quick-repair-body">
-          <div className="form-grid compact">
-            <label>
-              Date
+          <div className="qr-grid-2">
+            <label className="qr-field">
+              <span>Date</span>
               <input type="date" value={serviceDate} onChange={(e) => setServiceDate(e.target.value)} />
             </label>
-            <label>
-              Device (optional)
+            <label className="qr-field">
+              <span>Device (optional)</span>
               <input
                 value={device}
                 onChange={(e) => setDevice(e.target.value)}
@@ -176,37 +193,55 @@ export function QuickRepairModal({
           </div>
 
           <div className="qr-service-wrap">
-            <label>
-              Repair or Service *
-              <input
-                value={serviceQuery}
-                onChange={(e) => {
-                  setServiceQuery(e.target.value);
-                  setSelectedService(null);
-                  setDropdownOpen(true);
-                }}
-                onFocus={() => setDropdownOpen(true)}
-                onBlur={() => window.setTimeout(() => setDropdownOpen(false), 180)}
-                placeholder="Search or type new service (e.g. Software Flash, Tempered Fit)"
-                aria-label="Repair or service"
-                autoComplete="off"
-              />
+            <label className="qr-field">
+              <span>Repair / Service *</span>
+              <div className="qr-search-input-wrap">
+                <Icon name="search" size={15} className="qr-search-icon" />
+                <input
+                  value={serviceQuery}
+                  onChange={(e) => {
+                    setServiceQuery(e.target.value);
+                    setSelectedService(null);
+                    setDropdownOpen(true);
+                  }}
+                  onFocus={() => setDropdownOpen(true)}
+                  onBlur={() => window.setTimeout(() => setDropdownOpen(false), 180)}
+                  placeholder="Search or type new service (e.g. Software Flash, Tempered Fit)"
+                  aria-label="Repair or service"
+                  autoComplete="off"
+                />
+              </div>
             </label>
             {dropdownOpen && (
-              <div className="rp-phone-suggest-dropdown" role="listbox" aria-label="Quick repair services">
-                {services.map((svc) => (
-                  <button
-                    key={svc.service_id}
-                    type="button"
-                    className={`rp-phone-suggest-option${selectedService?.service_id === svc.service_id ? ' glass-selected' : ''}`}
-                    role="option"
-                    aria-selected={selectedService?.service_id === svc.service_id}
-                    onMouseDown={(e) => { e.preventDefault(); pickService(svc); }}
-                  >
-                    <b>{svc.name}</b>
-                    <small>{svc.service_type}{svc.default_amount ? ` · Rs. ${svc.default_amount}` : ''}</small>
-                  </button>
-                ))}
+              <div className="rp-phone-suggest-dropdown qr-service-dropdown" role="listbox" aria-label="Quick repair services">
+                {searchingServices && services.length === 0 && (
+                  <div className="rp-phone-suggest-empty muted">Searching services…</div>
+                )}
+                {services.map((svc) => {
+                  const isPicked = selectedService?.service_id === svc.service_id;
+                  return (
+                    <button
+                      key={svc.service_id}
+                      type="button"
+                      className={`rp-phone-suggest-option qr-service-option${isPicked ? ' glass-selected' : ''}`}
+                      role="option"
+                      aria-selected={isPicked}
+                      onMouseDown={(e) => { e.preventDefault(); pickService(svc); }}
+                    >
+                      <span className="qr-service-opt-main">
+                        <b>{svc.name}</b>
+                        <span className={`status-badge ${svc.service_type === 'SOFTWARE' ? 'status-info' : 'status-warning'}`}>
+                          {svc.service_type}
+                        </span>
+                      </span>
+                      <span className="qr-service-opt-price">
+                        {svc.default_amount != null && Number(svc.default_amount) > 0
+                          ? `Rs. ${money(svc.default_amount)}`
+                          : 'Custom'}
+                      </span>
+                    </button>
+                  );
+                })}
                 {serviceQuery.trim() && !exactMatch && (
                   <button
                     type="button"
@@ -214,50 +249,62 @@ export function QuickRepairModal({
                     disabled={addingService}
                     onMouseDown={(e) => { e.preventDefault(); void createNewService(); }}
                   >
-                    <b>+ Add &quot;{serviceQuery.trim()}&quot;</b>
-                    <small>Save to catalog as {serviceType}</small>
+                    <span className="qr-service-opt-main">
+                      <b>+ Add &quot;{serviceQuery.trim()}&quot;</b>
+                      <small className="muted">Save as {serviceType}</small>
+                    </span>
                   </button>
                 )}
-                {services.length === 0 && !serviceQuery.trim() && (
+                {!searchingServices && services.length === 0 && !serviceQuery.trim() && (
                   <div className="rp-phone-suggest-empty muted">Type a service name to search or add a new one.</div>
                 )}
               </div>
             )}
           </div>
 
-          <div className="form-grid compact">
-            <label>
-              Type
+          <div className="qr-grid-3">
+            <label className="qr-field">
+              <span>Type</span>
               <select value={serviceType} onChange={(e) => setServiceType(e.target.value as 'SOFTWARE' | 'HARDWARE')}>
                 <option value="SOFTWARE">SOFTWARE</option>
                 <option value="HARDWARE">HARDWARE</option>
               </select>
             </label>
-            <label>
-              Amount (Rs.) *
-              <input {...moneyInputProps(amount, setAmount)} placeholder="0.00" aria-label="Quick repair amount" />
+            <label className="qr-field">
+              <span>Amount (Rs.) *</span>
+              <input
+                className="qr-amount-input"
+                {...moneyInputProps(amount, setAmount)}
+                placeholder="0.00"
+                aria-label="Quick repair amount"
+              />
             </label>
-            <label>
-              Payment Method
+            <label className="qr-field">
+              <span>Payment Method</span>
               <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as 'CASH' | 'CARD' | 'ONLINE')}>
-                <option value="CASH">CASH (adds to drawer)</option>
+                <option value="CASH">CASH (drawer)</option>
                 <option value="CARD">CARD</option>
                 <option value="ONLINE">ONLINE</option>
               </select>
             </label>
           </div>
 
-          <label>
-            Note (optional)
-            <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional note" maxLength={500} />
+          <label className="qr-field">
+            <span>Note (optional)</span>
+            <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional technician or customer note" maxLength={500} />
           </label>
         </div>
 
-        <div className="modal-actions">
-          <button type="button" className="btn-ghost btn-md" disabled={saving} onClick={onClose}>Cancel</button>
-          <button type="button" className="btn-primary btn-md" disabled={saving || !serviceQuery.trim() || !amount} onClick={() => void save()}>
-            {saving ? 'Saving…' : 'Save Quick Repair'}
-          </button>
+        <div className="modal-actions qr-modal-footer">
+          <span className="muted qr-footer-hint">
+            {paymentMethod === 'CASH' ? 'Adds straight to today’s cash drawer.' : `Recorded as ${paymentMethod} payment.`}
+          </span>
+          <div className="button-row">
+            <button type="button" className="btn-ghost btn-md" disabled={saving} onClick={onClose}>Cancel</button>
+            <button type="button" className="btn-primary btn-md" disabled={saving || !serviceQuery.trim() || !amount} onClick={() => void save()}>
+              {saving ? 'Saving…' : 'Save Quick Repair'}
+            </button>
+          </div>
         </div>
       </div>
     </Modal>

@@ -8999,6 +8999,12 @@
           "type": "character varying(100)"
         },
         {
+          "default": "0",
+          "name": "discount_amount",
+          "nullable": false,
+          "type": "numeric(18,2)"
+        },
+        {
           "default": null,
           "name": "estimated_amount",
           "nullable": true,
@@ -9132,6 +9138,14 @@
         }
       ],
       "constraints": [
+        {
+          "columns": [
+            "discount_amount"
+          ],
+          "definition": "CHECK ((discount_amount >= (0)::numeric))",
+          "name": "ck_repairs_discount_nonnegative",
+          "type": "check"
+        },
         {
           "columns": [
             "quick_service_type"

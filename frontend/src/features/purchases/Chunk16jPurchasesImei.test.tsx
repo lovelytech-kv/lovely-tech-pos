@@ -190,15 +190,18 @@ describe('Chunk 16j — IMEI multi-line purchase & serial history display', () =
     expect(qtyInputs[0].value).toBe('2');
   });
 
-  it('shows IMEI/serial badges in Purchase History list and detail modal', async () => {
+  it('shows Items column and IMEI/serial badges in Purchase History list and invoice ref in detail modal', async () => {
     render(<ModalProvider><Purchases isAdmin onError={vi.fn()} /></ModalProvider>);
     fireEvent.click(screen.getByRole('button', { name: 'History' }));
 
     expect(await screen.findByText('359900000000001')).toBeInTheDocument();
     expect(screen.getByText('359900000000002')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Items' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Invoice ref' })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByText('INV-IMEI-5'));
+    fireEvent.click(screen.getByText('PHN-001 Samsung A06'));
     const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('INV-IMEI-5');
     expect(dialog).toHaveTextContent('IMEI / Serial:');
     expect(dialog).toHaveTextContent('359900000000001');
     expect(dialog).toHaveTextContent('359900000000002');

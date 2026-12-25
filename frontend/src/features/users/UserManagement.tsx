@@ -157,6 +157,7 @@ export function UserManagement({ isAdmin, onError }: Props) {
                   <th>Username</th>
                   <th>Display Name</th>
                   <th>Role</th>
+                  <th>Discount Limit</th>
                   <th>Status</th>
                   <th>Last Login</th>
                   <th className="actions">Actions</th>
@@ -165,6 +166,7 @@ export function UserManagement({ isAdmin, onError }: Props) {
               <tbody>
                 {items.map((u) => {
                   const st = statusLabel(u);
+                  const limitNum = Number(u.discount_limit_percent ?? 0);
                   return (
                     <tr key={u.user_id}>
                       <td><b>{u.username}</b></td>
@@ -178,6 +180,15 @@ export function UserManagement({ isAdmin, onError }: Props) {
                             </small>
                           )}
                         </span>
+                      </td>
+                      <td>
+                        {u.role === 'ADMIN' ? (
+                          <span className="status-badge status-info">Unlimited</span>
+                        ) : (
+                          <span className={`status-badge ${limitNum > 0 ? 'status-success' : 'status-neutral'}`}>
+                            {Number.isFinite(limitNum) ? `${limitNum}%` : '0%'}
+                          </span>
+                        )}
                       </td>
                       <td><span className={`sh-status ${st.cls}`}>{st.label}</span></td>
                       <td>{formatRelative(u.last_login_at)}</td>
