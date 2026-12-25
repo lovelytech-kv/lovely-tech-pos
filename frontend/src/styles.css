@@ -136,7 +136,7 @@
 
 }
 
-:root{--accent:#df3b32;--accent-rgb:223,59,50;--page:#f0f2f5;--surface:#ffffff;--surface-2:#fafafa;--surface-hover:#eef0f3;--text:#171717;--muted:#777;--line:#e7e7e9;--shadow:0 14px 34px rgba(20,20,30,.07)}
+:root{--accent:#2563eb;--accent-rgb:37,99,235;--page:#f0f2f5;--surface:#ffffff;--surface-2:#fafafa;--surface-hover:#eef0f3;--text:#171717;--muted:#777;--line:#e7e7e9;--shadow:0 14px 34px rgba(20,20,30,.07)}
 :root[data-theme="dark"]{--page:#0a0b0d;--surface:#15171b;--surface-2:#1b1d22;--surface-hover:#23262d;--text:#f4f4f5;--muted:#a2a5ad;--line:#292c33;--shadow:0 18px 42px rgba(0,0,0,.35)}
 
 /* Session 3D-4a tokens */
@@ -9359,6 +9359,142 @@ html[data-theme="dark"] .app-header .app-header-action:active {
 .purchase-line-results button.active {
   background: rgba(var(--accent-rgb), 0.12);
   border-color: var(--accent);
+}
+
+/* Chunk 16l — Repair workflow overhaul, phone auto-suggest, invoice ref, customer profile */
+.rp-inv-chip {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: var(--fw-semibold);
+  color: var(--accent);
+}
+.rp-phone-suggest-wrap {
+  position: relative;
+  display: grid;
+  gap: var(--space-1);
+}
+.rp-phone-suggest-dropdown {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 40;
+  margin-top: var(--space-1);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow);
+  max-height: 220px;
+  overflow-y: auto;
+  display: grid;
+}
+.rp-phone-suggest-option {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.rp-phone-suggest-option:last-child {
+  border-bottom: 0;
+}
+.rp-phone-suggest-option:hover {
+  background: rgba(var(--accent-rgb), 0.08);
+}
+.rp-phone-suggest-option small {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+.rp-phone-suggest-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-xs);
+}
+.rp-linked-customer-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: rgba(var(--accent-rgb), 0.08);
+  border: 1px solid rgba(var(--accent-rgb), 0.25);
+  color: var(--text);
+  font-size: var(--text-xs);
+}
+.rp-linked-customer-actions {
+  display: flex;
+  justify-content: flex-start;
+}
+.rp-handover-panel,
+.rp-complete-panel {
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  display: grid;
+  gap: var(--space-2);
+}
+.rp-handover-panel h4,
+.rp-complete-panel h4 {
+  margin: 0;
+}
+.cust-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: var(--space-3);
+  margin: var(--space-3) 0;
+}
+.cust-kpi {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  display: grid;
+  gap: 2px;
+}
+.cust-kpi span {
+  font-size: var(--text-xs);
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.cust-kpi b {
+  font-size: var(--text-base);
+  color: var(--text);
+}
+.cust-profile-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-3) 0;
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--line);
+}
+.cust-section {
+  display: grid;
+  gap: var(--space-2);
+}
+.text-danger {
+  color: var(--color-danger);
+}
+.btn-xs {
+  padding: 2px var(--space-2);
+  font-size: var(--text-xs);
+  min-height: 24px;
+  height: auto;
+  border-radius: var(--radius-sm);
 }
 .purchase-line-compat {
   color: var(--muted);

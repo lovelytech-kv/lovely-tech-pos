@@ -1,14 +1,32 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { Icon } from '../../components/Icon';
 import { todayLocal } from '../../utils/date';
+import { formatPhoneDisplay } from '../../utils/phone';
 import { formatQty } from '../../services/money';
 import { intInputProps } from '../../utils/numberInput';
 import { useModal } from '../../ui/modals';
 
 type Props = { isAdmin: boolean; onError: (message: string) => void };
 
-type WarrantyTab = 'cards' | 'claims' | 'tools';
+type WarrantyTab = 'cards' | 'repairs' | 'claims' | 'tools';
+
+type RepairWarrantyCard = {
+  repair_warranty_id: string;
+  repair_id: string;
+  repair_no: string;
+  repair_invoice_ref?: string | null;
+  customer_name?: string | null;
+  contact_no?: string | null;
+  contact_no_normalized?: string | null;
+  device_brand?: string | null;
+  model?: string | null;
+  device_imei?: string | null;
+  warranty_period?: string | null;
+  start_date: string;
+  expiry_date?: string | null;
+  status: string;
+};
 
 type WarrantyCard = {
   warranty_id: string;
@@ -150,6 +168,57 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
   const [manualNotes, setManualNotes] = useState('');
   const [outcomeQuantity, setOutcomeQuantity] = useState<Record<string, string>>({});
   const modal = useModal();
+
+  // --- Repair warranties (display/search only) ----------------------------
+  const [repairWarranties, setRepairWarranties] = useState<RepairWarrantyCard[]>([]);
+  const [rwLoading, setRwLoading] = useState(false);
+  const [rwQuery, setRwQuery] = useState('');
+  const [rwStatusFilter, setRwStatusFilter] = useState('ALL');
+  const rwAbortRef = useRef<AbortController | null>(null);
+
+  async function loadRepairWarranties(searchTerm = rwQuery, filterStatus = rwStatusFilter) {
+    rwAbortRef.current?.abort();
+    const controller = new AbortController();
+    rwAbortRef.current = controller;
+    try {
+      setRwLoading(true);
+      const params = new URLSearchParams();
+      if (searchTerm.trim()) params.set('q', searchTerm.trim());
+      if (filterStatus && filterStatus !== 'ALL') params.set('status', filterStatus);
+      const qs = params.toString();
+      const data = await api<RepairWarrantyCard[]>(
+        qs ? `/repairs/warranties?${qs}` : '/repairs/warranties',
+        { signal: controller.signal },
+      );
+      if (!controller.signal.aborted) {
+        setRepairWarranties(Array.isArray(data) ? data : []);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) onError((error as Error).message);
+    } finally {
+      if (!controller.signal.aborted) setRwLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadRepairWarranties(rwQuery, rwStatusFilter);
+    }, 300);
+    return () => {
+      window.clearTimeout(timer);
+      rwAbortRef.current?.abort();
+    };
+  }, [rwQuery, rwStatusFilter]);
+
+  const rwCounts = useMemo(() => {
+    let active = 0;
+    let expired = 0;
+    for (const rw of repairWarranties) {
+      if (rw.status === 'ACTIVE') active += 1;
+      else if (rw.status === 'EXPIRED') expired += 1;
+    }
+    return { total: repairWarranties.length, active, expired };
+  }, [repairWarranties]);
 
   async function loadCards(filterStatus?: string) {
     const wanted = (filterStatus ?? statusFilter).toUpperCase();
@@ -498,10 +567,10 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
             <button
               type="button"
               className="btn-secondary btn-sm"
-              disabled={cardsLoading || claimsLoading}
-              onClick={() => { void loadCards(); void loadClaims(); }}
+              disabled={cardsLoading || claimsLoading || rwLoading}
+              onClick={() => { void loadCards(); void loadClaims(); void loadRepairWarranties(); }}
             >
-              <Icon name="refresh" size={15} /> {cardsLoading || claimsLoading ? 'Refreshing…' : 'Refresh'}
+              <Icon name="refresh" size={15} /> {cardsLoading || claimsLoading || rwLoading ? 'Refreshing…' : 'Refresh'}
             </button>
           </div>
         </div>
@@ -517,6 +586,17 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
             <Icon name="shield-check" size={15} />
             <span>Warranty Cards</span>
             <span className="warranty-tab-count">{cards.length}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'repairs'}
+            className={`warranty-tab-btn${activeTab === 'repairs' ? ' is-active' : ''}`}
+            onClick={() => setActiveTab('repairs')}
+          >
+            <Icon name="wrench" size={15} />
+            <span>Repair Warranties</span>
+            <span className="warranty-tab-count">{repairWarranties.length}</span>
           </button>
           <button
             type="button"
@@ -592,7 +672,7 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
           <div className="warranty-card-grid">
             {visibleCards.map((card) => {
               const status = String(card.status || '').toUpperCase();
-              const phoneText = card.contact_no?.trim() || 'No phone on record';
+              const phoneText = formatPhoneDisplay(card.contact_no) || 'No phone on record';
               return (
                 <article className="warranty-card" key={card.warranty_id}>
                   <div className="warranty-card-top">
@@ -629,6 +709,80 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
                       Create Claim
                     </button>
                     <button type="button" className="btn-ghost btn-sm" onClick={() => setDetail(card)}>View Details</button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'repairs' && (
+        <div className="glass panel warranty-section-panel">
+          <div className="warranty-summary">
+            <div className="warranty-kpi warranty-kpi--neutral"><span>Total</span><b>{rwCounts.total}</b></div>
+            <div className="warranty-kpi warranty-kpi--success"><span>Active</span><b>{rwCounts.active}</b></div>
+            <div className="warranty-kpi warranty-kpi--danger"><span>Expired</span><b>{rwCounts.expired}</b></div>
+          </div>
+
+          <div className="search-row warranty-filter-row">
+            <input
+              value={rwQuery}
+              onChange={(event) => setRwQuery(event.target.value)}
+              placeholder="Search repair no, invoice ref, customer, phone, device, IMEI or status"
+              aria-label="Search repair warranties"
+            />
+            <select
+              value={rwStatusFilter}
+              onChange={(event) => setRwStatusFilter(event.target.value)}
+              aria-label="Filter repair warranty status"
+            >
+              <option value="ALL">All statuses</option>
+              <option value="ACTIVE">Active</option>
+              <option value="EXPIRED">Expired</option>
+            </select>
+            {(rwQuery || rwStatusFilter !== 'ALL') && (
+              <button type="button" className="btn-secondary btn-md" onClick={() => { setRwQuery(''); setRwStatusFilter('ALL'); }}>Clear</button>
+            )}
+          </div>
+
+          {rwLoading && repairWarranties.length === 0 && (
+            <div className="empty-state warranty-empty"><b>Loading repair warranties…</b><span>Fetching warranties from delivered repairs.</span></div>
+          )}
+
+          {!rwLoading && repairWarranties.length === 0 && (
+            <div className="empty-state warranty-empty">
+              <span className="warranty-empty-icon" aria-hidden="true"><Icon name="wrench" size={32} /></span>
+              <b>No repair warranties found</b>
+              <span>Repair warranties are created when a delivered repair includes a warranty period.</span>
+            </div>
+          )}
+
+          <div className="warranty-card-grid">
+            {repairWarranties.map((rw) => {
+              const status = String(rw.status || '').toUpperCase();
+              const phoneText = formatPhoneDisplay(rw.contact_no, rw.contact_no_normalized) || 'No phone on record';
+              return (
+                <article className="warranty-card" key={rw.repair_warranty_id}>
+                  <div className="warranty-card-top">
+                    <span className="warranty-no">
+                      {rw.repair_no}
+                      {rw.repair_invoice_ref ? ` · ${rw.repair_invoice_ref}` : ''}
+                    </span>
+                    <span className={`status-badge ${STATUS_TONE[status] ?? 'status-neutral'}`}>{statusLabel(status)}</span>
+                  </div>
+                  <div className="warranty-customer">
+                    <b>{rw.customer_name || 'Walk-in customer'}</b>
+                    <small className={rw.contact_no ? '' : 'is-empty'}>{phoneText}</small>
+                  </div>
+                  <div className="warranty-device">
+                    {[rw.device_brand, rw.model].filter(Boolean).join(' ') || 'Device not specified'}
+                  </div>
+                  <div className="warranty-meta">
+                    <span><small>IMEI / Serial</small><b>{rw.device_imei || '—'}</b></span>
+                    <span><small>Warranty</small><b>{rw.warranty_period || '—'}</b></span>
+                    <span><small>Start</small><b>{formatDate(rw.start_date)}</b></span>
+                    <span><small>Expiry</small><b>{formatDate(rw.expiry_date)}</b></span>
                   </div>
                 </article>
               );
@@ -799,7 +953,7 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
 
               <div className="info-grid">
                 <div><span>Customer</span><b>{detail.customer_name || 'Walk-in customer'}</b></div>
-                <div><span>Phone</span><b className={detail.contact_no ? '' : 'muted'}>{detail.contact_no || 'No phone on record'}</b></div>
+                <div><span>Phone</span><b className={detail.contact_no ? '' : 'muted'}>{formatPhoneDisplay(detail.contact_no) || 'No phone on record'}</b></div>
                 <div><span>Device</span><b>{[detail.brand, detail.model].filter(Boolean).join(' ') || detail.description || '—'}</b></div>
                 <div><span>IMEI / Serial</span><b>{detail.serial_number || '—'}</b></div>
                 <div><span>Item</span><b>{detail.item_code || '—'} {detail.description ? `· ${detail.description}` : ''}</b></div>

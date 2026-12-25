@@ -11,9 +11,13 @@ class Customer(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     __tablename__ = "customers"
     name: Mapped[str | None] = mapped_column(String(150))
     contact_no: Mapped[str | None] = mapped_column(String(50))
+    contact_no_normalized: Mapped[str | None] = mapped_column(String(50))
     notes: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    __table_args__ = (Index("ix_customers_contact", "contact_no"),)
+    __table_args__ = (
+        Index("ix_customers_contact", "contact_no"),
+        Index("ix_customers_contact_normalized", "contact_no_normalized"),
+    )
 
 class Sale(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     __tablename__ = "sales"

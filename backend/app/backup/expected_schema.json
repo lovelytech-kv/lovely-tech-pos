@@ -1774,6 +1774,12 @@
         },
         {
           "default": null,
+          "name": "contact_no_normalized",
+          "nullable": true,
+          "type": "character varying(50)"
+        },
+        {
+          "default": null,
           "name": "created_at",
           "nullable": false,
           "type": "timestamp with time zone"
@@ -1842,6 +1848,16 @@
           ],
           "method": "btree",
           "name": "ix_customers_contact",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "contact_no_normalized"
+          ],
+          "method": "btree",
+          "name": "ix_customers_contact_normalized",
           "primary": false,
           "unique": false,
           "where": null

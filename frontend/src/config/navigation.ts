@@ -14,6 +14,7 @@ export const NAV_ITEMS: NavItem[] = [
   { key: 'Dashboard', label: 'Overview', icon: 'Dashboard', group: 'primary', permission: 'dashboard.view' },
   { key: 'Sales', label: 'POS', icon: 'Sales', group: 'primary', permission: 'sales.view' },
   { key: 'Repairs', label: 'Repairs', icon: 'Repairs', group: 'primary', permission: 'repairs.view' },
+  { key: 'RepairHistory', label: 'Repair History', icon: 'RepairHistory', group: 'primary', permission: 'repairs.view' },
   { key: 'SalesHistory', label: 'Sales History', icon: 'SalesHistory', group: 'primary', permission: 'sales.view' },
   { key: 'Items', label: 'Items', icon: 'Items', group: 'primary', permission: 'items.view' },
   { key: 'Customers', label: 'Customers', icon: 'Customers', group: 'primary', permission: 'customers.view' },

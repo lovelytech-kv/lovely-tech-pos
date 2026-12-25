@@ -8,6 +8,7 @@ import { moneyInputProps, intInputProps } from '../../utils/numberInput';
 import { useMyPermissions } from '../../hooks/useMyPermissions';
 import { Modal } from '../../ui/Modal';
 import { toast } from '../../ui/toast';
+import { formatPhoneDisplay } from '../../utils/phone';
 
 type Props = { isAdmin: boolean; onError: (message: string) => void };
 
@@ -186,7 +187,7 @@ const EXCHANGE_STEPS = ['Find invoice', 'Return items', 'New items', 'Review'] a
 
 function customerText(name?: string | null, contact?: string | null): string {
   const fullName = (name || '').trim();
-  const phone = (contact || '').trim();
+  const phone = formatPhoneDisplay(contact);
   if (fullName && phone) return `${fullName} · ${phone}`;
   return fullName || phone || 'Walk-in';
 }

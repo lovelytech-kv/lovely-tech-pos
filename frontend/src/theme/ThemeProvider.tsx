@@ -31,11 +31,11 @@ const STORAGE_KEYS = {
 } as const;
 
 const DEFAULT_THEME: Theme = 'light';
-const DEFAULT_ACCENT = '#df3b32';
+const DEFAULT_ACCENT = '#2563eb';
 const DEFAULT_DENSITY: Density = 'comfortable';
 const DEFAULT_PERFORMANCE = false;
 
-const FALLBACK_ACCENT_RGB = '223, 59, 50';
+const FALLBACK_ACCENT_RGB = '37, 99, 235';
 
 function isTheme(value: string | null): value is Theme {
   return value === 'light' || value === 'dark' || value === 'system';

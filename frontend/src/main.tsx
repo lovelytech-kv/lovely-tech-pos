@@ -120,7 +120,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
                 padding: '8px 16px',
                 borderRadius: 8,
                 border: 0,
-                background: '#df3b32',
+                background: '#2563eb',
                 color: '#fff',
                 fontWeight: 600,
                 cursor: 'pointer',

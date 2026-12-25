@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from app.backup.auto import ensure_close_backup
 from sqlalchemy.orm import Session
 from app.api.deps import db_session, require_permission
+from app.core.phone import normalize_phone
 from app.core.time import today_local
 from app.models.master import User
 from app.schemas.api import *
@@ -62,6 +63,55 @@ def repair_status(repair_id:str,payload:RepairStatusIn,user:User=Depends(require
     auth = user.id if getattr(user.role, 'code', '').upper() == 'ADMIN' else None
     r=commit_or_400(db,lambda:RepairService(db).set_status(repair_id,user.branch_id,user.id,payload.status,version=payload.version,authorized_by=auth)); return {'repair_id':str(r.id),'status':r.status}
 
+@router.get('/repairs/warranties', dependencies=[Depends(require_permission('WARRANTY_CREATE'))])
+def list_repair_warranties(q: str = '', status: str | None = None, limit: int = 500, user: User = Depends(require_permission('WARRANTY_CREATE')), db: Session = Depends(db_session)):
+    """Repair warranties joined to Repair for the Warranty tab (display/search only)."""
+    rows = db.execute(
+        select(RepairWarranty, Repair)
+        .join(Repair, Repair.id == RepairWarranty.repair_id)
+        .where(Repair.branch_id == user.branch_id)
+        .order_by(RepairWarranty.created_at.desc())
+        .limit(max(1, min(int(limit), 1000)))
+    ).all()
+    today = today_local()
+    term = (q or '').strip().lower()
+    term_norm = normalize_phone(q)
+    wanted = (status or '').strip().upper()
+    result = []
+    for rw, rep in rows:
+        computed = warranty_status(rw.start_date, rw.expiry_date, today, warranty_type=rw.warranty_period)
+        if computed in {'CHECKING_ONLY', 'NOT_STARTED'}:
+            computed = 'ACTIVE' if rw.expiry_date is None or today <= rw.expiry_date else 'EXPIRED'
+        if wanted and wanted != 'ALL' and computed != wanted:
+            continue
+        norm_phone = normalize_phone(rep.contact_no)
+        haystack = ' '.join(str(v) for v in (
+            rep.repair_no, rep.repair_invoice_ref, rep.customer_name, rep.contact_no,
+            norm_phone, rep.device_brand, rep.model, rep.device_imei,
+            rw.warranty_period, computed,
+        ) if v).lower()
+        if term:
+            matches = term in haystack or (term_norm and norm_phone and term_norm.lower() in norm_phone.lower())
+            if not matches:
+                continue
+        result.append({
+            'repair_warranty_id': str(rw.id),
+            'repair_id': str(rep.id),
+            'repair_no': rep.repair_no,
+            'repair_invoice_ref': rep.repair_invoice_ref,
+            'customer_name': rep.customer_name,
+            'contact_no': rep.contact_no,
+            'contact_no_normalized': norm_phone,
+            'device_brand': rep.device_brand,
+            'model': rep.model,
+            'device_imei': rep.device_imei,
+            'warranty_period': rw.warranty_period,
+            'start_date': rw.start_date,
+            'expiry_date': rw.expiry_date,
+            'status': computed,
+        })
+    return result
+
 @router.get('/repairs/{repair_id}')
 def repair_detail(repair_id:str,user:User=Depends(require_permission('REPAIR_CREATE')),db:Session=Depends(db_session)):
     return RepairService(db).detail(repair_id,user.branch_id,include_costs=user.role.code.upper() == 'ADMIN')
@@ -83,14 +133,26 @@ def repair_finalize(repair_id:str,payload:RepairFinalizeIn,user:User=Depends(req
     r=commit_or_400(db,lambda:RepairService(db).finalize_amounts(repair_id,user.branch_id,user.id,**payload.model_dump())); return {'repair_id':str(r.id),'total_amount':r.total_amount,'labour_amount':r.labour_amount}
 
 @router.post('/repairs/{repair_id}/deliver', dependencies=[Depends(require_permission('REPAIR_UPDATE'))])
-def repair_deliver(repair_id:str, version:int, user:User=Depends(require_permission('REPAIR_UPDATE')), db:Session=Depends(db_session)):
+def repair_deliver(repair_id:str, version:int, payload:RepairDeliverIn|None=None, user:User=Depends(require_permission('REPAIR_UPDATE')), db:Session=Depends(db_session)):
     try:
         admin_override = user.role.code.upper() == "ADMIN"
-        r = RepairService(db).deliver(repair_id, user.branch_id, user.id, version=version, admin_override=admin_override)
+        r = RepairService(db).deliver(
+            repair_id, user.branch_id, user.id,
+            version=version,
+            admin_override=admin_override,
+            hand_over_date=payload.hand_over_date if payload else None,
+            warranty_period=payload.warranty_period if payload else None,
+        )
         db.commit()
-        return {'repair_id':str(r.id),'repair_no':r.repair_no,'status':r.status,'hand_over_date':r.hand_over_date,'admin_override':admin_override}
+        return {'repair_id':str(r.id),'repair_no':r.repair_no,'status':r.status,'hand_over_date':r.hand_over_date,'warranty_period':r.warranty_period,'admin_override':admin_override}
     except RepairValidationError as e:
         db.rollback(); raise HTTPException(400,str(e))
+
+@router.post('/repairs/{repair_id}/handover-return', dependencies=[Depends(require_permission('REPAIR_UPDATE'))])
+def repair_handover_return(repair_id:str, payload:RepairReturnHandoverIn, user:User=Depends(require_permission('REPAIR_UPDATE')), db:Session=Depends(db_session)):
+    if payload.version is None: raise HTTPException(409,'Repair version is required; reload the record')
+    r=commit_or_400(db,lambda:RepairService(db).handover_returned(repair_id,user.branch_id,user.id,version=payload.version,hand_over_date=payload.hand_over_date))
+    return {'repair_id':str(r.id),'repair_no':r.repair_no,'status':r.status,'hand_over_date':r.hand_over_date,'warranty_period':r.warranty_period,'version':r.version}
 
 @router.post('/repairs/{repair_id}/cancel', dependencies=[Depends(require_permission('REPAIR_UPDATE'))])
 def repair_cancel(repair_id:str,payload:RepairCancelIn,user:User=Depends(require_permission('REPAIR_UPDATE')),db:Session=Depends(db_session)):
@@ -252,25 +314,100 @@ def repair_warranty(repair_id:str,user:User=Depends(require_permission('REPAIR_C
     return {'repair_warranty_id':str(row.id),'repair_id':str(row.repair_id),'start_date':row.start_date,'expiry_date':row.expiry_date,'warranty_period':row.warranty_period,'status':status}
 
 @router.get('/repairs', dependencies=[Depends(require_permission('REPAIR_CREATE'))])
-def repair_list(user:User=Depends(require_permission('REPAIR_CREATE')),db:Session=Depends(db_session)):
+def repair_list(
+    q: str = '',
+    status: str | None = None,
+    scope: str | None = None,
+    limit: int = 100,
+    offset: int = 0,
+    paginated: bool = False,
+    user:User=Depends(require_permission('REPAIR_CREATE')),
+    db:Session=Depends(db_session),
+):
     from app.models.sales import Repair, RepairPayment
     from decimal import Decimal
-    from sqlalchemy import func
-    rows=db.scalars(select(Repair).where(Repair.branch_id==user.branch_id).order_by(Repair.date_in.desc()).limit(100)).all()
-    out=[]
+    from sqlalchemy import func, or_
+    import re as _re
+
+    stmt = select(Repair).where(Repair.branch_id == user.branch_id)
+    scope_clean = (scope or '').strip().lower()
+    if scope_clean == 'active':
+        stmt = stmt.where(Repair.status.in_(RepairService.ACTIVE_STATUSES))
+    elif scope_clean == 'history':
+        stmt = stmt.where(Repair.status.in_({'DELIVERED', 'RETURNED TO CUSTOMER', 'CANCELLED'}))
+
+    if status and status.strip().upper() != 'ALL':
+        stmt = stmt.where(Repair.status == status.strip().upper())
+
+    term = (q or '').strip()
+    if term:
+        like = f'%{term}%'
+        conds = [
+            Repair.repair_no.ilike(like),
+            Repair.repair_invoice_ref.ilike(like),
+            Repair.customer_name.ilike(like),
+            Repair.contact_no.ilike(like),
+            Repair.device_brand.ilike(like),
+            Repair.model.ilike(like),
+            Repair.device_imei.ilike(like),
+        ]
+        digits = _re.sub(r'\D+', '', term)
+        if len(digits) >= 4:
+            tail = digits[-9:] if digits.startswith('94') and len(digits) >= 11 else (digits[1:] if digits.startswith('0') and len(digits) >= 9 else digits)
+            stripped_col = func.regexp_replace(func.coalesce(Repair.contact_no, ''), r'[^0-9]', '', 'g')
+            conds.append(stripped_col.ilike(f'%{tail}%'))
+        stmt = stmt.where(or_(*conds))
+
+    safe_limit = max(1, min(int(limit), 500))
+    safe_offset = max(0, int(offset))
+    total = int(db.scalar(select(func.count()).select_from(stmt.subquery())) or 0) if paginated else 0
+    rows = db.scalars(stmt.order_by(Repair.date_in.desc()).offset(safe_offset).limit(safe_limit)).all()
+
+    repair_ids = [r.id for r in rows]
+    paid_map: dict = {}
+    rev_map: dict = {}
+    if repair_ids:
+        receipt_rows = db.execute(
+            select(RepairPayment.repair_id, func.coalesce(func.sum(RepairPayment.amount), 0))
+            .where(RepairPayment.repair_id.in_(repair_ids), RepairPayment.payment_type == 'RECEIPT')
+            .group_by(RepairPayment.repair_id)
+        ).all()
+        paid_map = {rid: Decimal(amt or 0) for rid, amt in receipt_rows}
+        reversal_rows = db.execute(
+            select(RepairPayment.repair_id, func.coalesce(func.sum(RepairPayment.amount), 0))
+            .where(RepairPayment.repair_id.in_(repair_ids), RepairPayment.payment_type == 'REVERSAL')
+            .group_by(RepairPayment.repair_id)
+        ).all()
+        rev_map = {rid: Decimal(amt or 0) for rid, amt in reversal_rows}
+
+    out = []
     for r in rows:
-        paid=db.scalar(select(func.coalesce(func.sum(RepairPayment.amount),0)).where(RepairPayment.repair_id==r.id)) or 0
-        base = r.final_amount if r.final_amount is not None else r.total_amount
-        outstanding = max(Decimal('0'), Decimal(base or 0) - Decimal(paid))
+        # Align with RepairService.outstanding(): total_amount - RECEIPT - REVERSAL (reversals are negative).
+        paid = paid_map.get(r.id, Decimal('0'))
+        reversed_amount = rev_map.get(r.id, Decimal('0'))
+        outstanding = RepairService.money(Decimal(r.total_amount or 0) - paid - reversed_amount)
         out.append({
-            'repair_id':str(r.id),'repair_no':r.repair_no,'status':r.status,
-            'device_brand':r.device_brand,'model':r.model,'device_imei':r.device_imei,
-            'customer_name':r.customer_name,'contact_no':r.contact_no,
-            'reported_fault':r.reported_fault,'date_in':r.date_in,'hand_over_date':r.hand_over_date,
-            'customer_notified_at':r.customer_notified_at,'return_reason':r.return_reason,
-            'total_amount':r.total_amount,'final_amount':r.final_amount,'outstanding':outstanding,
-            'version':r.version,
+            'repair_id': str(r.id), 'repair_no': r.repair_no, 'repair_invoice_ref': r.repair_invoice_ref,
+            'status': r.status,
+            'device_brand': r.device_brand, 'model': r.model, 'device_imei': r.device_imei,
+            'customer_id': str(r.customer_id) if r.customer_id else None,
+            'customer_name': r.customer_name, 'contact_no': r.contact_no,
+            'contact_no_normalized': normalize_phone(r.contact_no),
+            'reported_fault': r.reported_fault, 'date_in': r.date_in, 'hand_over_date': r.hand_over_date,
+            'customer_notified_at': r.customer_notified_at, 'return_reason': r.return_reason,
+            'description_amount': r.description_amount, 'warranty_period': r.warranty_period,
+            'labour_amount': r.labour_amount,
+            'total_amount': r.total_amount, 'final_amount': r.final_amount, 'outstanding': outstanding,
+            'version': r.version,
         })
+    if paginated:
+        return {
+            'items': out,
+            'total': total,
+            'limit': safe_limit,
+            'offset': safe_offset,
+            'has_more': safe_offset + len(out) < total,
+        }
     return out
 
 @router.get('/day/status', response_model=DayStatusOut, dependencies=[Depends(require_permission('DAY_MANAGE'))])
