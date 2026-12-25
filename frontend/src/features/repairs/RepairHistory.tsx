@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
+import { Icon } from '../../components/Icon';
 import { money } from '../../services/money';
 import { formatPhoneDisplay } from '../../utils/phone';
 import { todayLocal } from '../../utils/date';
@@ -127,7 +128,6 @@ export function RepairHistory({ onError }: { onError: (message: string) => void 
     }
   }
 
-  // Live 300ms debounced search & status filter
   useEffect(() => {
     const timer = window.setTimeout(() => {
       void fetchPage(0, false, query, statusFilter);
@@ -137,6 +137,31 @@ export function RepairHistory({ onError }: { onError: (message: string) => void 
       abortRef.current?.abort();
     };
   }, [query, statusFilter]);
+
+  useEffect(() => {
+    if (!detail) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setDetail(null);
+        setSelectedId('');
+      }
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [detail]);
+
+  const counts = useMemo(() => {
+    let delivered = 0;
+    let returned = 0;
+    let cancelled = 0;
+    for (const r of rows) {
+      const s = String(r.status || '').toUpperCase();
+      if (s === 'DELIVERED') delivered += 1;
+      else if (s === 'RETURNED TO CUSTOMER') returned += 1;
+      else if (s === 'CANCELLED') cancelled += 1;
+    }
+    return { delivered, returned, cancelled };
+  }, [rows]);
 
   async function loadDetail(repairId: string) {
     try {
@@ -174,37 +199,53 @@ export function RepairHistory({ onError }: { onError: (message: string) => void 
     }
   }
 
+  function closeDrawer() {
+    setDetail(null);
+    setSelectedId('');
+  }
+
   return (
-    <section className="repairs-workspace-root">
-      <div className="glass panel repairs-shell">
-        <div className="section-head repairs-head">
-          <div>
-            <span className="eyebrow">SERVICE ARCHIVE</span>
+    <section className="rh-workspace">
+      <div className="glass panel rh-shell">
+        <div className="rp-header">
+          <div className="rp-header-text">
+            <span className="rp-eyebrow">SERVICE ARCHIVE</span>
             <h2>Repair History</h2>
             <p className="muted">
-              Delivered, returned (unrepairable), and cancelled repairs. Full server-side search and pagination.
+              Delivered, returned (unrepairable), and cancelled repairs with live search and pagination.
             </p>
           </div>
           <div className="repairs-head-actions">
-            <span className="feature-badge">{total} record{total === 1 ? '' : 's'}</span>
+            <span className="rp-count-pill">{total} record{total === 1 ? '' : 's'}</span>
             <button
               type="button"
               className="btn-secondary btn-sm"
               disabled={loading}
               onClick={() => void fetchPage(0, false, query, statusFilter)}
             >
-              {loading ? 'Refreshing…' : 'Refresh'}
+              <Icon name="refresh" size={14} />
+              <span>{loading ? 'Refreshing…' : 'Refresh'}</span>
             </button>
           </div>
         </div>
 
+        <div className="rh-kpi-strip">
+          <div className="rp-kpi-tile"><span>Total Matching</span><b>{total}</b></div>
+          <div className="rp-kpi-tile"><span>Delivered</span><b>{counts.delivered}</b></div>
+          <div className="rp-kpi-tile"><span>Returned</span><b>{counts.returned}</b></div>
+          <div className="rp-kpi-tile"><span>Cancelled</span><b>{counts.cancelled}</b></div>
+        </div>
+
         <div className="repairs-toolbar">
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search invoice ref, repair no, customer, phone, brand, model, IMEI..."
-            aria-label="Search repair history"
-          />
+          <div className="rp-search-wrap">
+            <Icon name="search" size={16} className="rp-search-icon" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search invoice ref, repair no, customer, phone, brand, model, IMEI..."
+              aria-label="Search repair history"
+            />
+          </div>
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
@@ -215,185 +256,264 @@ export function RepairHistory({ onError }: { onError: (message: string) => void 
             <option value="RETURNED TO CUSTOMER">Returned / Unrepairable</option>
             <option value="CANCELLED">Cancelled</option>
           </select>
+          {(query.trim() || statusFilter !== 'ALL') && (
+            <button
+              type="button"
+              className="btn-ghost btn-sm"
+              onClick={() => {
+                setQuery('');
+                setStatusFilter('ALL');
+              }}
+            >
+              Clear
+            </button>
+          )}
         </div>
 
-        <div className="repairs-master-detail">
-          <div className="repairs-list-pane">
-            {rows.length === 0 && !loading && (
-              <div className="empty-state repair-empty">
-                <b>No repair history found</b>
-                <span>Try a different search term or status filter.</span>
-              </div>
-            )}
-
-            {rows.map((row) => {
-              const status = String(row.status || '').toUpperCase();
-              const isSelected = selectedId === row.repair_id;
-              const displayPhone = formatPhoneDisplay(row.contact_no, row.contact_no_normalized);
-              return (
-                <article className={`rp-card ${isSelected ? 'selected' : ''}`} key={row.repair_id}>
-                  <button type="button" className="rp-card-main" onClick={() => void loadDetail(row.repair_id)}>
-                    <span className="rp-card-top">
-                      <span className="rp-job-no">
-                        {row.repair_no}
-                        {row.repair_invoice_ref ? <small className="rp-inv-chip"> · {row.repair_invoice_ref}</small> : null}
-                      </span>
-                      <span className={`status-badge ${STATUS_TONE[status] ?? 'status-neutral'}`}>
-                        {statusLabel(status)}
-                      </span>
-                    </span>
-                    <span className="rp-customer">
-                      <b>{row.customer_name || 'Walk-in customer'}</b>
-                      <small>{displayPhone || 'No contact number'}</small>
-                    </span>
-                    <span className="rp-device">
-                      {[row.device_brand, row.model].filter(Boolean).join(' ') || 'Device not specified'}
-                    </span>
-                    {row.device_imei && <span className="rp-imei">IMEI: {row.device_imei}</span>}
-                    <span className="rp-card-meta">
-                      <span>
-                        <small>Hand-over</small>
-                        <b>{row.hand_over_date || formatDate(row.date_in)}</b>
-                      </span>
-                      <span className="rp-card-outstanding">
-                        <small>Final</small>
-                        <b>Rs. {money(row.final_amount ?? row.total_amount)}</b>
-                      </span>
-                    </span>
-                  </button>
-                  <div className="rp-card-actions">
-                    <button
-                      type="button"
-                      className="btn-secondary btn-sm"
-                      onClick={() => void printHtml(jobSheetHTML(row), { onError })}
+        <div className="rh-table-wrap">
+          {rows.length === 0 && !loading ? (
+            <div className="rp-empty-card">
+              <span className="rp-empty-icon" aria-hidden="true">
+                <Icon name="empty-search" size={24} />
+              </span>
+              <b>No repair history found</b>
+              <span className="muted">Try a different search term or status filter.</span>
+            </div>
+          ) : (
+            <table className="data-table data-table--interactive rh-table">
+              <thead>
+                <tr>
+                  <th>Repair No</th>
+                  <th>Invoice Ref</th>
+                  <th>Customer</th>
+                  <th>Device</th>
+                  <th>Status</th>
+                  <th>Hand-over</th>
+                  <th className="rh-num">Final / Out.</th>
+                  <th className="rh-actions-col">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => {
+                  const status = String(row.status || '').toUpperCase();
+                  const isSelected = selectedId === row.repair_id;
+                  const displayPhone = formatPhoneDisplay(row.contact_no, row.contact_no_normalized);
+                  const outstandingNum = Number(row.outstanding ?? 0);
+                  return (
+                    <tr
+                      key={row.repair_id}
+                      className={isSelected ? 'rh-row-selected' : undefined}
+                      tabIndex={0}
+                      onClick={() => void loadDetail(row.repair_id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          void loadDetail(row.repair_id);
+                        }
+                      }}
                     >
-                      Reprint Job Sheet
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
+                      <td>
+                        <span className="rp-job-no">{row.repair_no}</span>
+                      </td>
+                      <td>
+                        {row.repair_invoice_ref ? (
+                          <span className="rp-inv-badge">{row.repair_invoice_ref}</span>
+                        ) : (
+                          <span className="muted">—</span>
+                        )}
+                      </td>
+                      <td>
+                        <div className="rh-cell-stack">
+                          <b>{row.customer_name || 'Walk-in customer'}</b>
+                          <small className="muted">{displayPhone || 'No contact'}</small>
+                        </div>
+                      </td>
+                      <td>
+                        <div className="rh-cell-stack">
+                          <span>{[row.device_brand, row.model].filter(Boolean).join(' ') || 'Device not specified'}</span>
+                          {row.device_imei && <small className="muted rp-mono">{row.device_imei}</small>}
+                        </div>
+                      </td>
+                      <td>
+                        <span className={`status-badge ${STATUS_TONE[status] ?? 'status-neutral'}`}>
+                          {statusLabel(status)}
+                        </span>
+                      </td>
+                      <td className="rh-date-cell">{row.hand_over_date || formatDate(row.date_in)}</td>
+                      <td className="rh-num">
+                        <div className="rh-cell-stack rh-align-end">
+                          <b>Rs. {money(row.final_amount ?? row.total_amount)}</b>
+                          <small className={outstandingNum > 0 ? 'rp-amount-due' : 'muted'}>
+                            {outstandingNum > 0 ? `Due Rs. ${money(row.outstanding)}` : 'Settled'}
+                          </small>
+                        </div>
+                      </td>
+                      <td className="rh-actions-col" onClick={(e) => e.stopPropagation()}>
+                        <div className="rh-row-actions">
+                          <button
+                            type="button"
+                            className="btn-ghost btn-sm"
+                            onClick={() => void loadDetail(row.repair_id)}
+                          >
+                            View
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-secondary btn-sm"
+                            onClick={() => void printHtml(jobSheetHTML(row), { onError })}
+                          >
+                            Reprint Job Sheet
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
 
-            {hasMore && (
-              <button
-                type="button"
-                className="btn-secondary btn-sm"
-                disabled={loading}
-                onClick={() => void fetchPage(offset, true, query, statusFilter)}
-              >
-                {loading ? 'Loading…' : `Load more (${total - rows.length} remaining)`}
+        <div className="rh-footer">
+          <span className="muted">
+            Showing {rows.length} of {total} record{total === 1 ? '' : 's'}
+          </span>
+          {hasMore && (
+            <button
+              type="button"
+              className="btn-secondary btn-sm"
+              disabled={loading}
+              onClick={() => void fetchPage(offset, true, query, statusFilter)}
+            >
+              {loading ? 'Loading…' : `Load more (${total - rows.length} remaining)`}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {detail && (
+        <div
+          className="modal-overlay drawer-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Repair ${detail.repair_no}`}
+          onClick={closeDrawer}
+        >
+          <div className="drawer-card rh-drawer-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div className="rp-detail-title-group">
+                <div className="rp-detail-eyebrow-row">
+                  <span className="rp-eyebrow">REPAIR {detail.repair_no}</span>
+                  {detail.repair_invoice_ref && (
+                    <span className="rp-inv-badge">{detail.repair_invoice_ref}</span>
+                  )}
+                </div>
+                <div className="rp-detail-name-row">
+                  <h3>{[detail.device_brand, detail.model].filter(Boolean).join(' ') || 'Repair Job'}</h3>
+                  <span className={`status-badge ${STATUS_TONE[detail.status] ?? 'status-neutral'}`}>
+                    {statusLabel(detail.status)}
+                  </span>
+                </div>
+              </div>
+              <button type="button" className="modal-close" aria-label="Close repair details" onClick={closeDrawer}>
+                <Icon name="close-x" size={16} />
               </button>
-            )}
-          </div>
+            </div>
 
-          <div className="repairs-detail-pane">
-            {detail ? (
-              <div className="detail-card rp-detail-card">
-                <div className="section-head">
-                  <div>
-                    <span className="eyebrow">
-                      REPAIR {detail.repair_no}
-                      {detail.repair_invoice_ref ? ` · INV ${detail.repair_invoice_ref}` : ''}
-                    </span>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                      <h3 style={{ margin: 0 }}>
-                        {[detail.device_brand, detail.model].filter(Boolean).join(' ') || 'Repair Job'}
-                      </h3>
-                      <span className={`status-badge ${STATUS_TONE[detail.status] ?? 'status-neutral'}`}>
-                        {statusLabel(detail.status)}
-                      </span>
-                    </div>
-                    <p className="muted" style={{ marginTop: 4 }}>
-                      {detail.customer_name || 'Walk-in customer'} · {formatPhoneDisplay(detail.contact_no, detail.contact_no_normalized) || 'No contact'}
-                    </p>
-                  </div>
-                  <div className="button-row">
-                    <button type="button" className="btn-secondary btn-sm" onClick={() => void printHtml(jobSheetHTML(detail), { onError })}>
-                      Reprint Job Sheet
+            <div className="modal-body rh-drawer-body">
+              <div className="rp-kpi-grid">
+                <div className="rp-kpi-tile"><span>Final</span><b>Rs. {money(detail.final_amount ?? detail.total_amount)}</b></div>
+                <div className="rp-kpi-tile"><span>Labour</span><b>Rs. {money(detail.labour_amount)}</b></div>
+                <div className={`rp-kpi-tile ${Number(detail.outstanding ?? 0) > 0 ? 'is-due' : 'is-clear'}`}>
+                  <span>Outstanding</span>
+                  <b>Rs. {money(detail.outstanding)}</b>
+                </div>
+              </div>
+
+              {detail.return_reason && (
+                <div className="rp-return-reason">
+                  <b>Return / Unrepairable reason:</b> {detail.return_reason}
+                </div>
+              )}
+
+              <div className="rp-section-card">
+                <h4 className="rp-section-title">Customer &amp; device</h4>
+                <div className="rp-info-grid">
+                  <div className="rp-info-cell"><span>Customer</span><b>{detail.customer_name || 'Walk-in customer'}</b></div>
+                  <div className="rp-info-cell"><span>Phone</span><b>{formatPhoneDisplay(detail.contact_no, detail.contact_no_normalized) || 'No contact'}</b></div>
+                  <div className="rp-info-cell"><span>Invoice Ref</span><b>{detail.repair_invoice_ref || '—'}</b></div>
+                  {detail.device_imei && <div className="rp-info-cell"><span>IMEI / Serial</span><b className="rp-mono">{detail.device_imei}</b></div>}
+                  <div className="rp-info-cell"><span>Date In</span><b>{formatDateTime(detail.date_in)}</b></div>
+                  <div className="rp-info-cell"><span>Hand-over</span><b>{detail.hand_over_date || '—'}</b></div>
+                  <div className="rp-info-cell"><span>Warranty</span><b>{detail.warranty_period || 'NONE'}</b></div>
+                  <div className="rp-info-cell rp-info-span-2"><span>Reported Fault</span><b>{detail.reported_fault || '—'}</b></div>
+                  {detail.special_note && <div className="rp-info-cell rp-info-span-full"><span>Special Note</span><b>{detail.special_note}</b></div>}
+                </div>
+              </div>
+
+              {detail.status === 'RETURNED TO CUSTOMER' && (
+                <div className="rp-section-card rp-handover-card">
+                  <h4 className="rp-section-title">Returned Device Handover</h4>
+                  <p className="muted">Update hand-over date (no payment, no warranty, no stock movement).</p>
+                  <div className="rp-inline-form">
+                    <label className="rp-field">
+                      <span>Hand-over date</span>
+                      <input type="date" value={returnHandoverDate} onChange={(e) => setReturnHandoverDate(e.target.value)} />
+                    </label>
+                    <button type="button" className="btn-primary btn-sm" disabled={handoverBusy} onClick={() => void completeReturnedHandover()}>
+                      {handoverBusy ? 'Saving…' : 'Handover Complete'}
                     </button>
                   </div>
                 </div>
+              )}
 
-                {detail.return_reason && (
-                  <div className="rp-return-reason">
-                    <b>Return / Unrepairable reason:</b> {detail.return_reason}
-                  </div>
-                )}
-
-                <div className="status-strip rp-status-strip">
-                  <div><span>Final</span><b>Rs. {money(detail.final_amount ?? detail.total_amount)}</b></div>
-                  <div><span>Labour</span><b>Rs. {money(detail.labour_amount)}</b></div>
-                  <div><span>Outstanding</span><b>Rs. {money(detail.outstanding)}</b></div>
-                </div>
-
-                <div className="info-grid rp-info-grid">
-                  <div><span>Invoice Ref</span><b>{detail.repair_invoice_ref || '—'}</b></div>
-                  <div><span>Device</span><b>{[detail.device_brand, detail.model].filter(Boolean).join(' ') || '—'}</b></div>
-                  {detail.device_imei && <div><span>IMEI / Serial</span><b>{detail.device_imei}</b></div>}
-                  <div><span>Date In</span><b>{formatDateTime(detail.date_in)}</b></div>
-                  <div><span>Hand-over</span><b>{detail.hand_over_date || '—'}</b></div>
-                  <div><span>Warranty</span><b>{detail.warranty_period || 'NONE'}</b></div>
-                  <div><span>Reported Fault</span><b>{detail.reported_fault || '—'}</b></div>
-                  <div><span>Special Note</span><b>{detail.special_note || '—'}</b></div>
-                </div>
-
-                {detail.status === 'RETURNED TO CUSTOMER' && (
-                  <div className="rp-handover-panel">
-                    <h4>Returned Device Handover</h4>
-                    <p className="muted">Update hand-over date (no payment, no warranty, no stock movement).</p>
-                    <div className="form-grid compact">
-                      <label>
-                        Hand-over date
-                        <input
-                          type="date"
-                          value={returnHandoverDate}
-                          onChange={(e) => setReturnHandoverDate(e.target.value)}
-                        />
-                      </label>
-                      <button
-                        type="button"
-                        className="btn-primary btn-sm"
-                        disabled={handoverBusy}
-                        onClick={() => void completeReturnedHandover()}
-                      >
-                        {handoverBusy ? 'Saving…' : 'Handover Complete'}
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                <h4>Parts used</h4>
-                <div className="list-stack">
-                  {detail.parts.length === 0 && <p className="muted">No parts recorded.</p>}
+              <div className="rp-section-card">
+                <h4 className="rp-section-title">Parts used</h4>
+                <div className="rp-item-list">
+                  {detail.parts.length === 0 && <p className="muted rp-list-empty">No parts recorded.</p>}
                   {detail.parts.map((p) => (
-                    <div className="stock-row" key={p.id}>
-                      <span>
-                        <b>{p.item_code || 'Part'}</b>
-                        {p.description ? ` · ${p.description}` : ''} · Qty {p.quantity} · {p.status}
-                        {p.serial_number ? ` · ${p.serial_number}` : ''}
-                      </span>
-                      <span><b>Rs. {money(p.charge_amount)}</b></span>
+                    <div className="rp-line-row" key={p.id}>
+                      <div className="rp-line-main">
+                        <div className="rp-line-title">
+                          <b>{p.item_code || 'Part'}</b>
+                          {p.description ? ` · ${p.description}` : ''}
+                          <span className="status-badge status-neutral">{p.status}</span>
+                          {p.serial_number && <span className="unit-code-chip">{p.serial_number}</span>}
+                        </div>
+                        <small className="muted">Qty {p.quantity}</small>
+                      </div>
+                      <div className="rp-line-amount"><b>Rs. {money(p.charge_amount)}</b></div>
                     </div>
                   ))}
                 </div>
+              </div>
 
-                <h4>Payments</h4>
-                <div className="list-stack">
-                  {detail.payments.length === 0 && <p className="muted">No payments recorded.</p>}
+              <div className="rp-section-card">
+                <h4 className="rp-section-title">Payments</h4>
+                <div className="rp-item-list">
+                  {detail.payments.length === 0 && <p className="muted rp-list-empty">No payments recorded.</p>}
                   {detail.payments.map((pay) => (
-                    <div className="stock-row" key={pay.id}>
-                      <span>
-                        <b>{pay.method}</b> · {pay.payment_type} · {pay.proof_no || '—'}
-                        {pay.reference ? ` · ${pay.reference}` : ''}
-                      </span>
-                      <span>Rs. {money(pay.amount)}</span>
+                    <div className="rp-line-row" key={pay.id}>
+                      <div className="rp-line-main">
+                        <div className="rp-line-title">
+                          <b>{pay.method}</b>
+                          <span className={`status-badge ${pay.payment_type === 'REVERSAL' ? 'status-danger' : 'status-success'}`}>
+                            {pay.payment_type}
+                          </span>
+                          {pay.proof_no && <span className="rp-mono muted">{pay.proof_no}</span>}
+                        </div>
+                        {pay.reference && <small className="muted">{pay.reference}</small>}
+                      </div>
+                      <div className="rp-line-amount"><b>Rs. {money(pay.amount)}</b></div>
                     </div>
                   ))}
                 </div>
+              </div>
 
-                <h4>Timeline</h4>
+              <div className="rp-section-card">
+                <h4 className="rp-section-title">Timeline</h4>
                 {timeline.length === 0 ? (
-                  <p className="muted">No timeline events recorded.</p>
+                  <p className="muted rp-list-empty">No timeline events recorded.</p>
                 ) : (
                   <ol className="rp-timeline">
                     {timeline.map((evt, idx) => (
@@ -411,15 +531,19 @@ export function RepairHistory({ onError }: { onError: (message: string) => void 
                   </ol>
                 )}
               </div>
-            ) : (
-              <div className="empty-state rp-empty-detail">
-                <b>Select a past repair</b>
-                <span>Inspect parts, payments, invoice ref, warranty, and timeline, or reprint the job sheet.</span>
+
+              <div className="modal-actions">
+                <button type="button" className="btn-secondary btn-md" onClick={() => void printHtml(jobSheetHTML(detail), { onError })}>
+                  Reprint Job Sheet
+                </button>
+                <button type="button" className="btn-ghost btn-md" onClick={closeDrawer}>
+                  Close
+                </button>
               </div>
-            )}
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </section>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
+import { Icon } from '../../components/Icon';
 import { formatQty, money } from '../../services/money';
 import { moneyInputProps, intInputProps } from '../../utils/numberInput';
 import { escapeHtml } from '../../utils/escapeHtml';
@@ -298,7 +299,6 @@ export function RepairWorkspace({ isAdmin, onError, refreshKey = 0, selectedRepa
       let nextTotal = 0;
       let nextHasMore = false;
       if (Array.isArray(result)) {
-        // When default list returns all rows, keep active jobs visible unless filtered.
         items = filterVal === 'ALL' && !searchTerm
           ? result.filter((r) => !['DELIVERED', 'CANCELLED'].includes(String(r.status || '').toUpperCase()))
           : result;
@@ -349,7 +349,6 @@ export function RepairWorkspace({ isAdmin, onError, refreshKey = 0, selectedRepa
     return () => abortRef.current?.abort();
   }, []);
 
-  // Debounced 300ms live server-side search & status filter
   useEffect(() => {
     if (!searchMountedRef.current) {
       searchMountedRef.current = true;
@@ -489,34 +488,38 @@ export function RepairWorkspace({ isAdmin, onError, refreshKey = 0, selectedRepa
   return (
     <section className="repairs-workspace-root">
       <div className="glass panel repairs-shell">
-        <div className="section-head repairs-head">
-          <div>
-            <span className="eyebrow">SERVICE DESK</span>
+        <div className="rp-header">
+          <div className="rp-header-text">
+            <span className="rp-eyebrow">SERVICE DESK</span>
             <h2>Repair jobs</h2>
             <p className="muted">
-              Active repairs, parts, labour, completion, customer notification and handover.
+              Track intake, parts, labour, completion, customer notification and handover.
             </p>
           </div>
           <div className="repairs-head-actions">
-            <span className="feature-badge">{visibleRows.length} job{visibleRows.length === 1 ? '' : 's'}</span>
+            <span className="rp-count-pill">{visibleRows.length} job{visibleRows.length === 1 ? '' : 's'}</span>
             <button
               type="button"
               className="btn-secondary btn-sm"
               disabled={loading}
               onClick={() => void loadRows(true, { q: query, status: statusFilter, nextOffset: 0, append: false })}
             >
-              {loading ? 'Refreshing…' : 'Refresh'}
+              <Icon name="refresh" size={14} />
+              <span>{loading ? 'Refreshing…' : 'Refresh'}</span>
             </button>
           </div>
         </div>
 
         <div className="repairs-toolbar">
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search invoice ref, repair no, customer, phone, brand, model, IMEI..."
-            aria-label="Search repair jobs"
-          />
+          <div className="rp-search-wrap">
+            <Icon name="search" size={16} className="rp-search-icon" />
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search invoice ref, repair no, customer, phone, brand, model, IMEI..."
+              aria-label="Search repair jobs"
+            />
+          </div>
 
           <select
             value={statusFilter}
@@ -533,14 +536,30 @@ export function RepairWorkspace({ isAdmin, onError, refreshKey = 0, selectedRepa
             <option value="RETURNED TO CUSTOMER">Returned / Unrepairable</option>
             <option value="ALL_WITH_HISTORY">Include Archive</option>
           </select>
+
+          {(query.trim() || statusFilter !== 'ALL') && (
+            <button
+              type="button"
+              className="btn-ghost btn-sm"
+              onClick={() => {
+                setQuery('');
+                setStatusFilter('ALL');
+              }}
+            >
+              Clear
+            </button>
+          )}
         </div>
 
         <div className="repairs-master-detail">
-          <div className="repairs-list-pane">
+          <div className="repairs-list-pane" aria-label="Repair job list">
             {visibleRows.length === 0 && !loading && (
-              <div className="empty-state repair-empty">
+              <div className="rp-empty-card">
+                <span className="rp-empty-icon" aria-hidden="true">
+                  <Icon name="empty-search" size={24} />
+                </span>
                 <b>No repair jobs found</b>
-                <span>Change the search/filter or create a new repair intake above.</span>
+                <span className="muted">Try a different search/filter or create a new repair job above.</span>
               </div>
             )}
 
@@ -548,6 +567,7 @@ export function RepairWorkspace({ isAdmin, onError, refreshKey = 0, selectedRepa
               const status = String(row.status || '').toUpperCase();
               const isSelected = selectedId === row.repair_id;
               const phoneDisplay = formatPhoneDisplay(row.contact_no, row.contact_no_normalized);
+              const outstandingNum = Number(row.outstanding ?? 0);
               return (
                 <article
                   className={`rp-card ${isSelected ? 'selected' : ''}`}
@@ -559,9 +579,11 @@ export function RepairWorkspace({ isAdmin, onError, refreshKey = 0, selectedRepa
                     onClick={() => void loadDetail(row.repair_id)}
                   >
                     <span className="rp-card-top">
-                      <span className="rp-job-no">
-                        {row.repair_no}
-                        {row.repair_invoice_ref ? <small className="rp-inv-chip"> · {row.repair_invoice_ref}</small> : null}
+                      <span className="rp-card-id-group">
+                        <span className="rp-job-no">{row.repair_no}</span>
+                        {row.repair_invoice_ref && (
+                          <span className="rp-inv-badge">{row.repair_invoice_ref}</span>
+                        )}
                       </span>
                       <span className={`status-badge ${STATUS_TONE[status] ?? 'status-info'}`}>
                         {statusLabel(status)}
@@ -571,12 +593,14 @@ export function RepairWorkspace({ isAdmin, onError, refreshKey = 0, selectedRepa
                       <b>{row.customer_name || 'Walk-in customer'}</b>
                       <small>{phoneDisplay || 'No contact number'}</small>
                     </span>
-                    <span className="rp-device">
-                      {[row.device_brand, row.model].filter(Boolean).join(' ') || 'Device not specified'}
+                    <span className="rp-device-row">
+                      <span className="rp-device">
+                        {[row.device_brand, row.model].filter(Boolean).join(' ') || 'Device not specified'}
+                      </span>
+                      {row.device_imei && (
+                        <span className="rp-imei">IMEI: {row.device_imei}</span>
+                      )}
                     </span>
-                    {row.device_imei && (
-                      <span className="rp-imei">IMEI: {row.device_imei}</span>
-                    )}
                     {status === 'READY' && !row.customer_notified_at && (
                       <span className="rp-call-reminder">Call customer to collect</span>
                     )}
@@ -587,7 +611,9 @@ export function RepairWorkspace({ isAdmin, onError, refreshKey = 0, selectedRepa
                       </span>
                       <span className="rp-card-outstanding">
                         <small>Outstanding</small>
-                        <b>Rs. {money(row.outstanding)}</b>
+                        <b className={outstandingNum > 0 ? 'rp-amount-due' : 'rp-amount-clear'}>
+                          Rs. {money(row.outstanding)}
+                        </b>
                       </span>
                     </span>
                   </button>
@@ -595,7 +621,7 @@ export function RepairWorkspace({ isAdmin, onError, refreshKey = 0, selectedRepa
                     {canMarkReady(status) && (
                       <button
                         type="button"
-                        className="btn-primary btn-sm"
+                        className="btn-secondary btn-sm"
                         disabled={quickBusy === row.repair_id}
                         onClick={() => void markReady(row)}
                       >
@@ -604,7 +630,7 @@ export function RepairWorkspace({ isAdmin, onError, refreshKey = 0, selectedRepa
                     )}
                     <button
                       type="button"
-                      className="btn-secondary btn-sm"
+                      className="btn-ghost btn-sm"
                       onClick={() => void printJobSheet(row)}
                     >
                       Print Job Sheet
@@ -617,7 +643,7 @@ export function RepairWorkspace({ isAdmin, onError, refreshKey = 0, selectedRepa
             {hasMore && (
               <button
                 type="button"
-                className="btn-secondary btn-sm"
+                className="btn-secondary btn-sm rp-load-more"
                 disabled={loading}
                 onClick={() => void loadRows(true, { q: query, status: statusFilter, nextOffset: offset, append: true })}
               >
@@ -645,11 +671,14 @@ export function RepairWorkspace({ isAdmin, onError, refreshKey = 0, selectedRepa
                 onCancel={cancel}
               />
             ) : (
-              <div className="empty-state rp-empty-detail">
+              <div className="rp-empty-card rp-empty-detail">
+                <span className="rp-empty-icon" aria-hidden="true">
+                  <Icon name="wrench" size={26} />
+                </span>
                 <b>Select a repair job</b>
-                <span>
-                  Choose any repair on the left to manage diagnosis, parts, labour,
-                  completion, handover, payments, warranty and timeline.
+                <span className="muted">
+                  Choose any repair on the left to manage parts, labour, completion,
+                  handover, payments, warranty and timeline.
                 </span>
               </div>
             )}
@@ -694,14 +723,12 @@ function RepairDetailPanel({
   const [paymentReference, setPaymentReference] = useState('');
   const [paymentKey, setPaymentKey] = useState(() => crypto.randomUUID());
 
-  // Completion / finalize state
   const [labourAmount, setLabourAmount] = useState(String(detail.labour_amount ?? '0'));
   const [finalOverride, setFinalOverride] = useState('');
   const [invoiceRef, setInvoiceRef] = useState(detail.repair_invoice_ref ?? '');
   const [descriptionAmount, setDescriptionAmount] = useState(detail.description_amount ?? '');
   const [completing, setCompleting] = useState(false);
 
-  // Handover state
   const [handoverDate, setHandoverDate] = useState(detail.hand_over_date || todayLocal());
   const [handoverAmount, setHandoverAmount] = useState('');
   const [handoverMethod, setHandoverMethod] = useState<'CASH' | 'CARD' | 'ONLINE'>('CASH');
@@ -710,7 +737,6 @@ function RepairDetailPanel({
   const [handoverKey, setHandoverKey] = useState(() => crypto.randomUUID());
   const [handoverBusy, setHandoverBusy] = useState(false);
 
-  // Parts search state (live debounced 300ms + manual Find Part)
   const [partSearch, setPartSearch] = useState('');
   const [partItems, setPartItems] = useState<any[]>([]);
   const [partItemId, setPartItemId] = useState('');
@@ -772,7 +798,6 @@ function RepairDetailPanel({
     }
   }, [detail.repair_id, detail.version]);
 
-  // Live 300ms debounced repair part search
   useEffect(() => {
     const term = partSearch.trim();
     if (!term) return;
@@ -818,7 +843,6 @@ function RepairDetailPanel({
     setPartInlineError('');
     const item = partItems.find((row) => row.item_id === itemId);
     if (partTrackingMethod(item) === 'INDIVIDUAL_UNIT') setPartQuantity('1');
-    // Default customer/replace cost to item sale_price (NOT buy price), editable.
     if (item && item.sale_price != null && item.sale_price !== '') {
       setPartCharge(String(item.sale_price));
     } else {
@@ -1057,8 +1081,9 @@ function RepairDetailPanel({
     });
     if (!pw) return;
     await onAction(
-      `/repairs/${detail.repair_id}/part/${part.id}/damage-review?admin_password=${encodeURIComponent(pw)}`,
+      `/repairs/${detail.repair_id}/part/${part.id}/damage-review`,
       { approve: true, reject_reason: null, version: detail.version },
+      `?admin_password=${encodeURIComponent(pw)}`,
     );
   }
 
@@ -1092,36 +1117,45 @@ function RepairDetailPanel({
   const isTerminal = ['DELIVERED', 'RETURNED TO CUSTOMER', 'CANCELLED'].includes(detail.status);
   const canEditJob = !isTerminal;
   const phoneDisplay = formatPhoneDisplay(detail.contact_no, detail.contact_no_normalized);
+  const outstandingNum = Number(detail.outstanding ?? 0);
 
   return (
     <div className="detail-card rp-detail-card">
-      <div className="section-head">
-        <div>
-          <span className="eyebrow">
-            REPAIR {detail.repair_no}
-            {detail.repair_invoice_ref ? ` · INV ${detail.repair_invoice_ref}` : ''}
-          </span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <h3 style={{ margin: 0 }}>{[detail.device_brand, detail.model].filter(Boolean).join(' ') || 'Repair Job'}</h3>
+      {/* Header */}
+      <div className="rp-detail-head">
+        <div className="rp-detail-title-group">
+          <div className="rp-detail-eyebrow-row">
+            <span className="rp-eyebrow">
+              REPAIR {detail.repair_no}
+            </span>
+            {detail.repair_invoice_ref && (
+              <span className="rp-inv-badge">{detail.repair_invoice_ref}</span>
+            )}
+            <span className="rp-version-tag">v{detail.version}</span>
+          </div>
+          <div className="rp-detail-name-row">
+            <h3>{[detail.device_brand, detail.model].filter(Boolean).join(' ') || 'Repair Job'}</h3>
             <span className={`status-badge ${STATUS_TONE[detail.status] ?? 'status-info'}`}>
               {statusLabel(detail.status)}
             </span>
           </div>
-          <p className="muted" style={{ marginTop: 4 }}>
-            {detail.customer_name || 'Walk-in customer'} · {phoneDisplay || 'No contact'} · v{detail.version}
+          <p className="rp-detail-sub">
+            {detail.customer_name || 'Walk-in customer'} · {phoneDisplay || 'No contact number'}
           </p>
         </div>
 
-        <div className="button-row">
+        <div className="rp-detail-head-actions">
           <button type="button" className="btn-secondary btn-sm" onClick={onPrint}>
             Print Job Sheet
           </button>
           <button type="button" className="btn-ghost btn-sm" onClick={() => void onReload()}>
-            Reload
+            <Icon name="refresh" size={14} />
+            <span>Reload</span>
           </button>
         </div>
       </div>
 
+      {/* Banners */}
       {detail.status === 'READY' && !detail.customer_notified_at && (
         <div className="rp-notify-banner" role="status">
           <div>
@@ -1135,9 +1169,9 @@ function RepairDetailPanel({
       )}
 
       {detail.customer_notified_at && (
-        <p className="muted" style={{ margin: '0.25rem 0 0', fontSize: 'var(--text-xs)' }}>
-          Customer notified: <b>{formatDateTime(detail.customer_notified_at)}</b>
-        </p>
+        <div className="rp-notified-note">
+          Customer notified on <b>{formatDateTime(detail.customer_notified_at)}</b>
+        </div>
       )}
 
       {detail.return_reason && (
@@ -1146,484 +1180,437 @@ function RepairDetailPanel({
         </div>
       )}
 
-      <div className="status-strip rp-status-strip">
-        <div>
+      {/* Summary KPIs */}
+      <div className="rp-kpi-grid">
+        <div className="rp-kpi-tile">
           <span>Estimate</span>
           <b>Rs. {money(detail.estimated_amount)}</b>
         </div>
-        <div>
+        <div className="rp-kpi-tile">
           <span>Final</span>
           <b>Rs. {money(detail.final_amount)}</b>
         </div>
-        <div>
+        <div className={`rp-kpi-tile ${outstandingNum > 0 ? 'is-due' : 'is-clear'}`}>
           <span>Outstanding</span>
           <b>Rs. {money(detail.outstanding)}</b>
         </div>
       </div>
 
-      <div className="info-grid rp-info-grid">
-        <div><span>Invoice Ref</span><b>{detail.repair_invoice_ref || '—'}</b></div>
-        <div><span>Device</span><b>{[detail.device_brand, detail.model].filter(Boolean).join(' ') || '—'}</b></div>
-        {detail.device_imei && <div><span>IMEI / Serial</span><b>{detail.device_imei}</b></div>}
-        <div><span>Date In</span><b>{formatDateTime(detail.date_in)}</b></div>
-        <div><span>Hand-over</span><b>{detail.hand_over_date || '—'}</b></div>
-        <div><span>Reported Fault</span><b>{detail.reported_fault || '—'}</b></div>
-        <div><span>Accessories</span><b>{detail.given_accessories || '—'}</b></div>
-        <div><span>Warranty</span><b>{detail.warranty_period || 'NONE'}</b></div>
-        <div><span>Special Note</span><b>{detail.special_note || '—'}</b></div>
+      {/* Customer & Device details */}
+      <div className="rp-section-card">
+        <h4 className="rp-section-title">Customer &amp; device</h4>
+        <div className="rp-info-grid">
+          <div className="rp-info-cell"><span>Invoice Ref</span><b>{detail.repair_invoice_ref || '—'}</b></div>
+          <div className="rp-info-cell"><span>Device</span><b>{[detail.device_brand, detail.model].filter(Boolean).join(' ') || '—'}</b></div>
+          {detail.device_imei && <div className="rp-info-cell"><span>IMEI / Serial</span><b className="rp-mono">{detail.device_imei}</b></div>}
+          <div className="rp-info-cell"><span>Date In</span><b>{formatDateTime(detail.date_in)}</b></div>
+          <div className="rp-info-cell"><span>Hand-over</span><b>{detail.hand_over_date || '—'}</b></div>
+          <div className="rp-info-cell"><span>Warranty</span><b>{detail.warranty_period || 'NONE'}</b></div>
+          <div className="rp-info-cell"><span>Accessories</span><b>{detail.given_accessories || '—'}</b></div>
+          <div className="rp-info-cell rp-info-span-2"><span>Reported Fault</span><b>{detail.reported_fault || '—'}</b></div>
+          {detail.special_note && <div className="rp-info-cell rp-info-span-full"><span>Special Note</span><b>{detail.special_note}</b></div>}
+        </div>
       </div>
 
-      <h4>Workflow actions</h4>
-      <div className="button-row rp-workflow-actions">
-        {(STATUS_FLOW[detail.status] ?? []).map((status) => (
-          <button key={status} type="button" className="btn-secondary btn-sm" onClick={() => void onStatus(status)}>
-            {statusLabel(status)}
-          </button>
-        ))}
+      {/* Workflow actions */}
+      {!isTerminal && (
+        <div className="rp-section-card">
+          <h4 className="rp-section-title">Workflow actions</h4>
+          <div className="rp-action-row">
+            {(STATUS_FLOW[detail.status] ?? []).map((status) => (
+              <button key={status} type="button" className="btn-secondary btn-sm" onClick={() => void onStatus(status)}>
+                {statusLabel(status)}
+              </button>
+            ))}
+            <button type="button" className="btn-secondary btn-sm" onClick={() => void onUnrepairable()}>
+              Return / Unrepairable
+            </button>
+            <button type="button" className="btn-danger btn-sm" onClick={() => void onCancel()}>
+              Cancel Repair
+            </button>
+          </div>
+        </div>
+      )}
 
-        {!isTerminal && (
-          <button type="button" className="btn-secondary btn-sm" onClick={() => void onUnrepairable()}>
-            Return / Unrepairable
-          </button>
-        )}
-
-        {!isTerminal && (
-          <button type="button" className="btn-danger btn-sm" onClick={() => void onCancel()}>
-            Cancel Repair
-          </button>
-        )}
-      </div>
-
+      {/* Handover Complete */}
       {(detail.status === 'READY' || detail.status === 'RETURNED TO CUSTOMER') && (
-        <>
-          <div className="section-divider" />
-          <div className="rp-handover-panel">
-            <h4>
-              {detail.status === 'RETURNED TO CUSTOMER'
-                ? 'Handover Complete — Returned Device'
-                : 'Handover Complete'}
-            </h4>
-            {detail.status === 'RETURNED TO CUSTOMER' ? (
-              <>
-                <p className="muted">
-                  Confirm the hand-over date for this unrepairable device. No payment, no warranty, and no stock movement is recorded.
-                </p>
-                <div className="form-grid compact">
-                  <label>
-                    Hand-over Date
-                    <input
-                      type="date"
-                      value={handoverDate}
-                      onChange={(e) => setHandoverDate(e.target.value)}
-                    />
+        <div className="rp-section-card rp-handover-card">
+          <div className="rp-section-head">
+            <div>
+              <h4 className="rp-section-title">
+                {detail.status === 'RETURNED TO CUSTOMER'
+                  ? 'Handover Complete — Returned Device'
+                  : 'Handover Complete'}
+              </h4>
+              <p className="muted">
+                {detail.status === 'RETURNED TO CUSTOMER'
+                  ? 'Confirm hand-over date. No payment, no warranty, and no stock movement is recorded.'
+                  : 'Collect remaining balance (if any), select warranty period, and deliver the device.'}
+              </p>
+            </div>
+          </div>
+          {detail.status === 'RETURNED TO CUSTOMER' ? (
+            <div className="rp-inline-form">
+              <label className="rp-field">
+                <span>Hand-over Date</span>
+                <input type="date" value={handoverDate} onChange={(e) => setHandoverDate(e.target.value)} />
+              </label>
+              <button type="button" className="btn-primary btn-md" disabled={handoverBusy} onClick={() => void handoverComplete()}>
+                {handoverBusy ? 'Completing…' : 'Handover Complete'}
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="rp-field-grid">
+                <label className="rp-field">
+                  <span>Hand-over Date</span>
+                  <input type="date" value={handoverDate} onChange={(e) => setHandoverDate(e.target.value)} />
+                </label>
+                <label className="rp-field">
+                  <span>Amount (Rs.)</span>
+                  <input {...moneyInputProps(handoverAmount, setHandoverAmount)} placeholder="0.00" />
+                </label>
+                <label className="rp-field">
+                  <span>Payment Method</span>
+                  <select value={handoverMethod} onChange={(e) => setHandoverMethod(e.target.value as 'CASH' | 'CARD' | 'ONLINE')}>
+                    <option value="CASH">Cash</option>
+                    <option value="CARD">Card</option>
+                    <option value="ONLINE">Online</option>
+                  </select>
+                </label>
+                <label className="rp-field">
+                  <span>Warranty Period</span>
+                  <select value={handoverWarrantyPreset} onChange={(e) => setHandoverWarrantyPreset(e.target.value)}>
+                    {WARRANTY_PRESETS.map((preset) => (
+                      <option key={preset} value={preset}>{preset}</option>
+                    ))}
+                  </select>
+                </label>
+                {handoverWarrantyPreset === 'CUSTOM' && (
+                  <label className="rp-field">
+                    <span>Custom Warranty</span>
+                    <input value={handoverWarrantyCustom} onChange={(e) => setHandoverWarrantyCustom(e.target.value)} placeholder="e.g. 45 DAYS" />
                   </label>
-                  <button
-                    type="button"
-                    className="btn-primary btn-md"
-                    disabled={handoverBusy}
-                    onClick={() => void handoverComplete()}
-                  >
-                    {handoverBusy ? 'Completing…' : 'Handover Complete'}
-                  </button>
-                </div>
+                )}
+              </div>
+              <div className="rp-action-row">
+                <button type="button" className="btn-primary btn-md" disabled={handoverBusy} onClick={() => void handoverComplete()}>
+                  {handoverBusy ? 'Completing…' : 'Handover Complete'}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Parts used */}
+      <div className="rp-section-card">
+        <div className="rp-section-head">
+          <div>
+            <h4 className="rp-section-title">Parts used</h4>
+            <p className="muted">
+              Charge defaults to item sale price (editable). Adding a part consumes FIFO stock.
+            </p>
+          </div>
+          <span className="rp-subtotal-pill">Parts: Rs. {money(partsTotal)}</span>
+        </div>
+
+        {canEditJob && (
+          <div className="rp-part-form">
+            <div className="rp-part-search-row">
+              <input
+                value={partSearch}
+                onChange={(event) => setPartSearch(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') void searchParts();
+                }}
+                placeholder="Search part / barcode / item code"
+              />
+              <button type="button" className="btn-secondary btn-md" onClick={() => void searchParts()}>Find Part</button>
+            </div>
+            <div className="rp-part-controls-row">
+              <select aria-label="Part item" value={partItemId} onChange={(event) => selectPartItem(event.target.value)}>
+                <option value="">Select part</option>
+                {partItems.map((item) => (
+                  <option key={item.item_id} value={item.item_id}>
+                    {item.item_code} · {item.description}{partCompatText(item)} · Rs. {money(item.sale_price ?? 0)} · Stock {item.stock ?? '—'}
+                  </option>
+                ))}
+              </select>
+              <input {...intInputProps(partQuantity, setPartQuantity, 1)} placeholder="Qty" />
+              <input {...moneyInputProps(partCharge, setPartCharge)} placeholder="Customer charge" aria-label="Customer charge" />
+              <input value={partNote} onChange={(event) => setPartNote(event.target.value)} placeholder="Part note" />
+              <button type="button" className="btn-primary btn-md" disabled={!partItemId || selectedPartIsImei} onClick={() => void addPart()}>
+                Use Part
+              </button>
+            </div>
+          </div>
+        )}
+
+        {selectedPartIsImei && (
+          <p className="field-error" role="alert">IMEI-tracked items cannot be used as repair parts</p>
+        )}
+
+        {selectedPartIsIndividual && (
+          <div className="repair-part-unit">
+            {partUnit ? (
+              <>
+                <span className="unit-code-chip">{partUnit.serial_number}</span>
+                <button type="button" className="btn-ghost btn-sm" onClick={() => setUnitPickerOpen(true)}>Replace</button>
+                <button type="button" className="btn-ghost btn-sm" onClick={clearPartUnit}>Remove</button>
               </>
             ) : (
-              <>
-                <p className="muted">
-                  Collect remaining balance (if any), select warranty period, and complete handover.
-                </p>
-                <div className="form-grid compact">
-                  <label>
-                    Hand-over Date
-                    <input
-                      type="date"
-                      value={handoverDate}
-                      onChange={(e) => setHandoverDate(e.target.value)}
-                    />
-                  </label>
-                  <label>
-                    Amount (Rs.)
-                    <input
-                      {...moneyInputProps(handoverAmount, setHandoverAmount)}
-                      placeholder="0.00"
-                    />
-                  </label>
-                  <label>
-                    Payment Method
-                    <select
-                      value={handoverMethod}
-                      onChange={(e) => setHandoverMethod(e.target.value as 'CASH' | 'CARD' | 'ONLINE')}
-                    >
-                      <option value="CASH">Cash</option>
-                      <option value="CARD">Card</option>
-                      <option value="ONLINE">Online</option>
-                    </select>
-                  </label>
-                  <label>
-                    Warranty Period
-                    <select
-                      value={handoverWarrantyPreset}
-                      onChange={(e) => setHandoverWarrantyPreset(e.target.value)}
-                    >
-                      {WARRANTY_PRESETS.map((preset) => (
-                        <option key={preset} value={preset}>{preset}</option>
-                      ))}
-                    </select>
-                  </label>
-                  {handoverWarrantyPreset === 'CUSTOM' && (
-                    <label>
-                      Custom Warranty
+              <button type="button" className="btn-secondary btn-sm" onClick={() => setUnitPickerOpen(true)}>Select Unit</button>
+            )}
+            {partUnit && partUnit.is_fifo_next === false && (
+              <div className="unit-fifo-warning" role="alert">
+                <div><b>This unit is not the FIFO-next unit.</b></div>
+                {isAdmin ? (
+                  <div className="unit-override-controls">
+                    <label className="check">
                       <input
-                        value={handoverWarrantyCustom}
-                        onChange={(e) => setHandoverWarrantyCustom(e.target.value)}
-                        placeholder="e.g. 45 DAYS"
+                        type="checkbox"
+                        checked={partUnitOverride}
+                        onChange={(event) => setPartUnitOverride(event.target.checked)}
                       />
+                      Continue with override
                     </label>
+                    {partUnitOverride && (
+                      <input
+                        aria-label="Override reason"
+                        placeholder="Override reason"
+                        value={partOverrideReason}
+                        onChange={(event) => setPartOverrideReason(event.target.value)}
+                      />
+                    )}
+                  </div>
+                ) : (
+                  <button type="button" className="btn-secondary btn-sm" onClick={() => setUnitPickerOpen(true)}>
+                    Select FIFO-next unit instead
+                  </button>
+                )}
+              </div>
+            )}
+            {partInlineError && <p className="field-error" role="alert">{partInlineError}</p>}
+          </div>
+        )}
+
+        <div className="rp-item-list">
+          {detail.parts.length === 0 && <p className="muted rp-list-empty">No parts used yet.</p>}
+          {detail.parts.map((part) => (
+            <div className="rp-line-row" key={part.id}>
+              <div className="rp-line-main">
+                <div className="rp-line-title">
+                  <b>{part.item_code || part.item_id}</b>
+                  {part.description ? ` · ${part.description}` : ''}
+                  <span className="status-badge status-neutral">{part.status}</span>
+                  {(part.serial_number || part.serialized_unit_id) && (
+                    <span className="unit-code-chip">{part.serial_number || part.serialized_unit_id}</span>
                   )}
                 </div>
-                <div className="button-row" style={{ marginTop: '0.5rem' }}>
-                  <button
-                    type="button"
-                    className="btn-primary btn-md"
-                    disabled={handoverBusy}
-                    onClick={() => void handoverComplete()}
-                  >
-                    {handoverBusy ? 'Completing…' : 'Handover Complete'}
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </>
-      )}
+                <small className="muted">
+                  Qty {formatQty(part.quantity)}{part.notes ? ` · ${part.notes}` : ''}
+                </small>
+              </div>
+              <div className="rp-line-amount">
+                <b>Rs. {money(part.charge_amount)}</b>
+                {part.fifo_cost != null && <small className="muted">FIFO Rs. {money(part.fifo_cost)}</small>}
+              </div>
+              <div className="rp-line-actions">
+                {part.status === 'USED' && canEditJob && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm"
+                      onClick={() =>
+                        void onAction(
+                          `/repairs/${detail.repair_id}/part/${part.id}/remove`,
+                          { condition: 'GOOD', reason: 'Part removed and returned in good condition' },
+                        )
+                      }
+                    >
+                      Return Good
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-danger btn-sm"
+                      onClick={() =>
+                        void onAction(
+                          `/repairs/${detail.repair_id}/part/${part.id}/remove`,
+                          { condition: 'DAMAGED', reason: 'Part damaged during repair' },
+                        )
+                      }
+                    >
+                      Mark Damaged
+                    </button>
+                  </>
+                )}
 
-      <div className="section-divider" />
-
-      <div className="section-head">
-        <div>
-          <h4>Parts used</h4>
-          <p className="muted">
-            Search repair parts live. Charge defaults to item sale price (editable). Adding a part consumes FIFO stock.
-          </p>
+                {isAdmin && part.status === 'DAMAGED_REVIEW' && (
+                  <>
+                    <button type="button" className="btn-secondary btn-sm" onClick={() => void approveDamageReview(part)}>
+                      Approve Damage/Loss
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-ghost btn-sm"
+                      onClick={() =>
+                        void onAction(
+                          `/repairs/${detail.repair_id}/part/${part.id}/damage-review`,
+                          { approve: false, reject_reason: 'Damage review rejected; part remains used', version: detail.version },
+                        )
+                      }
+                    >
+                      Reject Damage Review
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          ))}
         </div>
       </div>
 
+      {/* Labour & Repair Complete */}
       {canEditJob && (
-        <div className="form-grid compact">
-          <input
-            value={partSearch}
-            onChange={(event) => setPartSearch(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') void searchParts();
-            }}
-            placeholder="Search part / barcode / item code"
-          />
-          <button type="button" className="btn-secondary" onClick={() => void searchParts()}>Find Part</button>
-          <select aria-label="Part item" value={partItemId} onChange={(event) => selectPartItem(event.target.value)}>
-            <option value="">Select part</option>
-            {partItems.map((item) => (
-              <option key={item.item_id} value={item.item_id}>
-                {item.item_code} · {item.description}{partCompatText(item)} · Rs. {money(item.sale_price ?? 0)} · Stock {item.stock ?? '—'}
-              </option>
-            ))}
-          </select>
-          <input
-            {...intInputProps(partQuantity, setPartQuantity, 1)}
-            placeholder="Qty"
-          />
-          <input
-            {...moneyInputProps(partCharge, setPartCharge)}
-            placeholder="Customer charge"
-            aria-label="Customer charge"
-          />
-          <input
-            value={partNote}
-            onChange={(event) => setPartNote(event.target.value)}
-            placeholder="Part note"
-          />
-          <button type="button" className="btn-primary" disabled={!partItemId || selectedPartIsImei} onClick={() => void addPart()}>
-            Use Part
-          </button>
-        </div>
-      )}
-
-      {selectedPartIsImei && (
-        <p className="field-error" role="alert">IMEI-tracked items cannot be used as repair parts</p>
-      )}
-
-      {selectedPartIsIndividual && (
-        <div className="repair-part-unit">
-          {partUnit ? (
-            <>
-              <span className="unit-code-chip">{partUnit.serial_number}</span>
-              <button type="button" className="ghost btn-sm" onClick={() => setUnitPickerOpen(true)}>Replace</button>
-              <button type="button" className="ghost btn-sm" onClick={clearPartUnit}>Remove</button>
-            </>
-          ) : (
-            <button type="button" className="btn-secondary btn-sm" onClick={() => setUnitPickerOpen(true)}>Select Unit</button>
-          )}
-          {partUnit && partUnit.is_fifo_next === false && (
-            <div className="unit-fifo-warning" role="alert">
-              <div><b>This unit is not the FIFO-next unit.</b></div>
-              {isAdmin ? (
-                <div className="unit-override-controls">
-                  <label className="check">
-                    <input
-                      type="checkbox"
-                      checked={partUnitOverride}
-                      onChange={(event) => setPartUnitOverride(event.target.checked)}
-                    />
-                    Continue with override
-                  </label>
-                  {partUnitOverride && (
-                    <input
-                      aria-label="Override reason"
-                      placeholder="Override reason"
-                      value={partOverrideReason}
-                      onChange={(event) => setPartOverrideReason(event.target.value)}
-                    />
-                  )}
-                </div>
-              ) : (
-                <button type="button" className="btn-sm" onClick={() => setUnitPickerOpen(true)}>
-                  Select FIFO-next unit instead
-                </button>
-              )}
+        <div className="rp-section-card rp-complete-card">
+          <div className="rp-section-head">
+            <div>
+              <h4 className="rp-section-title">Labour &amp; Repair Complete</h4>
+              <p className="muted">
+                Auto final = Parts (Rs. {money(partsTotal)}) + Labour (Rs. {money(labourAmount || '0')}) = <b>Rs. {money(effectiveFinalAmount)}</b>
+              </p>
             </div>
-          )}
-          {partInlineError && <p className="field-error" role="alert">{partInlineError}</p>}
+          </div>
+          <div className="rp-field-grid">
+            <label className="rp-field">
+              <span>Labour Amount (Rs.)</span>
+              <input {...moneyInputProps(labourAmount, setLabourAmount)} placeholder="0.00" aria-label="Labour amount" />
+            </label>
+            <label className="rp-field">
+              <span>Final Amount (override)</span>
+              <input {...moneyInputProps(finalOverride, setFinalOverride)} placeholder={`Auto: Rs. ${money(autoFinalAmount)}`} aria-label="Final repair amount" />
+            </label>
+            <label className="rp-field">
+              <span>Manual Invoice Ref</span>
+              <input value={invoiceRef} onChange={(event) => setInvoiceRef(event.target.value)} placeholder="Optional bill no." aria-label="Repair invoice reference" />
+            </label>
+            <label className="rp-field">
+              <span>Note / Description</span>
+              <input value={descriptionAmount} onChange={(event) => setDescriptionAmount(event.target.value)} placeholder="Optional amount note" />
+            </label>
+          </div>
+          <div className="rp-action-row">
+            <button type="button" className="btn-primary btn-md" disabled={completing} onClick={() => void repairComplete()}>
+              {completing ? 'Completing…' : 'Repair Complete'}
+            </button>
+            <span className="muted rp-helper-inline">
+              Saves Final <b>Rs. {money(effectiveFinalAmount)}</b> and moves status to READY.
+            </span>
+          </div>
         </div>
       )}
 
-      <div className="list-stack">
-        {detail.parts.length === 0 && <p className="muted">No parts used yet.</p>}
-        {detail.parts.map((part) => (
-          <div className="stock-row" key={part.id}>
-            <span>
-              <b>{part.item_code || part.item_id}</b>
-              {part.description ? ` · ${part.description}` : ''} · Qty {formatQty(part.quantity)} · {part.status}
-              {(part.serial_number || part.serialized_unit_id) && (
-                <> <span className="unit-code-chip">{part.serial_number || part.serialized_unit_id}</span></>
-              )}
-              {part.notes ? ` · ${part.notes}` : ''}
-            </span>
-            <span>
-              <b>Rs. {money(part.charge_amount)}</b>{' '}
-              {part.fifo_cost != null && <small>FIFO Rs. {money(part.fifo_cost)}</small>}
-            </span>
-            <div className="button-row">
-              {part.status === 'USED' && canEditJob && (
-                <>
+      {/* Payments */}
+      <div className="rp-section-card">
+        <h4 className="rp-section-title">Payments</h4>
+        <div className="rp-item-list">
+          {detail.payments.length === 0 && <p className="muted rp-list-empty">No repair payments yet.</p>}
+          {detail.payments.map((payment) => (
+            <div className="rp-line-row" key={payment.id}>
+              <div className="rp-line-main">
+                <div className="rp-line-title">
+                  <b>{payment.method}</b>
+                  <span className={`status-badge ${payment.payment_type === 'REVERSAL' ? 'status-danger' : 'status-success'}`}>
+                    {payment.payment_type}
+                  </span>
+                  {payment.proof_no && <span className="rp-mono muted">{payment.proof_no}</span>}
+                </div>
+                {payment.reference && <small className="muted">{payment.reference}</small>}
+              </div>
+              <div className="rp-line-amount">
+                <b>Rs. {money(payment.amount)}</b>
+              </div>
+              <div className="rp-line-actions">
+                {payment.proof_no && (
                   <button
                     type="button"
                     className="btn-secondary btn-sm"
-                    onClick={() =>
-                      void onAction(
-                        `/repairs/${detail.repair_id}/part/${part.id}/remove`,
-                        { condition: 'GOOD', reason: 'Part removed and returned in good condition' },
-                      )
-                    }
+                    onClick={async () => {
+                      try {
+                        await api(`/documents/REPAIR_PAYMENT/${payment.id}/reprint`, { method: 'POST' });
+                        toast.success('Reprint recorded');
+                      } catch (error) {
+                        onError((error as Error).message);
+                      }
+                    }}
                   >
-                    Return Good
+                    Reprint Proof
                   </button>
-                  <button
-                    type="button"
-                    className="btn-danger btn-sm"
-                    onClick={() =>
-                      void onAction(
-                        `/repairs/${detail.repair_id}/part/${part.id}/remove`,
-                        { condition: 'DAMAGED', reason: 'Part damaged during repair' },
-                      )
-                    }
-                  >
-                    Mark Damaged
+                )}
+                {isAdmin && payment.payment_type === 'RECEIPT' && !detail.payments.some((x) => x.reversal_of_id === payment.id) && (
+                  <button type="button" className="btn-danger btn-sm" onClick={() => void reversePayment(payment)}>
+                    Reverse / Refund
                   </button>
-                </>
-              )}
-
-              {isAdmin && part.status === 'DAMAGED_REVIEW' && (
-                <>
-                  <button type="button" className="btn-secondary btn-sm" onClick={() => void approveDamageReview(part)}>
-                    Approve Damage/Loss
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-ghost btn-sm"
-                    onClick={() =>
-                      void onAction(
-                        `/repairs/${detail.repair_id}/part/${part.id}/damage-review`,
-                        { approve: false, reject_reason: 'Damage review rejected; part remains used', version: detail.version },
-                      )
-                    }
-                  >
-                    Reject Damage Review
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {canEditJob && (
-        <>
-          <div className="section-divider" />
-          <div className="rp-complete-panel">
-            <h4>Labour &amp; Repair Complete</h4>
-            <p className="muted">
-              Parts total: <b>Rs. {money(partsTotal)}</b> · Auto final = Parts + Labour (override allowed). Works with zero parts.
-            </p>
-            <div className="form-grid compact">
-              <label>
-                Labour Amount (Rs.)
-                <input
-                  {...moneyInputProps(labourAmount, setLabourAmount)}
-                  placeholder="0.00"
-                  aria-label="Labour amount"
-                />
-              </label>
-              <label>
-                Final Amount (override)
-                <input
-                  {...moneyInputProps(finalOverride, setFinalOverride)}
-                  placeholder={`Auto: Rs. ${money(autoFinalAmount)}`}
-                  aria-label="Final repair amount"
-                />
-              </label>
-              <label>
-                Manual Invoice Ref
-                <input
-                  value={invoiceRef}
-                  onChange={(event) => setInvoiceRef(event.target.value)}
-                  placeholder="Optional bill no."
-                  aria-label="Repair invoice reference"
-                />
-              </label>
-              <label>
-                Note / Description
-                <input
-                  value={descriptionAmount}
-                  onChange={(event) => setDescriptionAmount(event.target.value)}
-                  placeholder="Optional amount note"
-                />
-              </label>
-            </div>
-            <div className="button-row" style={{ marginTop: '0.5rem', alignItems: 'center' }}>
-              <button
-                type="button"
-                className="btn-primary btn-md"
-                disabled={completing}
-                onClick={() => void repairComplete()}
-              >
-                {completing ? 'Completing…' : 'Repair Complete'}
-              </button>
-              <span className="muted" style={{ fontSize: 'var(--text-xs)' }}>
-                Will save Final <b>Rs. {money(effectiveFinalAmount)}</b> (Labour Rs. {money(labourAmount || '0')}) and move to READY.
-              </span>
-            </div>
-          </div>
-        </>
-      )}
-
-      <div className="section-divider" />
-
-      <h4>Payments</h4>
-      <div className="list-stack">
-        {detail.payments.length === 0 && <p className="muted">No repair payments yet.</p>}
-        {detail.payments.map((payment) => (
-          <div className="stock-row" key={payment.id}>
-            <span>
-              <b>{payment.method}</b> · {payment.payment_type} ·{' '}
-              {payment.proof_no || 'No proof number'}
-              {payment.reference ? ` · ${payment.reference}` : ''}
-            </span>
-            <span>Rs. {money(payment.amount)}</span>
-            {payment.proof_no && (
-              <button
-                type="button"
-                className="btn-secondary btn-sm"
-                onClick={async () => {
-                  try {
-                    await api(`/documents/REPAIR_PAYMENT/${payment.id}/reprint`, {
-                      method: 'POST',
-                    });
-                  } catch (error) {
-                    onError((error as Error).message);
-                  }
-                }}
-              >
-                Reprint Proof
-              </button>
-            )}
-            {isAdmin && payment.payment_type === 'RECEIPT' && !detail.payments.some((x) => x.reversal_of_id === payment.id) && (
-              <button type="button" className="btn-danger btn-sm" onClick={() => void reversePayment(payment)}>
-                Reverse / Refund
-              </button>
-            )}
-          </div>
-        ))}
-      </div>
-
-      {detail.status !== 'CANCELLED' && (
-        <div className="form-grid compact">
-          <select value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}>
-            <option value="CASH">Cash</option>
-            <option value="CARD">Card</option>
-            <option value="ONLINE">Online</option>
-          </select>
-          <input
-            {...moneyInputProps(paymentAmount, setPaymentAmount)}
-            placeholder="Payment amount"
-          />
-          <input
-            value={paymentReference}
-            onChange={(event) => setPaymentReference(event.target.value)}
-            placeholder="Reference"
-          />
-          <button type="button" className="btn-secondary" onClick={() => void addPayment()}>Add Payment</button>
-        </div>
-      )}
-
-      <div className="section-divider" />
-
-      <div className="section-head">
-        <div>
-          <h4>Repair warranty</h4>
-          <p className="muted">
-            Repair warranty starts from the handover date selected at delivery.
-          </p>
-        </div>
-        <button type="button" className="btn-secondary btn-sm" onClick={() => void loadWarranty()}>Check Warranty</button>
-      </div>
-
-      {warranty && (
-        <div className="success-banner">
-          <b>{warranty.status}</b> · {warranty.start_date} →{' '}
-          {warranty.expiry_date || 'No expiry'} · {warranty.warranty_period}
-        </div>
-      )}
-
-      <div className="section-divider" />
-
-      <h4>Timeline</h4>
-      {timeline.length === 0 ? (
-        <p className="muted">No timeline events recorded yet.</p>
-      ) : (
-        <ol className="rp-timeline">
-          {timeline.map((evt, idx) => (
-            <li key={`${evt.type}-${evt.timestamp}-${idx}`} className="rp-timeline-item">
-              <span className="rp-timeline-dot" aria-hidden="true" />
-              <div className="rp-timeline-body">
-                <div className="rp-timeline-top">
-                  <b>{evt.title}</b>
-                  <small className="muted">{formatDateTime(evt.timestamp)}</small>
-                </div>
-                {evt.detail && <span className="muted">{evt.detail}</span>}
+                )}
               </div>
-            </li>
+            </div>
           ))}
-        </ol>
-      )}
+        </div>
+
+        {detail.status !== 'CANCELLED' && (
+          <div className="rp-payment-add-row">
+            <select value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)} aria-label="Payment method">
+              <option value="CASH">Cash</option>
+              <option value="CARD">Card</option>
+              <option value="ONLINE">Online</option>
+            </select>
+            <input {...moneyInputProps(paymentAmount, setPaymentAmount)} placeholder="Payment amount" />
+            <input value={paymentReference} onChange={(event) => setPaymentReference(event.target.value)} placeholder="Reference" />
+            <button type="button" className="btn-secondary btn-md" onClick={() => void addPayment()}>Add Payment</button>
+          </div>
+        )}
+      </div>
+
+      {/* Warranty */}
+      <div className="rp-section-card">
+        <div className="rp-section-head">
+          <div>
+            <h4 className="rp-section-title">Repair warranty</h4>
+            <p className="muted">Warranty starts from the handover date selected at delivery.</p>
+          </div>
+          <button type="button" className="btn-secondary btn-sm" onClick={() => void loadWarranty()}>Check Warranty</button>
+        </div>
+        {warranty && (
+          <div className="success-banner">
+            <b>{warranty.status}</b> · {warranty.start_date} to {warranty.expiry_date || 'No expiry'} · {warranty.warranty_period}
+          </div>
+        )}
+      </div>
+
+      {/* Timeline */}
+      <div className="rp-section-card">
+        <h4 className="rp-section-title">Timeline</h4>
+        {timeline.length === 0 ? (
+          <p className="muted rp-list-empty">No timeline events recorded yet.</p>
+        ) : (
+          <ol className="rp-timeline">
+            {timeline.map((evt, idx) => (
+              <li key={`${evt.type}-${evt.timestamp}-${idx}`} className="rp-timeline-item">
+                <span className="rp-timeline-dot" aria-hidden="true" />
+                <div className="rp-timeline-body">
+                  <div className="rp-timeline-top">
+                    <b>{evt.title}</b>
+                    <small className="muted">{formatDateTime(evt.timestamp)}</small>
+                  </div>
+                  {evt.detail && <span className="muted">{evt.detail}</span>}
+                </div>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+
       {unitPickerOpen && selectedPartItem && (
         <UnitPickerModal
           itemId={selectedPartItem.item_id}
