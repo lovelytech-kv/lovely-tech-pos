@@ -358,6 +358,8 @@ describe('Chunk 16b — Part G: Customers tab auto-load and polish', () => {
     expect(apiMock).toHaveBeenCalledWith('/customers?q=&limit=50', expect.anything());
     expect(screen.queryByRole('button', { name: 'Search' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Find' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create Customer' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '+ New Customer' }));
     expect(screen.getByRole('button', { name: 'Create Customer' })).toBeDisabled();
     expect(screen.getByText(/Enter a name or contact number to enable Create Customer/i)).toBeInTheDocument();
   });

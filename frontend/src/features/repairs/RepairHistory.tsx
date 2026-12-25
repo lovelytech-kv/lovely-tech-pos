@@ -5,6 +5,7 @@ import { money } from '../../services/money';
 import { formatPhoneDisplay } from '../../utils/phone';
 import { todayLocal } from '../../utils/date';
 import { printHtml } from '../../lib/printHtml';
+import { Modal } from '../../ui/Modal';
 import { toast } from '../../ui/toast';
 import { jobSheetHTML, type RepairRow } from './RepairWorkspace';
 
@@ -302,7 +303,7 @@ export function RepairHistory({ onError }: { onError: (message: string) => void 
                   return (
                     <tr
                       key={row.repair_id}
-                      className={isSelected ? 'rh-row-selected' : undefined}
+                      className={isSelected ? 'rh-row-selected glass-selected' : undefined}
                       tabIndex={0}
                       onClick={() => void loadDetail(row.repair_id)}
                       onKeyDown={(e) => {
@@ -392,12 +393,13 @@ export function RepairHistory({ onError }: { onError: (message: string) => void 
       </div>
 
       {detail && (
-        <div
-          className="modal-overlay drawer-overlay"
+        <Modal
+          overlayClassName="modal-overlay drawer-overlay"
+          zIndex={9990}
           role="dialog"
-          aria-modal="true"
-          aria-label={`Repair ${detail.repair_no}`}
-          onClick={closeDrawer}
+          ariaModal
+          ariaLabel={`Repair ${detail.repair_no}`}
+          onBackdropClick={closeDrawer}
         >
           <div className="drawer-card rh-drawer-card" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
@@ -531,18 +533,18 @@ export function RepairHistory({ onError }: { onError: (message: string) => void 
                   </ol>
                 )}
               </div>
+            </div>
 
-              <div className="modal-actions">
-                <button type="button" className="btn-secondary btn-md" onClick={() => void printHtml(jobSheetHTML(detail), { onError })}>
-                  Reprint Job Sheet
-                </button>
-                <button type="button" className="btn-ghost btn-md" onClick={closeDrawer}>
-                  Close
-                </button>
-              </div>
+            <div className="drawer-footer">
+              <button type="button" className="btn-secondary btn-md" onClick={() => void printHtml(jobSheetHTML(detail), { onError })}>
+                Reprint Job Sheet
+              </button>
+              <button type="button" className="btn-ghost btn-md" onClick={closeDrawer}>
+                Close
+              </button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </section>
   );

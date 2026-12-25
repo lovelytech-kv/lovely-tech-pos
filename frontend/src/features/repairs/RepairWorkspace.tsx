@@ -7,6 +7,7 @@ import { escapeHtml } from '../../utils/escapeHtml';
 import { formatPhoneDisplay } from '../../utils/phone';
 import { todayLocal } from '../../utils/date';
 import { useModal } from '../../ui/modals';
+import { Modal } from '../../ui/Modal';
 import { toast } from '../../ui/toast';
 import { printHtml } from '../../lib/printHtml';
 import { notifyCashChanged } from '../../lib/cashEvents';
@@ -360,6 +361,24 @@ export function RepairWorkspace({ isAdmin, onError, refreshKey = 0, selectedRepa
     return () => window.clearTimeout(timer);
   }, [query, statusFilter]);
 
+  function closeDrawer() {
+    setDetail(null);
+    setTimeline([]);
+    setSelectedId('');
+  }
+
+  useEffect(() => {
+    if (!detail) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return;
+      // Leave nested dialogs (UnitPickerModal, confirm/prompt) to close first.
+      if (document.querySelectorAll('[role="dialog"]').length > 1) return;
+      closeDrawer();
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [detail]);
+
   useEffect(() => {
     if (refreshKey > 0) {
       void loadRows(true, { q: query, status: statusFilter, nextOffset: 0, append: false }).then(() => {
@@ -551,109 +570,155 @@ export function RepairWorkspace({ isAdmin, onError, refreshKey = 0, selectedRepa
           )}
         </div>
 
-        <div className="repairs-master-detail">
-          <div className="repairs-list-pane" aria-label="Repair job list">
-            {visibleRows.length === 0 && !loading && (
-              <div className="rp-empty-card">
-                <span className="rp-empty-icon" aria-hidden="true">
-                  <Icon name="empty-search" size={24} />
-                </span>
-                <b>No repair jobs found</b>
-                <span className="muted">Try a different search/filter or create a new repair job above.</span>
-              </div>
-            )}
+        <div className="repairs-list-full" aria-label="Repair job list">
+          {visibleRows.length === 0 && !loading && (
+            <div className="rp-empty-card">
+              <span className="rp-empty-icon" aria-hidden="true">
+                <Icon name="empty-search" size={24} />
+              </span>
+              <b>No repair jobs found</b>
+              <span className="muted">Try a different search/filter or create a new repair job above.</span>
+            </div>
+          )}
 
-            {visibleRows.map((row) => {
-              const status = String(row.status || '').toUpperCase();
-              const isSelected = selectedId === row.repair_id;
-              const phoneDisplay = formatPhoneDisplay(row.contact_no, row.contact_no_normalized);
-              const outstandingNum = Number(row.outstanding ?? 0);
-              return (
-                <article
-                  className={`rp-card ${isSelected ? 'selected' : ''}`}
-                  key={row.repair_id}
+          {visibleRows.map((row) => {
+            const status = String(row.status || '').toUpperCase();
+            const isSelected = selectedId === row.repair_id;
+            const phoneDisplay = formatPhoneDisplay(row.contact_no, row.contact_no_normalized);
+            const outstandingNum = Number(row.outstanding ?? 0);
+            return (
+              <article
+                className={`rp-card${isSelected ? ' selected glass-selected' : ''}`}
+                key={row.repair_id}
+              >
+                <button
+                  type="button"
+                  className="rp-card-main"
+                  onClick={() => void loadDetail(row.repair_id)}
                 >
-                  <button
-                    type="button"
-                    className="rp-card-main"
-                    onClick={() => void loadDetail(row.repair_id)}
-                  >
-                    <span className="rp-card-top">
-                      <span className="rp-card-id-group">
-                        <span className="rp-job-no">{row.repair_no}</span>
-                        {row.repair_invoice_ref && (
-                          <span className="rp-inv-badge">{row.repair_invoice_ref}</span>
-                        )}
-                      </span>
-                      <span className={`status-badge ${STATUS_TONE[status] ?? 'status-info'}`}>
-                        {statusLabel(status)}
-                      </span>
-                    </span>
-                    <span className="rp-customer">
-                      <b>{row.customer_name || 'Walk-in customer'}</b>
-                      <small>{phoneDisplay || 'No contact number'}</small>
-                    </span>
-                    <span className="rp-device-row">
-                      <span className="rp-device">
-                        {[row.device_brand, row.model].filter(Boolean).join(' ') || 'Device not specified'}
-                      </span>
-                      {row.device_imei && (
-                        <span className="rp-imei">IMEI: {row.device_imei}</span>
+                  <span className="rp-card-top">
+                    <span className="rp-card-id-group">
+                      <span className="rp-job-no">{row.repair_no}</span>
+                      {row.repair_invoice_ref && (
+                        <span className="rp-inv-badge">{row.repair_invoice_ref}</span>
                       )}
                     </span>
-                    {status === 'READY' && !row.customer_notified_at && (
-                      <span className="rp-call-reminder">Call customer to collect</span>
-                    )}
-                    <span className="rp-card-meta">
-                      <span>
-                        <small>Date In</small>
-                        <b>{formatDate(row.date_in)}</b>
-                      </span>
-                      <span className="rp-card-outstanding">
-                        <small>Outstanding</small>
-                        <b className={outstandingNum > 0 ? 'rp-amount-due' : 'rp-amount-clear'}>
-                          Rs. {money(row.outstanding)}
-                        </b>
-                      </span>
+                    <span className={`status-badge ${STATUS_TONE[status] ?? 'status-info'}`}>
+                      {statusLabel(status)}
                     </span>
-                  </button>
-                  <div className="rp-card-actions">
-                    {canMarkReady(status) && (
-                      <button
-                        type="button"
-                        className="btn-secondary btn-sm"
-                        disabled={quickBusy === row.repair_id}
-                        onClick={() => void markReady(row)}
-                      >
-                        {quickBusy === row.repair_id ? 'Marking…' : 'Mark Ready'}
-                      </button>
+                  </span>
+                  <span className="rp-customer">
+                    <b>{row.customer_name || 'Walk-in customer'}</b>
+                    <small>{phoneDisplay || 'No contact number'}</small>
+                  </span>
+                  <span className="rp-device-row">
+                    <span className="rp-device">
+                      {[row.device_brand, row.model].filter(Boolean).join(' ') || 'Device not specified'}
+                    </span>
+                    {row.device_imei && (
+                      <span className="rp-imei">IMEI: {row.device_imei}</span>
                     )}
+                  </span>
+                  {status === 'READY' && !row.customer_notified_at && (
+                    <span className="rp-call-reminder">Call customer to collect</span>
+                  )}
+                  <span className="rp-card-meta">
+                    <span>
+                      <small>Date In</small>
+                      <b>{formatDate(row.date_in)}</b>
+                    </span>
+                    <span className="rp-card-outstanding">
+                      <small>Outstanding</small>
+                      <b className={outstandingNum > 0 ? 'rp-amount-due' : 'rp-amount-clear'}>
+                        Rs. {money(row.outstanding)}
+                      </b>
+                    </span>
+                  </span>
+                </button>
+                <div className="rp-card-actions">
+                  {canMarkReady(status) && (
                     <button
                       type="button"
-                      className="btn-ghost btn-sm"
-                      onClick={() => void printJobSheet(row)}
+                      className="btn-secondary btn-sm"
+                      disabled={quickBusy === row.repair_id}
+                      onClick={() => void markReady(row)}
                     >
-                      Print Job Sheet
+                      {quickBusy === row.repair_id ? 'Marking…' : 'Mark Ready'}
                     </button>
-                  </div>
-                </article>
-              );
-            })}
+                  )}
+                  <button
+                    type="button"
+                    className="btn-ghost btn-sm"
+                    onClick={() => void printJobSheet(row)}
+                  >
+                    Print Job Sheet
+                  </button>
+                </div>
+              </article>
+            );
+          })}
 
-            {hasMore && (
-              <button
-                type="button"
-                className="btn-secondary btn-sm rp-load-more"
-                disabled={loading}
-                onClick={() => void loadRows(true, { q: query, status: statusFilter, nextOffset: offset, append: true })}
-              >
-                {loading ? 'Loading…' : `Load more (${Math.max(0, total - rows.length)} remaining)`}
-              </button>
-            )}
-          </div>
+          {hasMore && (
+            <button
+              type="button"
+              className="btn-secondary btn-sm rp-load-more"
+              disabled={loading}
+              onClick={() => void loadRows(true, { q: query, status: statusFilter, nextOffset: offset, append: true })}
+            >
+              {loading ? 'Loading…' : `Load more (${Math.max(0, total - rows.length)} remaining)`}
+            </button>
+          )}
+        </div>
+      </div>
 
-          <div className="repairs-detail-pane">
-            {detail ? (
+      {detail && (
+        <Modal
+          overlayClassName="modal-overlay drawer-overlay"
+          zIndex={9990}
+          role="dialog"
+          ariaModal
+          ariaLabel={`Repair ${detail.repair_no}`}
+          onBackdropClick={closeDrawer}
+        >
+          <div className="drawer-card rp-drawer-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div className="rp-detail-title-group">
+                <div className="rp-detail-eyebrow-row">
+                  <span className="rp-eyebrow">REPAIR {detail.repair_no}</span>
+                  {detail.repair_invoice_ref && (
+                    <span className="rp-inv-badge">{detail.repair_invoice_ref}</span>
+                  )}
+                  <span className="rp-version-tag">v{detail.version}</span>
+                </div>
+                <div className="rp-detail-name-row">
+                  <h3>{[detail.device_brand, detail.model].filter(Boolean).join(' ') || 'Repair Job'}</h3>
+                  <span className={`status-badge ${STATUS_TONE[detail.status] ?? 'status-info'}`}>
+                    {statusLabel(detail.status)}
+                  </span>
+                </div>
+                <p className="rp-detail-sub">
+                  {detail.customer_name || 'Walk-in customer'} · {formatPhoneDisplay(detail.contact_no, detail.contact_no_normalized) || 'No contact number'}
+                </p>
+              </div>
+              <div className="rp-detail-head-actions">
+                <button
+                  type="button"
+                  className="btn-ghost btn-sm"
+                  onClick={async () => {
+                    await loadDetail(detail.repair_id, false);
+                    await loadRows(true, { q: query, status: statusFilter, nextOffset: 0, append: false });
+                  }}
+                >
+                  <Icon name="refresh" size={14} />
+                  <span>Reload</span>
+                </button>
+                <button type="button" className="modal-close" aria-label="Close repair details" onClick={closeDrawer}>
+                  <Icon name="close-x" size={16} />
+                </button>
+              </div>
+            </div>
+
+            <div className="modal-body rp-drawer-body">
               <RepairDetailPanel
                 detail={detail}
                 timeline={timeline}
@@ -670,21 +735,19 @@ export function RepairWorkspace({ isAdmin, onError, refreshKey = 0, selectedRepa
                 onPrint={() => void printJobSheet(detail)}
                 onCancel={cancel}
               />
-            ) : (
-              <div className="rp-empty-card rp-empty-detail">
-                <span className="rp-empty-icon" aria-hidden="true">
-                  <Icon name="wrench" size={26} />
-                </span>
-                <b>Select a repair job</b>
-                <span className="muted">
-                  Choose any repair on the left to manage parts, labour, completion,
-                  handover, payments, warranty and timeline.
-                </span>
-              </div>
-            )}
+            </div>
+
+            <div className="drawer-footer">
+              <button type="button" className="btn-secondary btn-md" onClick={() => void printJobSheet(detail)}>
+                Print Job Sheet
+              </button>
+              <button type="button" className="btn-ghost btn-md" onClick={closeDrawer}>
+                Close
+              </button>
+            </div>
           </div>
-        </div>
-      </div>
+        </Modal>
+      )}
     </section>
   );
 }
@@ -1120,41 +1183,7 @@ function RepairDetailPanel({
   const outstandingNum = Number(detail.outstanding ?? 0);
 
   return (
-    <div className="detail-card rp-detail-card">
-      {/* Header */}
-      <div className="rp-detail-head">
-        <div className="rp-detail-title-group">
-          <div className="rp-detail-eyebrow-row">
-            <span className="rp-eyebrow">
-              REPAIR {detail.repair_no}
-            </span>
-            {detail.repair_invoice_ref && (
-              <span className="rp-inv-badge">{detail.repair_invoice_ref}</span>
-            )}
-            <span className="rp-version-tag">v{detail.version}</span>
-          </div>
-          <div className="rp-detail-name-row">
-            <h3>{[detail.device_brand, detail.model].filter(Boolean).join(' ') || 'Repair Job'}</h3>
-            <span className={`status-badge ${STATUS_TONE[detail.status] ?? 'status-info'}`}>
-              {statusLabel(detail.status)}
-            </span>
-          </div>
-          <p className="rp-detail-sub">
-            {detail.customer_name || 'Walk-in customer'} · {phoneDisplay || 'No contact number'}
-          </p>
-        </div>
-
-        <div className="rp-detail-head-actions">
-          <button type="button" className="btn-secondary btn-sm" onClick={onPrint}>
-            Print Job Sheet
-          </button>
-          <button type="button" className="btn-ghost btn-sm" onClick={() => void onReload()}>
-            <Icon name="refresh" size={14} />
-            <span>Reload</span>
-          </button>
-        </div>
-      </div>
-
+    <div className="detail-card rp-detail-card rp-drawer-detail-wrap">
       {/* Banners */}
       {detail.status === 'READY' && !detail.customer_notified_at && (
         <div className="rp-notify-banner" role="status">
