@@ -190,7 +190,7 @@ def test_shift_end_waits_for_automatic_backup_and_completes_only_after_it_is_ver
     from unittest.mock import patch
     c = ctx["c"]
     day = _ensure_day(ctx)
-    body = {"start": date.today().isoformat(), "end": date.today().isoformat()}
+    body = {"start": date.today().isoformat(), "end": date.today().isoformat(), "actual_cash": "0", "denominations": {}}
     target = "app.api.routes.operations.ensure_close_backup"
 
     # 1) Backup is still running (automatic retries in progress): 202, nothing closed.

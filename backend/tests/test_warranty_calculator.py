@@ -10,7 +10,13 @@ def test_warranty_days_and_exact_status():
 def test_warranty_month_end_is_clamped():
     assert calculate_expiry(date(2026,1,31),'MONTHS',1) == date(2026,2,28)
 
-def test_checking_only_has_no_expiry():
-    expiry=calculate_expiry(date(2026,9,24),'CHECKING ONLY')
-    assert expiry is None
-    assert warranty_status(date(2026,9,24),expiry,date(2026,9,24)) == 'CHECKING_ONLY'
+def test_checking_only_expires_after_7_days():
+    start = date(2026, 9, 24)
+    expiry = calculate_expiry(start, 'CHECKING ONLY')
+    assert expiry == date(2026, 10, 1)
+    assert warranty_status(start, expiry, date(2026, 9, 24), warranty_type='CHECKING ONLY') == 'ACTIVE'
+    assert warranty_status(start, expiry, date(2026, 10, 1), warranty_type='CHECKING ONLY') == 'ACTIVE'
+    assert warranty_status(start, expiry, date(2026, 10, 2), warranty_type='CHECKING ONLY') == 'EXPIRED'
+    # Legacy row with expiry=None still computes 7-day expiry from start_date
+    assert warranty_status(start, None, date(2026, 10, 1), warranty_type='CHECKING ONLY') == 'ACTIVE'
+    assert warranty_status(start, None, date(2026, 10, 2), warranty_type='CHECKING ONLY') == 'EXPIRED'

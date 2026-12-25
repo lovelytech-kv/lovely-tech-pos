@@ -2,7 +2,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime, timezone
 from decimal import Decimal
-from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, Uuid, text
+from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, Uuid, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.session import Base
 from app.models.common import UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin
@@ -131,7 +131,31 @@ class Repair(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     customer_notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     return_reason: Mapped[str | None] = mapped_column(Text)
     notes: Mapped[str | None] = mapped_column(Text)
-    __table_args__ = (Index("ix_repairs_branch_status", "branch_id", "status"), Index("ix_repairs_contact", "contact_no"))
+    # Chunk 16o Fix 8 — Quick Repair metadata (additive)
+    is_quick_repair: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    quick_service_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("repair_services.id", ondelete="RESTRICT"))
+    quick_service_name: Mapped[str | None] = mapped_column(String(150))
+    quick_service_type: Mapped[str | None] = mapped_column(String(20))
+    __table_args__ = (
+        Index("ix_repairs_branch_status", "branch_id", "status"),
+        Index("ix_repairs_contact", "contact_no"),
+        Index("ix_repairs_is_quick_repair", "branch_id", "is_quick_repair"),
+        CheckConstraint("quick_service_type IS NULL OR quick_service_type IN ('SOFTWARE', 'HARDWARE')", name="ck_repairs_quick_service_type"),
+    )
+
+
+class RepairServiceItem(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Chunk 16o Fix 8 — catalog of quick repair services (SOFTWARE / HARDWARE)."""
+    __tablename__ = "repair_services"
+    branch_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("branches.id", ondelete="RESTRICT"), nullable=False)
+    name: Mapped[str] = mapped_column(String(150), nullable=False)
+    service_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    default_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
+    __table_args__ = (
+        CheckConstraint("service_type IN ('SOFTWARE', 'HARDWARE')", name="ck_repair_services_type"),
+        Index("uq_repair_services_branch_lower_name", "branch_id", func.lower(name), unique=True),
+    )
 
 class RepairPart(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     __tablename__ = "repair_parts"
@@ -186,6 +210,52 @@ class RepairWarranty(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     expiry_date: Mapped[date | None] = mapped_column(Date)
     warranty_period: Mapped[str | None] = mapped_column(String(100))
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="ACTIVE")
+
+
+class RepairWarrantyClaim(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
+    """Chunk 16o Fix 4 — warranty claims against an active RepairWarranty."""
+    __tablename__ = "repair_warranty_claims"
+    branch_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("branches.id", ondelete="RESTRICT"), nullable=False)
+    claim_no: Mapped[str] = mapped_column(String(40), unique=True, nullable=False)
+    repair_warranty_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("repair_warranties.id", ondelete="RESTRICT"), nullable=False)
+    repair_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("repairs.id", ondelete="RESTRICT"), nullable=False)
+    repair_part_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("repair_parts.id", ondelete="RESTRICT"))
+    defective_item_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("items.id", ondelete="RESTRICT"))
+    reported_issue: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="PENDING")
+    resolution_type: Mapped[str | None] = mapped_column(String(30))
+    resolution_notes: Mapped[str | None] = mapped_column(Text)
+    rejection_reason: Mapped[str | None] = mapped_column(Text)
+    # Option 1: REPLACE_FROM_STOCK (consumes existing shop stock via FIFO/serialized)
+    replacement_item_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("items.id", ondelete="RESTRICT"))
+    replacement_quantity: Mapped[Decimal | None] = mapped_column(Numeric(18, 3))
+    replacement_serialized_unit_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("serialized_units.id", ondelete="RESTRICT"))
+    replacement_stock_movement_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("stock_movements.id", ondelete="RESTRICT"))
+    replacement_charge: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False, default=0, server_default="0")
+    replacement_payment_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("repair_payments.id", ondelete="RESTRICT"))
+    # Option 2: DAMAGED_SHOP_LOSS (reuses DamageLossRecord)
+    damage_loss_record_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("damage_loss_records.id", ondelete="RESTRICT"))
+    # Option 3: RETURN_TO_SUPPLIER -> later Supplier Returned
+    supplier_name: Mapped[str | None] = mapped_column(String(150))
+    supplier_ref: Mapped[str | None] = mapped_column(String(120))
+    sent_to_supplier_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    supplier_returned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    supplier_return_movement_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("stock_movements.id", ondelete="RESTRICT"))
+    supplier_return_serialized_unit_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("serialized_units.id", ondelete="RESTRICT"))
+    supplier_return_quantity: Mapped[Decimal | None] = mapped_column(Numeric(18, 3))
+    # Actor & audit timestamps
+    created_by: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    decided_by: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolved_by: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        CheckConstraint("status IN ('PENDING', 'SENT_TO_SUPPLIER', 'RESOLVED', 'REJECTED')", name="ck_repair_warranty_claims_status"),
+        CheckConstraint("resolution_type IS NULL OR resolution_type IN ('REPLACE_FROM_STOCK', 'DAMAGED_SHOP_LOSS', 'RETURN_TO_SUPPLIER')", name="ck_repair_warranty_claims_resolution"),
+        Index("ix_repair_warranty_claims_warranty", "repair_warranty_id"),
+        Index("ix_repair_warranty_claims_repair", "repair_id"),
+        Index("ix_repair_warranty_claims_branch_status", "branch_id", "status"),
+    )
 
 class CreditSettlement(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     __tablename__ = "credit_settlements"

@@ -12,6 +12,7 @@ import { toast } from '../../ui/toast';
 import { printHtml } from '../../lib/printHtml';
 import { notifyCashChanged } from '../../lib/cashEvents';
 import { UnitPickerModal, type AvailableUnit } from '../../components/UnitPickerModal';
+import { QuickRepairModal } from './QuickRepairModal';
 
 export type RepairRow = {
   repair_id: string;
@@ -36,6 +37,10 @@ export type RepairRow = {
   total_amount?: string | number | null;
   final_amount?: string | number | null;
   outstanding?: string | number | null;
+  advance_paid?: string | number | null;
+  is_quick_repair?: boolean;
+  quick_service_name?: string | null;
+  quick_service_type?: string | null;
   version?: number;
 };
 
@@ -111,6 +116,7 @@ const PAGE_SIZE = 50;
 
 const WARRANTY_PRESETS = [
   'NONE',
+  'CHECKING ONLY',
   '30 DAYS',
   '90 DAYS',
   '6 MONTHS',
@@ -258,6 +264,7 @@ export function RepairWorkspace({ isAdmin, onError, refreshKey = 0, selectedRepa
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [loading, setLoading] = useState(false);
   const [quickBusy, setQuickBusy] = useState('');
+  const [quickRepairOpen, setQuickRepairOpen] = useState(false);
   const searchMountedRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const modal = useModal();
@@ -516,6 +523,13 @@ export function RepairWorkspace({ isAdmin, onError, refreshKey = 0, selectedRepa
             </p>
           </div>
           <div className="repairs-head-actions">
+            <button
+              type="button"
+              className="btn-primary btn-md"
+              onClick={() => setQuickRepairOpen(true)}
+            >
+              <Icon name="plus" size={15} /> Quick Repair
+            </button>
             <span className="rp-count-pill">{visibleRows.length} job{visibleRows.length === 1 ? '' : 's'}</span>
             <button
               type="button"
@@ -671,6 +685,16 @@ export function RepairWorkspace({ isAdmin, onError, refreshKey = 0, selectedRepa
         </div>
       </div>
 
+      {quickRepairOpen && (
+        <QuickRepairModal
+          onClose={() => setQuickRepairOpen(false)}
+          onSaved={() => {
+            void loadRows(true, { q: query, status: statusFilter, nextOffset: 0, append: false });
+          }}
+          onError={onError}
+        />
+      )}
+
       {detail && (
         <Modal
           overlayClassName="modal-overlay drawer-overlay"
@@ -800,9 +824,17 @@ function RepairDetailPanel({
   const [handoverKey, setHandoverKey] = useState(() => crypto.randomUUID());
   const [handoverBusy, setHandoverBusy] = useState(false);
 
+  // Fix 9: advance refund on unrepairable handover
+  const [refundAmount, setRefundAmount] = useState('0');
+  const [refundMethod, setRefundMethod] = useState<'CASH' | 'CARD' | 'ONLINE'>('CASH');
+  const [refundReference, setRefundReference] = useState('');
+
   const [partSearch, setPartSearch] = useState('');
   const [partItems, setPartItems] = useState<any[]>([]);
+  const [partDropdownOpen, setPartDropdownOpen] = useState(false);
+  const [partSearching, setPartSearching] = useState(false);
   const [partItemId, setPartItemId] = useState('');
+  const [selectedPartSnapshot, setSelectedPartSnapshot] = useState<any>(null);
   const [partQuantity, setPartQuantity] = useState('1');
   const [partCharge, setPartCharge] = useState('0');
   const [partNote, setPartNote] = useState('');
@@ -812,10 +844,15 @@ function RepairDetailPanel({
   const [partOverrideReason, setPartOverrideReason] = useState('');
   const [partInlineError, setPartInlineError] = useState('');
   const [warranty, setWarranty] = useState<any>(null);
+  const [rwClaims, setRwClaims] = useState<any[]>([]);
+  const [claimModalOpen, setClaimModalOpen] = useState(false);
+  const [claimIssue, setClaimIssue] = useState('');
+  const [claimPartId, setClaimPartId] = useState('');
+  const [claimBusy, setClaimBusy] = useState(false);
   const partSearchAbortRef = useRef<AbortController | null>(null);
   const modal = useModal();
 
-  const selectedPartItem = partItems.find((item) => item.item_id === partItemId) || null;
+  const selectedPartItem = selectedPartSnapshot || partItems.find((item) => item.item_id === partItemId) || null;
   const selectedPartTracking = partTrackingMethod(selectedPartItem);
   const selectedPartIsImei = !!selectedPartItem && selectedPartTracking === 'IMEI';
   const selectedPartIsIndividual = !!selectedPartItem && selectedPartTracking === 'INDIVIDUAL_UNIT';
@@ -847,6 +884,10 @@ function RepairDetailPanel({
     setHandoverDate(detail.hand_over_date || todayLocal());
     const out = Number(detail.outstanding ?? 0);
     setHandoverAmount(out > 0 ? out.toFixed(2) : '0');
+    const advPaid = Number(detail.advance_paid ?? 0);
+    setRefundAmount(advPaid > 0 ? advPaid.toFixed(2) : '0');
+    setRefundMethod('CASH');
+    setRefundReference('');
     setHandoverKey(crypto.randomUUID());
     const existingW = (detail.warranty_period || '').trim().toUpperCase();
     if (!existingW || existingW === 'NONE' || existingW === 'NO WARRANTY') {
@@ -863,7 +904,11 @@ function RepairDetailPanel({
 
   useEffect(() => {
     const term = partSearch.trim();
-    if (!term) return;
+    if (!term) {
+      setPartItems([]);
+      setPartSearching(false);
+      return;
+    }
     const timer = window.setTimeout(() => {
       void fetchPartItems(term);
     }, 300);
@@ -877,6 +922,7 @@ function RepairDetailPanel({
     partSearchAbortRef.current?.abort();
     const controller = new AbortController();
     partSearchAbortRef.current = controller;
+    setPartSearching(true);
     try {
       const rows = await api<any[]>(
         `/inventory/items/search?q=${encodeURIComponent(term)}&kind=REPAIR`,
@@ -884,29 +930,34 @@ function RepairDetailPanel({
       );
       if (!controller.signal.aborted) {
         setPartItems(Array.isArray(rows) ? rows : []);
+        setPartDropdownOpen(true);
       }
     } catch (error) {
       if (!controller.signal.aborted) onError((error as Error).message);
+    } finally {
+      if (!controller.signal.aborted) setPartSearching(false);
     }
   }
 
-  async function searchParts() {
-    if (!partSearch.trim()) {
-      onError('Enter a part or item search term.');
+  function selectPartItem(itemOrId: any) {
+    const item = typeof itemOrId === 'string'
+      ? partItems.find((row) => row.item_id === itemOrId) || null
+      : itemOrId;
+    if (!item) {
+      setPartItemId('');
+      setSelectedPartSnapshot(null);
       return;
     }
-    await fetchPartItems(partSearch.trim());
-  }
-
-  function selectPartItem(itemId: string) {
-    setPartItemId(itemId);
+    setPartItemId(item.item_id);
+    setSelectedPartSnapshot(item);
+    setPartSearch(item.description || item.item_code || '');
+    setPartDropdownOpen(false);
     setPartUnit(null);
     setPartUnitOverride(false);
     setPartOverrideReason('');
     setPartInlineError('');
-    const item = partItems.find((row) => row.item_id === itemId);
     if (partTrackingMethod(item) === 'INDIVIDUAL_UNIT') setPartQuantity('1');
-    if (item && item.sale_price != null && item.sale_price !== '') {
+    if (item.sale_price != null && item.sale_price !== '') {
       setPartCharge(String(item.sale_price));
     } else {
       setPartCharge('0');
@@ -977,6 +1028,10 @@ function RepairDetailPanel({
       setPartQuantity('1');
       setPartCharge('0');
       setPartNote('');
+      setPartItemId('');
+      setSelectedPartSnapshot(null);
+      setPartSearch('');
+      setPartItems([]);
       clearPartUnit();
       setFinalOverride('');
     }
@@ -1048,6 +1103,16 @@ function RepairDetailPanel({
     if (handoverBusy) return;
 
     if (detail.status === 'RETURNED TO CUSTOMER') {
+      const advPaid = Number(detail.advance_paid ?? 0);
+      const refNum = Number(refundAmount || 0);
+      if (!Number.isFinite(refNum) || refNum < 0) {
+        onError('Refund amount must be zero or a valid number.');
+        return;
+      }
+      if (refNum > advPaid + 0.0001) {
+        onError(`Refund amount cannot exceed advance paid (Rs. ${advPaid.toFixed(2)}).`);
+        return;
+      }
       setHandoverBusy(true);
       try {
         await api(`/repairs/${detail.repair_id}/handover-return`, {
@@ -1055,9 +1120,13 @@ function RepairDetailPanel({
           body: JSON.stringify({
             version: detail.version,
             hand_over_date: handoverDate || todayLocal(),
+            refund_amount: refNum > 0 ? refNum.toFixed(2) : null,
+            refund_method: refNum > 0 ? refundMethod : null,
+            refund_reference: refNum > 0 ? (refundReference.trim() || null) : null,
           }),
         });
-        toast.success('Returned device handover completed');
+        if (refNum > 0 && refundMethod === 'CASH') notifyCashChanged();
+        toast.success(refNum > 0 ? `Returned handover complete — refunded Rs. ${refNum.toFixed(2)}` : 'Returned device handover completed');
         await onReload();
       } catch (error) {
         onError((error as Error).message);
@@ -1074,6 +1143,7 @@ function RepairDetailPanel({
     if (
       warrantyValue &&
       warrantyValue.toUpperCase() !== 'NONE' &&
+      warrantyValue.toUpperCase() !== 'CHECKING ONLY' &&
       !WARRANTY_REGEX.test(warrantyValue)
     ) {
       onError('Custom warranty must look like "45 DAYS", "6 MONTHS", or "1 YEAR".');
@@ -1124,13 +1194,41 @@ function RepairDetailPanel({
 
   async function loadWarranty() {
     try {
-      setWarranty(
-        await api<any>(
-          `/repairs/${encodeURIComponent(detail.repair_id)}/warranty`,
-        ),
-      );
+      const [wData, cData] = await Promise.all([
+        api<any>(`/repairs/${encodeURIComponent(detail.repair_id)}/warranty`),
+        api<any[]>(`/repairs/warranties/claims?repair_id=${encodeURIComponent(detail.repair_id)}`).catch(() => []),
+      ]);
+      setWarranty(wData);
+      setRwClaims(Array.isArray(cData) ? cData : []);
     } catch (error) {
       onError((error as Error).message);
+    }
+  }
+
+  async function submitRepairWarrantyClaim() {
+    if (!warranty?.repair_warranty_id || claimBusy) return;
+    if (!claimIssue.trim() || claimIssue.trim().length < 2) {
+      onError('Describe the reported issue.');
+      return;
+    }
+    setClaimBusy(true);
+    try {
+      await api(`/repairs/warranties/${encodeURIComponent(warranty.repair_warranty_id)}/claims`, {
+        method: 'POST',
+        body: JSON.stringify({
+          reported_issue: claimIssue.trim(),
+          repair_part_id: claimPartId || null,
+        }),
+      });
+      toast.success('Repair warranty claim created');
+      setClaimModalOpen(false);
+      setClaimIssue('');
+      setClaimPartId('');
+      await Promise.all([loadWarranty(), onReload()]);
+    } catch (error) {
+      onError((error as Error).message);
+    } finally {
+      setClaimBusy(false);
     }
   }
 
@@ -1279,14 +1377,55 @@ function RepairDetailPanel({
             </div>
           </div>
           {detail.status === 'RETURNED TO CUSTOMER' ? (
-            <div className="rp-inline-form">
-              <label className="rp-field">
-                <span>Hand-over Date</span>
-                <input type="date" value={handoverDate} onChange={(e) => setHandoverDate(e.target.value)} />
-              </label>
-              <button type="button" className="btn-primary btn-md" disabled={handoverBusy} onClick={() => void handoverComplete()}>
-                {handoverBusy ? 'Completing…' : 'Handover Complete'}
-              </button>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+              <div className="rp-field-grid">
+                <label className="rp-field">
+                  <span>Hand-over Date</span>
+                  <input type="date" value={handoverDate} onChange={(e) => setHandoverDate(e.target.value)} />
+                </label>
+                <div className="rp-field">
+                  <span>Advance Paid</span>
+                  <b style={{ fontSize: 'var(--text-lg)' }}>Rs. {money(detail.advance_paid ?? 0)}</b>
+                </div>
+              </div>
+              {Number(detail.advance_paid ?? 0) > 0 && (
+                <div className="rp-field-grid">
+                  <label className="rp-field">
+                    <span>Refund Amount (Rs.)</span>
+                    <input
+                      {...moneyInputProps(refundAmount, setRefundAmount)}
+                      placeholder="0.00"
+                      aria-label="Advance refund amount"
+                    />
+                  </label>
+                  <label className="rp-field">
+                    <span>Refund Method</span>
+                    <select
+                      value={refundMethod}
+                      onChange={(e) => setRefundMethod(e.target.value as 'CASH' | 'CARD' | 'ONLINE')}
+                      aria-label="Advance refund method"
+                    >
+                      <option value="CASH">Cash (deducts from drawer)</option>
+                      <option value="CARD">Card (non-cash reversal)</option>
+                      <option value="ONLINE">Online (non-cash reversal)</option>
+                    </select>
+                  </label>
+                  <label className="rp-field">
+                    <span>Refund Reference (optional)</span>
+                    <input
+                      value={refundReference}
+                      onChange={(e) => setRefundReference(e.target.value)}
+                      placeholder="Receipt / transfer ref"
+                      aria-label="Advance refund reference"
+                    />
+                  </label>
+                </div>
+              )}
+              <div className="rp-action-row">
+                <button type="button" className="btn-primary btn-md" disabled={handoverBusy} onClick={() => void handoverComplete()}>
+                  {handoverBusy ? 'Completing…' : 'Handover Complete'}
+                </button>
+              </div>
             </div>
           ) : (
             <>
@@ -1346,27 +1485,64 @@ function RepairDetailPanel({
 
         {canEditJob && (
           <div className="rp-part-form">
-            <div className="rp-part-search-row">
+            <div className="rp-part-search-wrap" style={{ position: 'relative' }}>
               <input
                 value={partSearch}
-                onChange={(event) => setPartSearch(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') void searchParts();
+                onChange={(event) => {
+                  const val = event.target.value;
+                  setPartSearch(val);
+                  if (selectedPartSnapshot && val !== (selectedPartSnapshot.description || selectedPartSnapshot.item_code)) {
+                    setPartItemId('');
+                    setSelectedPartSnapshot(null);
+                  }
+                  setPartDropdownOpen(true);
                 }}
-                placeholder="Search part / barcode / item code"
+                onFocus={() => { if (partItems.length > 0) setPartDropdownOpen(true); }}
+                onBlur={() => window.setTimeout(() => setPartDropdownOpen(false), 180)}
+                placeholder="Type part name, code, brand, or model to search…"
+                aria-label="Search repair part"
+                autoComplete="off"
               />
-              <button type="button" className="btn-secondary btn-md" onClick={() => void searchParts()}>Find Part</button>
+              {partDropdownOpen && partSearch.trim() && (
+                <div className="rp-phone-suggest-dropdown rp-part-live-list" role="listbox" aria-label="Part search results">
+                  {partSearching && <div className="rp-phone-suggest-empty muted">Searching…</div>}
+                  {!partSearching && partItems.length === 0 && (
+                    <div className="rp-phone-suggest-empty muted">No matching repair parts found.</div>
+                  )}
+                  {!partSearching && partItems.map((item) => {
+                    const isPicked = partItemId === item.item_id;
+                    return (
+                      <button
+                        key={item.item_id}
+                        type="button"
+                        role="option"
+                        aria-selected={isPicked}
+                        className={`rp-phone-suggest-option${isPicked ? ' glass-selected' : ''}`}
+                        onMouseDown={(e) => { e.preventDefault(); selectPartItem(item); }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', gap: 'var(--space-2)' }}>
+                          <span><b>{item.description}</b> <small className="rp-mono muted">{item.item_code}</small></span>
+                          <span><b>{item.sale_price != null ? `Rs. ${money(item.sale_price)}` : 'No price'}</b></span>
+                        </div>
+                        <small className="muted">
+                          {item.category_name || 'Repair part'}{partCompatText(item)} · Stock: <b>{formatQty(item.stock ?? 0)}</b>
+                        </small>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
+            {selectedPartItem && (
+              <div className="glass-selected" style={{ padding: 'var(--space-2) var(--space-3)', borderRadius: 'var(--radius-sm)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-2)' }}>
+                <span>
+                  <b>{selectedPartItem.description}</b> ({selectedPartItem.item_code}) · {selectedPartItem.category_name || 'Part'} · Stock: <b>{formatQty(selectedPartItem.stock ?? 0)}</b> · Price: <b>{selectedPartItem.sale_price != null ? `Rs. ${money(selectedPartItem.sale_price)}` : 'No price'}</b>
+                </span>
+                <button type="button" className="btn-ghost btn-xs" onClick={() => { setPartItemId(''); setSelectedPartSnapshot(null); setPartSearch(''); clearPartUnit(); }}>Clear</button>
+              </div>
+            )}
             <div className="rp-part-controls-row">
-              <select aria-label="Part item" value={partItemId} onChange={(event) => selectPartItem(event.target.value)}>
-                <option value="">Select part</option>
-                {partItems.map((item) => (
-                  <option key={item.item_id} value={item.item_id}>
-                    {item.item_code} · {item.description}{partCompatText(item)} · Rs. {money(item.sale_price ?? 0)} · Stock {item.stock ?? '—'}
-                  </option>
-                ))}
-              </select>
-              <input {...intInputProps(partQuantity, setPartQuantity, 1)} placeholder="Qty" />
+              <input {...intInputProps(partQuantity, setPartQuantity, 1)} placeholder="Qty" aria-label="Part quantity" />
               <input {...moneyInputProps(partCharge, setPartCharge)} placeholder="Customer charge" aria-label="Customer charge" />
               <input value={partNote} onChange={(event) => setPartNote(event.target.value)} placeholder="Part note" />
               <button type="button" className="btn-primary btn-md" disabled={!partItemId || selectedPartIsImei} onClick={() => void addPart()}>
@@ -1611,9 +1787,63 @@ function RepairDetailPanel({
           <button type="button" className="btn-secondary btn-sm" onClick={() => void loadWarranty()}>Check Warranty</button>
         </div>
         {warranty && (
-          <div className="success-banner">
-            <b>{warranty.status}</b> · {warranty.start_date} to {warranty.expiry_date || 'No expiry'} · {warranty.warranty_period}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+            <div className="success-banner" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-2)' }}>
+              <span>
+                <b>{String(warranty.warranty_period || '').toUpperCase() === 'CHECKING ONLY' && warranty.status === 'ACTIVE' ? 'Checking only (ACTIVE)' : warranty.status}</b>
+                {' · '}{warranty.start_date} to {warranty.expiry_date || 'No expiry'} · {warranty.warranty_period}
+              </span>
+              {warranty.status === 'ACTIVE' && (
+                <button type="button" className="btn-primary btn-sm" onClick={() => setClaimModalOpen(true)}>
+                  Create Warranty Claim
+                </button>
+              )}
+            </div>
+            {rwClaims.length > 0 && (
+              <div className="rp-item-list">
+                {rwClaims.map((cl) => (
+                  <div className="rp-line-row" key={cl.claim_id}>
+                    <div className="rp-line-main">
+                      <b>{cl.claim_no}</b> · <span className={`status-badge ${cl.status === 'RESOLVED' ? 'status-success' : cl.status === 'REJECTED' ? 'status-danger' : 'status-warning'}`}>{cl.status}</span>
+                      <small className="muted" style={{ display: 'block' }}>{cl.reported_issue}</small>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
+        )}
+
+        {claimModalOpen && warranty && (
+          <Modal role="dialog" ariaModal ariaLabel="Create repair warranty claim" onBackdropClick={() => !claimBusy && setClaimModalOpen(false)}>
+            <div className="modal-card warranty-modal-card" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-header">
+                <h3>New Repair Warranty Claim ({detail.repair_no})</h3>
+                <button type="button" className="modal-close" aria-label="Close" onClick={() => !claimBusy && setClaimModalOpen(false)}>×</button>
+              </div>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+                <label className="rp-field">
+                  <span>Defective Repair Part (optional)</span>
+                  <select value={claimPartId} onChange={(e) => setClaimPartId(e.target.value)}>
+                    <option value="">None / General repair issue</option>
+                    {detail.parts.map((p) => (
+                      <option key={p.id} value={p.id}>{p.item_code || 'Part'} · {p.description || p.item_id}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="rp-field">
+                  <span>Reported Issue *</span>
+                  <textarea rows={3} value={claimIssue} onChange={(e) => setClaimIssue(e.target.value)} placeholder="Describe the issue reported by the customer…" />
+                </label>
+              </div>
+              <div className="modal-actions">
+                <button type="button" className="btn-ghost btn-md" disabled={claimBusy} onClick={() => setClaimModalOpen(false)}>Cancel</button>
+                <button type="button" className="btn-primary btn-md" disabled={claimBusy || !claimIssue.trim()} onClick={() => void submitRepairWarrantyClaim()}>
+                  {claimBusy ? 'Creating…' : 'Create Claim'}
+                </button>
+              </div>
+            </div>
+          </Modal>
         )}
       </div>
 

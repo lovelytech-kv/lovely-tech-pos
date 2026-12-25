@@ -28,8 +28,8 @@ class DayStartResult:
 class DayEndResult:
     day_session_id: uuid.UUID
     expected_cash: Decimal
-    actual_cash: Decimal
-    difference: Decimal
+    actual_cash: Decimal | None
+    difference: Decimal | None
 
 class DayFinanceService:
     CASH_METHOD='CASH'
@@ -84,10 +84,42 @@ class DayFinanceService:
         if not row: raise DayFinanceError('No open business day')
         if row.status=='SHIFT_ENDED': row.status='OPEN'; row.shift_end_at=None; row.shift_end_by=None
         return row
-    def shift_end(self, *, branch_id,business_date,user_id):
+    def shift_end(self, *, branch_id, business_date, user_id, actual_cash: Decimal | None = None, denominations=None, is_admin: bool = False):
         row=self._open(branch_id,business_date)
         if not row: raise DayFinanceError('No open business day')
-        row.status='SHIFT_ENDED'; row.shift_end_at=datetime.now(timezone.utc); row.shift_end_by=user_id; self.session.flush(); return row
+        if actual_cash is None:
+            if not is_admin:
+                raise DayFinanceError('Drawer cash count is required for Shift End')
+            normalized_denoms = None
+            actual = None
+            expected = self.expected_cash(row)
+            diff = None
+        else:
+            if actual_cash < ZERO:
+                raise DayFinanceError('Actual cash cannot be negative')
+            actual = self.money(actual_cash)
+            normalized_denoms = self.validate_denominations(denominations, actual, field_name='Actual cash')
+            expected = self.expected_cash(row)
+            diff = self.money(actual - expected)
+        row.status='SHIFT_ENDED'; row.shift_end_at=datetime.now(timezone.utc); row.shift_end_by=user_id
+        from app.models.security import AuditLog
+        self.session.add(AuditLog(
+            branch_id=branch_id,
+            actor_user_id=user_id,
+            action_type='SHIFT_END',
+            entity_type='DAY_SESSION',
+            entity_id=row.id,
+            timestamp=row.shift_end_at,
+            after_json={
+                'expected_cash': str(expected),
+                'actual_cash': str(actual) if actual is not None else None,
+                'difference': str(diff) if diff is not None else None,
+                'denominations': normalized_denoms,
+                'counted': actual is not None,
+            },
+            source_transaction_id=row.id,
+        ))
+        self.session.flush(); return row
 
 
     def correct_opening(self, *, day_session_id, user_id, version: int | None = None, opening_cash: Decimal, denominations: dict, reason: str):
@@ -170,16 +202,25 @@ class DayFinanceService:
         sim_sale_cash=self.session.scalar(select(func.coalesce(func.sum(SimSale.total_amount),0)).where(SimSale.branch_id==day.branch_id,SimSale.business_date==day.business_date,SimSale.payment_method=='CASH')) or 0
         sim_buy_drawer=self.session.scalar(select(func.coalesce(func.sum(SimBuy.total_cost),0)).where(SimBuy.branch_id==day.branch_id,SimBuy.business_date==day.business_date,SimBuy.drawer_effect.is_(True))) or 0
         return Decimal(customer_cash)-Decimal(topup_drawer)+Decimal(sim_sale_cash)-Decimal(sim_buy_drawer)
-    def end_day(self, *, day_session_id,user_id,version: int | None = None,actual_cash,denominations=None,reason,note=None)->DayEndResult:
+    def end_day(self, *, day_session_id, user_id, version: int | None = None, actual_cash: Decimal | None = None, denominations=None, reason: str | None = None, note=None, is_admin: bool = False)->DayEndResult:
         day=self.session.scalar(select(DaySession).where(DaySession.id==day_session_id).with_for_update())
         if not day or day.status not in {'OPEN','SHIFT_ENDED'}: raise DayFinanceError('Day is not open')
         if version is not None and day.version != version: raise DayFinanceError('Day session changed; reload before editing')
-        if actual_cash<ZERO: raise DayFinanceError('Actual cash cannot be negative')
-        expected=self.expected_cash(day); actual=self.money(actual_cash); diff=self.money(actual-expected)
-        normalized_denoms = self.validate_denominations(denominations, actual, field_name='Actual cash')
-        if not str(reason or '').strip():
-            raise DayFinanceError('Day End reason is required')
-        row=DayEnd(day_session_id=day.id,expected_cash=expected,actual_cash=actual,difference=diff,actual_denominations=normalized_denoms,reload_total=self.money(self.session.scalar(select(func.coalesce(func.sum(ReloadEntry.amount),0)).where(ReloadEntry.day_session_id==day.id)) or 0),reason=reason,note=note,completed_by=user_id,completed_at=datetime.now(timezone.utc))
+        expected=self.expected_cash(day)
+        if actual_cash is None:
+            if not is_admin:
+                raise DayFinanceError('Drawer cash count is required for Day End')
+            actual = None
+            diff = None
+            normalized_denoms = None
+        else:
+            if actual_cash < ZERO:
+                raise DayFinanceError('Actual cash cannot be negative')
+            actual = self.money(actual_cash)
+            diff = self.money(actual - expected)
+            normalized_denoms = self.validate_denominations(denominations, actual, field_name='Actual cash')
+        clean_reason = (str(reason).strip() if reason is not None else '') or None
+        row=DayEnd(day_session_id=day.id,expected_cash=expected,actual_cash=actual,difference=diff,actual_denominations=normalized_denoms,reload_total=self.money(self.session.scalar(select(func.coalesce(func.sum(ReloadEntry.amount),0)).where(ReloadEntry.day_session_id==day.id)) or 0),reason=clean_reason,note=note,completed_by=user_id,completed_at=datetime.now(timezone.utc))
         self.session.add(row)
         from app.services.targets import TargetService
         TargetService(self.session).snapshot_completed_periods(branch_id=day.branch_id, as_of=day.business_date, captured_by=user_id)

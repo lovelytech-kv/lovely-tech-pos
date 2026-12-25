@@ -26,8 +26,11 @@ def test_warranty_status_distinguishes_none_vs_checking_only():
     today = _today()
     assert warranty_status(today, None, today, warranty_type="NONE") == "NONE"
     assert warranty_status(today, None, today, warranty_type="NO WARRANTY") == "NONE"
-    assert warranty_status(today, None, today, warranty_type="CHECKING ONLY") == "CHECKING_ONLY"
-    assert warranty_status(today, None, today) == "CHECKING_ONLY"
+    # Chunk 16o Fix 3: CHECKING ONLY is ACTIVE for 7 days then EXPIRED
+    assert warranty_status(today, None, today, warranty_type="CHECKING ONLY") == "ACTIVE"
+    assert warranty_status(today, None, today + timedelta(days=7), warranty_type="CHECKING ONLY") == "ACTIVE"
+    assert warranty_status(today, None, today + timedelta(days=8), warranty_type="CHECKING ONLY") == "EXPIRED"
+    assert warranty_status(today, None, today) == "ACTIVE"
     assert warranty_status(today, today + timedelta(days=30), today, warranty_type="DAYS") == "ACTIVE"
     assert warranty_status(today - timedelta(days=10), today - timedelta(days=1), today, warranty_type="DAYS") == "EXPIRED"
 

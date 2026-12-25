@@ -16,13 +16,21 @@ export function StockAdjustPanel({ onError }: { onError: (message: string) => vo
   const serialized = !!chosen?.is_serialized;
   const modal = useModal();
 
-  async function find() {
+  async function find(termOverride?: string) {
+    const q = (termOverride !== undefined ? termOverride : search).trim();
     try {
-      setItems(await api<any[]>(`/inventory/items/search?q=${encodeURIComponent(search.trim())}`));
+      setItems(await api<any[]>(`/inventory/items/search?q=${encodeURIComponent(q)}`));
     } catch (e) {
       onError((e as Error).message);
     }
   }
+
+  useEffect(() => {
+    const term = search.trim();
+    if (!term) return;
+    const id = window.setTimeout(() => { void find(term); }, 300);
+    return () => window.clearTimeout(id);
+  }, [search]);
 
   async function pickItem(id: string) {
     setItem(id);
@@ -148,13 +156,21 @@ export function DamageRestockPanel({ onError }: { onError: (message: string) => 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function find() {
+  async function find(termOverride?: string) {
+    const q = (termOverride !== undefined ? termOverride : search).trim();
     try {
-      setItems(await api<any[]>(`/inventory/items/search?q=${encodeURIComponent(search.trim())}`));
+      setItems(await api<any[]>(`/inventory/items/search?q=${encodeURIComponent(q)}`));
     } catch (e) {
       onError((e as Error).message);
     }
   }
+
+  useEffect(() => {
+    const term = search.trim();
+    if (!term) return;
+    const id = window.setTimeout(() => { void find(term); }, 300);
+    return () => window.clearTimeout(id);
+  }, [search]);
 
   async function pickItem(id: string) {
     setItem(id);

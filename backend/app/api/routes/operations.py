@@ -12,16 +12,18 @@ from app.core.time import today_local
 from app.models.master import User
 from app.schemas.api import *
 from app.services.repairs import RepairService, RepairCreateRequest, RepairPaymentInput, RepairPartInput, RepairConsumableInput, RepairValidationError
+from app.services.repair_warranty_claims import RepairWarrantyClaimService, RepairWarrantyClaimError
 from app.services.day_finance import DayFinanceService, DayFinanceError, DaySessionConflictError
 from app.services.approvals import ApprovalService, ApprovalError
 from app.services.settlements import SettlementService, SettlementError
-from app.models.sales import RepairWarranty, Repair
+from app.models.sales import RepairWarranty, Repair, RepairServiceItem, RepairWarrantyClaim
 from app.models.security import ApprovalRequest
 from app.services.sales import SaleService, SaleRequest, SaleLineInput, PaymentInput
-from app.services.warranty_calculator import warranty_status
+from app.services.warranty_calculator import warranty_status, CHECKING_ONLY_DAYS
 from app.security.reauth import require_admin_reauth
 from app.models.backup import BackupPoint
-from datetime import datetime, timezone, time
+from datetime import datetime, timezone, time, timedelta
+import uuid as _uuid
 
 router=APIRouter(tags=["operations"])
 
@@ -49,7 +51,7 @@ def commit_or_400(db, fn):
         result=fn(); db.commit(); return result
     except DaySessionConflictError as e:
         db.rollback(); raise HTTPException(409,str(e))
-    except (RepairValidationError,DayFinanceError,ApprovalError,SettlementError,ValueError) as e:
+    except (RepairValidationError,RepairWarrantyClaimError,DayFinanceError,ApprovalError,SettlementError,ValueError) as e:
         db.rollback(); raise HTTPException(400,str(e))
 
 @router.post('/repairs', dependencies=[Depends(require_permission('REPAIR_CREATE'))])
@@ -63,9 +65,211 @@ def repair_status(repair_id:str,payload:RepairStatusIn,user:User=Depends(require
     auth = user.id if getattr(user.role, 'code', '').upper() == 'ADMIN' else None
     r=commit_or_400(db,lambda:RepairService(db).set_status(repair_id,user.branch_id,user.id,payload.status,version=payload.version,authorized_by=auth)); return {'repair_id':str(r.id),'status':r.status}
 
+@router.get('/repairs/services', dependencies=[Depends(require_permission('REPAIR_CREATE'))])
+def list_repair_services(q: str = '', user: User = Depends(require_permission('REPAIR_CREATE')), db: Session = Depends(db_session)):
+    """Chunk 16o Fix 8 — searchable catalog of quick repair services."""
+    stmt = select(RepairServiceItem).where(
+        RepairServiceItem.branch_id == user.branch_id,
+        RepairServiceItem.is_active.is_(True),
+    )
+    term = (q or '').strip()
+    if term:
+        stmt = stmt.where(RepairServiceItem.name.ilike(f'%{term}%'))
+    rows = db.scalars(stmt.order_by(RepairServiceItem.name.asc()).limit(100)).all()
+    return [
+        {
+            'service_id': str(s.id),
+            'name': s.name,
+            'service_type': s.service_type,
+            'default_amount': s.default_amount,
+        }
+        for s in rows
+    ]
+
+
+@router.post('/repairs/services', dependencies=[Depends(require_permission('REPAIR_CREATE'))])
+def create_repair_service(payload: QuickRepairServiceIn, user: User = Depends(require_permission('REPAIR_CREATE')), db: Session = Depends(db_session)):
+    """Chunk 16o Fix 8 — add a new quick repair service to the catalog."""
+    from sqlalchemy import func
+    name = payload.name.strip()
+    existing = db.scalar(
+        select(RepairServiceItem).where(
+            RepairServiceItem.branch_id == user.branch_id,
+            func.lower(RepairServiceItem.name) == name.lower(),
+        )
+    )
+    if existing is not None:
+        return {
+            'service_id': str(existing.id),
+            'name': existing.name,
+            'service_type': existing.service_type,
+            'default_amount': existing.default_amount,
+            'existed': True,
+        }
+    row = RepairServiceItem(
+        branch_id=user.branch_id,
+        name=name,
+        service_type=payload.service_type,
+        default_amount=payload.default_amount,
+        is_active=True,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return {
+        'service_id': str(row.id),
+        'name': row.name,
+        'service_type': row.service_type,
+        'default_amount': row.default_amount,
+        'existed': False,
+    }
+
+
+@router.post('/repairs/quick', dependencies=[Depends(require_permission('REPAIR_CREATE'))])
+def create_quick_repair(payload: QuickRepairIn, user: User = Depends(require_permission('REPAIR_CREATE')), db: Session = Depends(db_session)):
+    """Chunk 16o Fix 8 — create and complete a Quick Repair with payment."""
+    r = commit_or_400(db, lambda: RepairService(db).create_quick_repair(
+        branch_id=user.branch_id,
+        actor_user_id=user.id,
+        service_date=payload.service_date,
+        device=payload.device,
+        service_id=payload.service_id,
+        service_name=payload.service_name,
+        service_type=payload.service_type,
+        amount=payload.amount,
+        payment_method=payload.payment_method,
+        notes=payload.notes,
+        idempotency_key=payload.idempotency_key,
+    ))
+    return {
+        'repair_id': str(r.id),
+        'repair_no': r.repair_no,
+        'status': r.status,
+        'is_quick_repair': True,
+        'quick_service_name': r.quick_service_name,
+        'quick_service_type': r.quick_service_type,
+        'final_amount': r.final_amount,
+    }
+
+
+@router.get('/repairs/warranties/claims', dependencies=[Depends(require_permission('WARRANTY_CREATE'))])
+def list_repair_warranty_claims(
+    q: str = '',
+    status: str | None = None,
+    repair_id: str | None = None,
+    repair_warranty_id: str | None = None,
+    limit: int = 200,
+    user: User = Depends(require_permission('WARRANTY_CREATE')),
+    db: Session = Depends(db_session),
+):
+    """Chunk 16o Fix 4 — list/search repair warranty claims."""
+    rid = _uuid.UUID(repair_id) if repair_id else None
+    rwid = _uuid.UUID(repair_warranty_id) if repair_warranty_id else None
+    return RepairWarrantyClaimService(db).list_claims(
+        branch_id=user.branch_id,
+        q=q,
+        status=status,
+        repair_id=rid,
+        repair_warranty_id=rwid,
+        limit=limit,
+    )
+
+
+@router.post('/repairs/warranties/{repair_warranty_id}/claims', dependencies=[Depends(require_permission('WARRANTY_CREATE'))])
+def create_repair_warranty_claim(
+    repair_warranty_id: str,
+    payload: RepairWarrantyClaimCreateIn,
+    user: User = Depends(require_permission('WARRANTY_CREATE')),
+    db: Session = Depends(db_session),
+):
+    """Chunk 16o Fix 4 — create a claim against an ACTIVE repair warranty."""
+    c = commit_or_400(db, lambda: RepairWarrantyClaimService(db).create_claim(
+        repair_warranty_id=_uuid.UUID(repair_warranty_id),
+        branch_id=user.branch_id,
+        actor_user_id=user.id,
+        reported_issue=payload.reported_issue,
+        repair_part_id=payload.repair_part_id,
+        defective_item_id=payload.defective_item_id,
+    ))
+    return {'claim_id': str(c.id), 'claim_no': c.claim_no, 'status': c.status, 'version': c.version}
+
+
+@router.post('/repairs/warranties/claims/{claim_id}/resolve', dependencies=[Depends(require_permission('WARRANTY_DECIDE'))])
+def resolve_repair_warranty_claim(
+    claim_id: str,
+    payload: RepairWarrantyClaimResolveIn,
+    admin_password: str | None = None,
+    user: User = Depends(require_permission('WARRANTY_DECIDE')),
+    db: Session = Depends(db_session),
+):
+    """Chunk 16o Fix 4 — Admin resolves a PENDING repair warranty claim."""
+    require_admin_reauth(user=user, password=admin_password, db=db, action='repair warranty claim resolution')
+    c = commit_or_400(db, lambda: RepairWarrantyClaimService(db).resolve(
+        claim_id=_uuid.UUID(claim_id),
+        branch_id=user.branch_id,
+        admin_user_id=user.id,
+        version=payload.version,
+        resolution_type=payload.resolution_type,
+        notes=payload.notes,
+        replacement_item_id=payload.replacement_item_id,
+        replacement_quantity=payload.replacement_quantity,
+        replacement_serialized_unit_id=payload.replacement_serialized_unit_id,
+        replacement_charge=payload.replacement_charge,
+        payment_method=payload.payment_method,
+        defective_item_id=payload.defective_item_id,
+        quantity=payload.quantity,
+        supplier_name=payload.supplier_name,
+        supplier_ref=payload.supplier_ref,
+    ))
+    return {'claim_id': str(c.id), 'status': c.status, 'resolution_type': c.resolution_type, 'version': c.version}
+
+
+@router.post('/repairs/warranties/claims/{claim_id}/reject', dependencies=[Depends(require_permission('WARRANTY_DECIDE'))])
+def reject_repair_warranty_claim(
+    claim_id: str,
+    payload: RepairWarrantyClaimRejectIn,
+    admin_password: str | None = None,
+    user: User = Depends(require_permission('WARRANTY_DECIDE')),
+    db: Session = Depends(db_session),
+):
+    """Chunk 16o Fix 4 — Admin rejects a PENDING repair warranty claim."""
+    require_admin_reauth(user=user, password=admin_password, db=db, action='repair warranty claim rejection')
+    c = commit_or_400(db, lambda: RepairWarrantyClaimService(db).reject(
+        claim_id=_uuid.UUID(claim_id),
+        branch_id=user.branch_id,
+        admin_user_id=user.id,
+        reason=payload.reason,
+        version=payload.version,
+    ))
+    return {'claim_id': str(c.id), 'status': c.status, 'version': c.version}
+
+
+@router.post('/repairs/warranties/claims/{claim_id}/supplier-returned', dependencies=[Depends(require_permission('WARRANTY_DECIDE'))])
+def supplier_returned_repair_warranty_claim(
+    claim_id: str,
+    payload: RepairWarrantyClaimSupplierReturnIn,
+    admin_password: str | None = None,
+    user: User = Depends(require_permission('WARRANTY_DECIDE')),
+    db: Session = Depends(db_session),
+):
+    """Chunk 16o Fix 4 — Mark supplier-returned replacement; replenishes stock and resolves claim."""
+    require_admin_reauth(user=user, password=admin_password, db=db, action='supplier warranty return')
+    c = commit_or_400(db, lambda: RepairWarrantyClaimService(db).mark_supplier_returned(
+        claim_id=_uuid.UUID(claim_id),
+        branch_id=user.branch_id,
+        admin_user_id=user.id,
+        version=payload.version,
+        item_id=payload.item_id,
+        quantity=payload.quantity,
+        serial_number=payload.serial_number,
+        notes=payload.notes,
+    ))
+    return {'claim_id': str(c.id), 'status': c.status, 'version': c.version}
+
+
 @router.get('/repairs/warranties', dependencies=[Depends(require_permission('WARRANTY_CREATE'))])
 def list_repair_warranties(q: str = '', status: str | None = None, limit: int = 500, user: User = Depends(require_permission('WARRANTY_CREATE')), db: Session = Depends(db_session)):
-    """Repair warranties joined to Repair for the Warranty tab (display/search only)."""
+    """Repair warranties joined to Repair for the Warranty tab, with claim status metadata."""
     rows = db.execute(
         select(RepairWarranty, Repair)
         .join(Repair, Repair.id == RepairWarranty.repair_id)
@@ -77,11 +281,26 @@ def list_repair_warranties(q: str = '', status: str | None = None, limit: int = 
     term = (q or '').strip().lower()
     term_norm = normalize_phone(q)
     wanted = (status or '').strip().upper()
+    rw_ids = [rw.id for rw, _ in rows]
+    claims_by_rw: dict = {}
+    if rw_ids:
+        for cl in db.scalars(
+            select(RepairWarrantyClaim)
+            .where(RepairWarrantyClaim.repair_warranty_id.in_(rw_ids))
+            .order_by(RepairWarrantyClaim.created_at.desc())
+        ).all():
+            claims_by_rw.setdefault(cl.repair_warranty_id, []).append(cl)
     result = []
     for rw, rep in rows:
-        computed = warranty_status(rw.start_date, rw.expiry_date, today, warranty_type=rw.warranty_period)
-        if computed in {'CHECKING_ONLY', 'NOT_STARTED'}:
-            computed = 'ACTIVE' if rw.expiry_date is None or today <= rw.expiry_date else 'EXPIRED'
+        period_upper = (rw.warranty_period or '').strip().upper()
+        if period_upper in {'NONE', 'NO WARRANTY'}:
+            continue
+        eff_expiry = rw.expiry_date
+        if eff_expiry is None and period_upper in {'CHECKING ONLY', 'CHECKING'}:
+            eff_expiry = rw.start_date + timedelta(days=CHECKING_ONLY_DAYS)
+        computed = warranty_status(rw.start_date, eff_expiry, today, warranty_type=rw.warranty_period)
+        if computed == 'NOT_STARTED':
+            computed = 'ACTIVE' if eff_expiry is None or today <= eff_expiry else 'EXPIRED'
         if wanted and wanted != 'ALL' and computed != wanted:
             continue
         norm_phone = normalize_phone(rep.contact_no)
@@ -94,6 +313,8 @@ def list_repair_warranties(q: str = '', status: str | None = None, limit: int = 
             matches = term in haystack or (term_norm and norm_phone and term_norm.lower() in norm_phone.lower())
             if not matches:
                 continue
+        rw_claims = claims_by_rw.get(rw.id, [])
+        latest_claim = rw_claims[0] if rw_claims else None
         result.append({
             'repair_warranty_id': str(rw.id),
             'repair_id': str(rep.id),
@@ -107,8 +328,12 @@ def list_repair_warranties(q: str = '', status: str | None = None, limit: int = 
             'device_imei': rep.device_imei,
             'warranty_period': rw.warranty_period,
             'start_date': rw.start_date,
-            'expiry_date': rw.expiry_date,
+            'expiry_date': eff_expiry,
             'status': computed,
+            'claim_count': len(rw_claims),
+            'latest_claim_id': str(latest_claim.id) if latest_claim else None,
+            'latest_claim_no': latest_claim.claim_no if latest_claim else None,
+            'latest_claim_status': latest_claim.status if latest_claim else None,
         })
     return result
 
@@ -151,8 +376,32 @@ def repair_deliver(repair_id:str, version:int, payload:RepairDeliverIn|None=None
 @router.post('/repairs/{repair_id}/handover-return', dependencies=[Depends(require_permission('REPAIR_UPDATE'))])
 def repair_handover_return(repair_id:str, payload:RepairReturnHandoverIn, user:User=Depends(require_permission('REPAIR_UPDATE')), db:Session=Depends(db_session)):
     if payload.version is None: raise HTTPException(409,'Repair version is required; reload the record')
-    r=commit_or_400(db,lambda:RepairService(db).handover_returned(repair_id,user.branch_id,user.id,version=payload.version,hand_over_date=payload.hand_over_date))
-    return {'repair_id':str(r.id),'repair_no':r.repair_no,'status':r.status,'hand_over_date':r.hand_over_date,'warranty_period':r.warranty_period,'version':r.version}
+    r=commit_or_400(db,lambda:RepairService(db).handover_returned(
+        repair_id,
+        user.branch_id,
+        user.id,
+        version=payload.version,
+        hand_over_date=payload.hand_over_date,
+        refund_amount=payload.refund_amount,
+        refund_method=payload.refund_method,
+        refund_reference=payload.refund_reference,
+    ))
+    return {'repair_id':str(r.id),'repair_no':r.repair_no,'status':r.status,'hand_over_date':r.hand_over_date,'warranty_period':r.warranty_period,'version':r.version,'advance_paid':RepairService(db).advance_paid_net(r.id,user.branch_id)}
+
+@router.post('/repairs/{repair_id}/void')
+def repair_void_quick(repair_id: str, reason: str, admin_password: str | None = None, version: int | None = None, user: User = Depends(require_permission('ADMIN_PANEL')), db: Session = Depends(db_session)):
+    """Chunk 16o Fix 8 — Admin-only void of a Quick Repair with payment reversal."""
+    if getattr(user.role, 'code', '').upper() != 'ADMIN':
+        raise HTTPException(403, 'Admin only')
+    require_admin_reauth(user=user, password=admin_password, db=db, action='void quick repair')
+    r = commit_or_400(db, lambda: RepairService(db).void_quick_repair(
+        repair_id=_uuid.UUID(repair_id),
+        branch_id=user.branch_id,
+        admin_user_id=user.id,
+        reason=reason,
+        version=version,
+    ))
+    return {'repair_id': str(r.id), 'repair_no': r.repair_no, 'status': r.status, 'version': r.version}
 
 @router.post('/repairs/{repair_id}/cancel', dependencies=[Depends(require_permission('REPAIR_UPDATE'))])
 def repair_cancel(repair_id:str,payload:RepairCancelIn,user:User=Depends(require_permission('REPAIR_UPDATE')),db:Session=Depends(db_session)):
@@ -208,10 +457,20 @@ def day_cash_in(payload:CashInIn,user:User=Depends(require_permission('DAY_MANAG
     r=commit_or_400(db,lambda:status.add_other_cash_in(branch_id=user.branch_id,day_session_id=row.id,user_id=user.id,amount=payload.amount,note=payload.note)); return {'cash_in_id':str(r.id),'amount':r.amount}
 
 @router.post('/day/shift-end', dependencies=[Depends(require_permission('DAY_MANAGE'))])
-def shift_end(payload: DateRangeIn, user: User=Depends(require_permission('DAY_MANAGE')), db: Session=Depends(db_session)):
+def shift_end(payload: ShiftEndIn, user: User=Depends(require_permission('DAY_MANAGE')), db: Session=Depends(db_session)):
+    is_admin = (getattr(user.role, 'code', '') or '').upper() == 'ADMIN'
+    if not is_admin and payload.actual_cash is None:
+        raise HTTPException(400, 'Drawer cash count is required for cashier Shift End')
     gate = _close_backup_gate(db, user, "Shift End")
     if gate is not None: return gate
-    r=commit_or_400(db, lambda: DayFinanceService(db).shift_end(branch_id=user.branch_id, business_date=payload.start, user_id=user.id))
+    r=commit_or_400(db, lambda: DayFinanceService(db).shift_end(
+        branch_id=user.branch_id,
+        business_date=payload.start,
+        user_id=user.id,
+        actual_cash=payload.actual_cash,
+        denominations=payload.denominations,
+        is_admin=is_admin,
+    ))
     return {'day_session_id':str(r.id),'status':r.status,'shift_end_at':r.shift_end_at}
 
 @router.post('/day/reopen', dependencies=[Depends(require_permission('DAY_MANAGE'))])
@@ -225,11 +484,19 @@ def day_end(day_session_id:str,payload:DayEndIn,user:User=Depends(require_permis
     day = db.get(__import__('app.models.finance', fromlist=['DaySession']).DaySession, day_session_id)
     if not day or day.branch_id != user.branch_id:
         raise HTTPException(404, 'Day session not found')
-    if not str(payload.reason or '').strip(): raise HTTPException(400,'Day End reason is required')   # before the (slow) close backup
+    is_admin = (getattr(user.role, 'code', '') or '').upper() == 'ADMIN'
+    if not is_admin and payload.actual_cash is None:
+        raise HTTPException(400, 'Drawer cash count is required for cashier Day End')
     gate = _close_backup_gate(db, user, "Day End")
     if gate is not None: return gate
     if payload.version is None: raise HTTPException(409,'Day version is required; reload the record')
-    r=commit_or_400(db,lambda:DayFinanceService(db).end_day(day_session_id=day_session_id,user_id=user.id,**payload.model_dump())); return {'day_session_id':str(r.day_session_id),'expected_cash':r.expected_cash,'actual_cash':r.actual_cash,'difference':r.difference}
+    r=commit_or_400(db,lambda:DayFinanceService(db).end_day(
+        day_session_id=day_session_id,
+        user_id=user.id,
+        is_admin=is_admin,
+        **payload.model_dump(),
+    ))
+    return {'day_session_id':str(r.day_session_id),'expected_cash':r.expected_cash,'actual_cash':r.actual_cash,'difference':r.difference}
 
 @router.post('/approvals', dependencies=[Depends(require_permission('APPROVAL_REQUEST'))])
 def approval_create(payload:ApprovalCreateIn,user:User=Depends(require_permission('APPROVAL_REQUEST')),db:Session=Depends(db_session)):
@@ -308,16 +575,20 @@ def repair_part_damage_review(repair_id:str, part_id:str, payload:ApprovalReview
 def repair_warranty(repair_id:str,user:User=Depends(require_permission('REPAIR_CREATE')),db:Session=Depends(db_session)):
     row=db.scalar(select(RepairWarranty).join(Repair, Repair.id==RepairWarranty.repair_id).where(RepairWarranty.repair_id==repair_id, Repair.branch_id==user.branch_id))
     if not row: raise HTTPException(404,'Repair warranty not found')
-    status=warranty_status(row.start_date,row.expiry_date,today_local())
+    eff_expiry = row.expiry_date
+    if eff_expiry is None and (row.warranty_period or '').strip().upper() in {'CHECKING ONLY', 'CHECKING'}:
+        eff_expiry = row.start_date + timedelta(days=CHECKING_ONLY_DAYS)
+    status=warranty_status(row.start_date, eff_expiry, today_local(), warranty_type=row.warranty_period)
     if row.status != status and status in {'ACTIVE','EXPIRED'}:
         row.status=status; db.commit()
-    return {'repair_warranty_id':str(row.id),'repair_id':str(row.repair_id),'start_date':row.start_date,'expiry_date':row.expiry_date,'warranty_period':row.warranty_period,'status':status}
+    return {'repair_warranty_id':str(row.id),'repair_id':str(row.repair_id),'start_date':row.start_date,'expiry_date':eff_expiry,'warranty_period':row.warranty_period,'status':status}
 
 @router.get('/repairs', dependencies=[Depends(require_permission('REPAIR_CREATE'))])
 def repair_list(
     q: str = '',
     status: str | None = None,
     scope: str | None = None,
+    quick_only: bool = False,
     limit: int = 100,
     offset: int = 0,
     paginated: bool = False,
@@ -330,6 +601,8 @@ def repair_list(
     import re as _re
 
     stmt = select(Repair).where(Repair.branch_id == user.branch_id)
+    if quick_only:
+        stmt = stmt.where(Repair.is_quick_repair.is_(True))
     scope_clean = (scope or '').strip().lower()
     if scope_clean == 'active':
         stmt = stmt.where(Repair.status.in_(RepairService.ACTIVE_STATUSES))
@@ -350,6 +623,8 @@ def repair_list(
             Repair.device_brand.ilike(like),
             Repair.model.ilike(like),
             Repair.device_imei.ilike(like),
+            Repair.quick_service_name.ilike(like),
+            Repair.quick_service_type.ilike(like),
         ]
         digits = _re.sub(r'\D+', '', term)
         if len(digits) >= 4:
@@ -398,6 +673,9 @@ def repair_list(
             'description_amount': r.description_amount, 'warranty_period': r.warranty_period,
             'labour_amount': r.labour_amount,
             'total_amount': r.total_amount, 'final_amount': r.final_amount, 'outstanding': outstanding,
+            'is_quick_repair': bool(getattr(r, 'is_quick_repair', False)),
+            'quick_service_name': getattr(r, 'quick_service_name', None),
+            'quick_service_type': getattr(r, 'quick_service_type', None),
             'version': r.version,
         })
     if paginated:

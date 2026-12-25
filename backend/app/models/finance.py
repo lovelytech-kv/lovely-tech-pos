@@ -28,10 +28,10 @@ class DayEnd(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     __tablename__ = "day_ends"
     day_session_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("day_sessions.id", ondelete="RESTRICT"), nullable=False)
     expected_cash: Mapped[Decimal] = mapped_column(Numeric(18,2), nullable=False)
-    actual_cash: Mapped[Decimal] = mapped_column(Numeric(18,2), nullable=False)
-    difference: Mapped[Decimal] = mapped_column(Numeric(18,2), nullable=False)
+    actual_cash: Mapped[Decimal | None] = mapped_column(Numeric(18,2), nullable=True)
+    difference: Mapped[Decimal | None] = mapped_column(Numeric(18,2), nullable=True)
     reload_total: Mapped[Decimal] = mapped_column(Numeric(18,2), nullable=False, default=0)
-    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     note: Mapped[str | None] = mapped_column(Text)
     actual_denominations: Mapped[dict | None] = mapped_column(JSON)
     completed_by: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)

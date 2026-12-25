@@ -6,6 +6,12 @@ import { formatPhoneDisplay } from '../../utils/phone';
 import { formatQty } from '../../services/money';
 import { intInputProps } from '../../utils/numberInput';
 import { useModal } from '../../ui/modals';
+import {
+  CreateRepairWarrantyClaimModal,
+  ResolveRepairWarrantyClaimModal,
+  SupplierReturnedModal,
+  type RepairWarrantyClaimRow,
+} from './RepairWarrantyClaimModals';
 
 type Props = { isAdmin: boolean; onError: (message: string) => void };
 
@@ -26,6 +32,10 @@ type RepairWarrantyCard = {
   start_date: string;
   expiry_date?: string | null;
   status: string;
+  claim_count?: number;
+  latest_claim_id?: string | null;
+  latest_claim_no?: string | null;
+  latest_claim_status?: string | null;
 };
 
 type WarrantyCard = {
@@ -96,12 +106,13 @@ const DECISION_TONE: Record<string, string> = {
   CUSTOMER_KEEPS_ITEM: 'status-info',
 };
 
-const STATUS_OPTIONS = ['ALL', 'ACTIVE', 'EXPIRED', 'CLAIMED', 'CHECKING_ONLY', 'NOT_STARTED', 'NONE'];
+const STATUS_OPTIONS = ['ALL', 'ACTIVE', 'EXPIRED', 'CLAIMED', 'CHECKING_ONLY', 'NOT_STARTED'];
 
-function statusLabel(status: string) {
+function statusLabel(status: string, warrantyType?: string | null) {
+  const wt = String(warrantyType || '').trim().toUpperCase();
+  if ((wt === 'CHECKING ONLY' || wt === 'CHECKING') && status === 'ACTIVE') return 'Checking only';
   if (status === 'CHECKING_ONLY') return 'Checking only';
   if (status === 'NOT_STARTED') return 'Not started';
-  if (status === 'NONE') return 'No warranty';
   return status.charAt(0) + status.slice(1).toLowerCase();
 }
 
@@ -141,7 +152,13 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
 
   // --- Claims (retained from the previous workspace) ----------------------
   const [claims, setClaims] = useState<Claim[]>([]);
+  const [repairClaims, setRepairClaims] = useState<RepairWarrantyClaimRow[]>([]);
   const [claimsLoading, setClaimsLoading] = useState(false);
+  const [claimsFilter, setClaimsFilter] = useState<'ALL' | 'PRODUCT' | 'REPAIR'>('ALL');
+  const [claimsQuery, setClaimsQuery] = useState('');
+  const [rwClaimTarget, setRwClaimTarget] = useState<RepairWarrantyCard | null>(null);
+  const [resolveTarget, setResolveTarget] = useState<RepairWarrantyClaimRow | null>(null);
+  const [supplierReturnTarget, setSupplierReturnTarget] = useState<RepairWarrantyClaimRow | null>(null);
   const [manualClaimModalOpen, setManualClaimModalOpen] = useState(false);
   const [itemQuery, setItemQuery] = useState('');
   const [items, setItems] = useState<any[]>([]);
@@ -220,13 +237,13 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
     return { total: repairWarranties.length, active, expired };
   }, [repairWarranties]);
 
-  async function loadCards(filterStatus?: string) {
-    const wanted = (filterStatus ?? statusFilter).toUpperCase();
+  async function loadCards(_filterStatus?: string) {
     try {
       setCardsLoading(true);
+      const data = await api<WarrantyCard[]>('/warranty/list');
       setCards(
-        await api<WarrantyCard[]>(
-          wanted === 'NONE' ? '/warranty/list?status=NONE' : '/warranty/list',
+        (Array.isArray(data) ? data : []).filter(
+          (card) => card.status !== 'NONE' && String(card.warranty_type || '').trim().toUpperCase() !== 'NONE',
         ),
       );
     } catch (error) {
@@ -236,10 +253,18 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
     }
   }
 
-  async function loadClaims() {
+  async function loadClaims(qOverride = claimsQuery) {
     try {
       setClaimsLoading(true);
-      setClaims(await api<Claim[]>('/warranty/claims'));
+      const rwClaimsUrl = qOverride.trim()
+        ? `/repairs/warranties/claims?q=${encodeURIComponent(qOverride.trim())}`
+        : '/repairs/warranties/claims';
+      const [prod, rep] = await Promise.all([
+        api<Claim[]>('/warranty/claims'),
+        api<RepairWarrantyClaimRow[]>(rwClaimsUrl).catch(() => []),
+      ]);
+      setClaims(Array.isArray(prod) ? prod : []);
+      setRepairClaims(Array.isArray(rep) ? rep : []);
     } catch (error) {
       onError((error as Error).message);
     } finally {
@@ -252,8 +277,18 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
   }, [statusFilter]);
 
   useEffect(() => {
-    void loadClaims();
-  }, []);
+    const id = window.setTimeout(() => { void loadClaims(claimsQuery); }, claimsQuery.trim() ? 300 : 0);
+    return () => window.clearTimeout(id);
+  }, [claimsQuery]);
+
+  // Fix 5: live 300ms debounced item search inside manual claim modal
+  useEffect(() => {
+    if (!manualClaimModalOpen) return;
+    const term = itemQuery.trim();
+    if (!term) return;
+    const id = window.setTimeout(() => { void searchItems(); }, 300);
+    return () => window.clearTimeout(id);
+  }, [itemQuery, manualClaimModalOpen]);
 
   // Close open modals/drawer on Escape.
   useEffect(() => {
@@ -271,7 +306,13 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
   const visibleCards = useMemo(() => {
     const term = query.trim().toLowerCase();
     return cards.filter((card) => {
-      if (statusFilter !== 'ALL' && card.status !== statusFilter) return false;
+      if (card.status === 'NONE' || String(card.warranty_type || '').toUpperCase() === 'NONE') return false;
+      if (statusFilter === 'CHECKING_ONLY') {
+        const wt = String(card.warranty_type || '').toUpperCase();
+        if (!(wt === 'CHECKING ONLY' || wt === 'CHECKING') || card.status !== 'ACTIVE') return false;
+      } else if (statusFilter !== 'ALL' && card.status !== statusFilter) {
+        return false;
+      }
       if (!term) return true;
       return [
         card.warranty_no,
@@ -314,9 +355,56 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
   }, [detail, claims]);
 
   const pendingClaimsCount = useMemo(
-    () => claims.filter((c) => c.admin_decision === 'PENDING_ADMIN').length,
-    [claims],
+    () =>
+      claims.filter((c) => c.admin_decision === 'PENDING_ADMIN').length +
+      repairClaims.filter((c) => c.status === 'PENDING').length,
+    [claims, repairClaims],
   );
+
+  const visibleProductClaims = useMemo(() => {
+    if (claimsFilter === 'REPAIR') return [];
+    const term = claimsQuery.trim().toLowerCase();
+    if (!term) return claims;
+    return claims.filter((c) =>
+      [c.claim_no, c.admin_decision, c.replacement_outcome, c.notes]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(term),
+    );
+  }, [claims, claimsFilter, claimsQuery]);
+
+  const visibleRepairClaims = useMemo(
+    () => (claimsFilter === 'PRODUCT' ? [] : repairClaims),
+    [repairClaims, claimsFilter],
+  );
+
+  async function rejectRepairClaim(claim: RepairWarrantyClaimRow) {
+    const reason = await modal.prompt({
+      title: `Reject Claim ${claim.claim_no}`,
+      message: 'Enter rejection reason',
+      placeholder: 'Reason',
+      confirmText: 'Continue',
+    });
+    if (!reason?.trim()) return;
+    const pw = await modal.prompt({
+      title: 'Admin re-authentication',
+      message: 'Enter admin password to reject this claim',
+      placeholder: 'Password',
+      confirmText: 'Reject',
+      type: 'password',
+    });
+    if (!pw) return;
+    try {
+      await api(
+        `/repairs/warranties/claims/${encodeURIComponent(claim.claim_id)}/reject?admin_password=${encodeURIComponent(pw)}`,
+        { method: 'POST', body: JSON.stringify({ version: claim.version, reason: reason.trim() }) },
+      );
+      await Promise.all([loadClaims(), loadRepairWarranties()]);
+    } catch (error) {
+      onError((error as Error).message);
+    }
+  }
 
   async function submitCardClaim() {
     if (!claimTarget?.item_id) {
@@ -607,7 +695,7 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
           >
             <Icon name="file-text" size={15} />
             <span>Claims History</span>
-            <span className={`warranty-tab-count${pendingClaimsCount > 0 ? ' is-warning' : ''}`}>{claims.length}</span>
+            <span className={`warranty-tab-count${pendingClaimsCount > 0 ? ' is-warning' : ''}`}>{claims.length + repairClaims.length}</span>
           </button>
           <button
             type="button"
@@ -677,7 +765,7 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
                 <article className="warranty-card" key={card.warranty_id}>
                   <div className="warranty-card-top">
                     <span className="warranty-no">{card.warranty_no}</span>
-                    <span className={`status-badge ${STATUS_TONE[status] ?? 'status-info'}`}>{statusLabel(status)}</span>
+                    <span className={`status-badge ${STATUS_TONE[status] ?? 'status-info'}`}>{statusLabel(status, card.warranty_type)}</span>
                   </div>
                   <div className="warranty-customer">
                     <b>{card.customer_name || 'Walk-in customer'}</b>
@@ -769,8 +857,15 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
                       {rw.repair_no}
                       {rw.repair_invoice_ref ? ` · ${rw.repair_invoice_ref}` : ''}
                     </span>
-                    <span className={`status-badge ${STATUS_TONE[status] ?? 'status-neutral'}`}>{statusLabel(status)}</span>
+                    <span className={`status-badge ${STATUS_TONE[status] ?? 'status-neutral'}`}>{statusLabel(status, rw.warranty_period)}</span>
                   </div>
+                  {rw.latest_claim_no && (
+                    <div style={{ marginTop: 4 }}>
+                      <span className={`status-badge ${rw.latest_claim_status === 'RESOLVED' ? 'status-success' : rw.latest_claim_status === 'REJECTED' ? 'status-danger' : 'status-warning'}`}>
+                        Claim {rw.latest_claim_no} · {rw.latest_claim_status}
+                      </span>
+                    </div>
+                  )}
                   <div className="warranty-customer">
                     <b>{rw.customer_name || 'Walk-in customer'}</b>
                     <small className={rw.contact_no ? '' : 'is-empty'}>{phoneText}</small>
@@ -783,6 +878,17 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
                     <span><small>Warranty</small><b>{rw.warranty_period || '—'}</b></span>
                     <span><small>Start</small><b>{formatDate(rw.start_date)}</b></span>
                     <span><small>Expiry</small><b>{formatDate(rw.expiry_date)}</b></span>
+                  </div>
+                  <div className="warranty-card-actions">
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm"
+                      disabled={status !== 'ACTIVE'}
+                      title={status === 'ACTIVE' ? 'Create a claim for this repair warranty' : 'Only active warranties can be claimed'}
+                      onClick={() => setRwClaimTarget(rw)}
+                    >
+                      Create Claim
+                    </button>
                   </div>
                 </article>
               );
@@ -806,18 +912,73 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
             </button>
           </div>
 
+          <div className="search-row warranty-filter-row" style={{ marginBottom: 'var(--space-3)' }}>
+            <input
+              value={claimsQuery}
+              onChange={(event) => setClaimsQuery(event.target.value)}
+              placeholder="Search claim no, repair no, customer, phone, issue, supplier…"
+              aria-label="Search warranty claims"
+            />
+            <select
+              value={claimsFilter}
+              onChange={(event) => setClaimsFilter(event.target.value as 'ALL' | 'PRODUCT' | 'REPAIR')}
+              aria-label="Filter claim type"
+            >
+              <option value="ALL">All claims</option>
+              <option value="PRODUCT">Product warranty claims</option>
+              <option value="REPAIR">Repair warranty claims</option>
+            </select>
+            {(claimsQuery || claimsFilter !== 'ALL') && (
+              <button type="button" className="btn-secondary btn-md" onClick={() => { setClaimsQuery(''); setClaimsFilter('ALL'); }}>Clear</button>
+            )}
+          </div>
+
           <div className="warranty-claims-list">
-            {claimsLoading && claims.length === 0 && (
+            {claimsLoading && claims.length === 0 && repairClaims.length === 0 && (
               <div className="empty-state warranty-empty"><b>Loading claims…</b><span>Fetching warranty claim history.</span></div>
             )}
-            {!claimsLoading && claims.length === 0 && (
+            {!claimsLoading && visibleProductClaims.length === 0 && visibleRepairClaims.length === 0 && (
               <div className="empty-state warranty-empty">
                 <span className="warranty-empty-icon" aria-hidden="true"><Icon name="file-text" size={32} /></span>
                 <b>No warranty claims found</b>
-                <span>Create a claim from any warranty card or use the button above for a claim without a card.</span>
+                <span>Create a claim from any product or repair warranty card, or use the button above.</span>
               </div>
             )}
-            {claims.map((claim) => (
+            {visibleRepairClaims.map((rc) => (
+              <div className="warranty-claim-card" key={`rwc-${rc.claim_id}`}>
+                <div className="warranty-claim-card-main">
+                  <div className="warranty-claim-title-row">
+                    <b>{rc.claim_no}</b>
+                    <span className="status-badge status-info">Repair</span>
+                    <span className={`status-badge ${rc.status === 'RESOLVED' ? 'status-success' : rc.status === 'REJECTED' ? 'status-danger' : rc.status === 'SENT_TO_SUPPLIER' ? 'status-info' : 'status-warning'}`}>
+                      {decisionLabel(rc.status)}
+                    </span>
+                    {rc.resolution_type && (
+                      <span className="status-badge status-neutral">{decisionLabel(rc.resolution_type)}</span>
+                    )}
+                  </div>
+                  <div className="warranty-claim-meta">
+                    <span><b>{rc.repair_no}</b> · {rc.customer_name || 'Walk-in'}</span>
+                    {rc.defective_item_code && <span>Part: {rc.defective_item_code}</span>}
+                    <span className="warranty-claim-notes">{rc.reported_issue}</span>
+                    {rc.supplier_name && <span>Supplier: {rc.supplier_name}{rc.supplier_ref ? ` (${rc.supplier_ref})` : ''}</span>}
+                    {rc.replacement_item_code && <span>Replaced: {rc.replacement_item_code} × {rc.replacement_quantity ?? 1}</span>}
+                  </div>
+                </div>
+                {isAdmin && rc.status === 'PENDING' && (
+                  <div className="button-row warranty-claim-actions">
+                    <button type="button" className="btn-primary btn-sm" onClick={() => setResolveTarget(rc)}>Resolve</button>
+                    <button type="button" className="btn-danger btn-sm" onClick={() => void rejectRepairClaim(rc)}>Reject</button>
+                  </div>
+                )}
+                {isAdmin && rc.status === 'SENT_TO_SUPPLIER' && (
+                  <div className="button-row warranty-claim-actions">
+                    <button type="button" className="btn-success btn-sm" onClick={() => setSupplierReturnTarget(rc)}>Supplier Returned</button>
+                  </div>
+                )}
+              </div>
+            ))}
+            {visibleProductClaims.map((claim) => (
               <div className="warranty-claim-card" key={claim.claim_id}>
                 <div className="warranty-claim-card-main">
                   <div className="warranty-claim-title-row">
@@ -1122,6 +1283,35 @@ export function WarrantyWorkspace({ isAdmin, onError }: Props) {
             </div>
           </div>
         </div>
+      )}
+      {rwClaimTarget && (
+        <CreateRepairWarrantyClaimModal
+          repairWarrantyId={rwClaimTarget.repair_warranty_id}
+          repairId={rwClaimTarget.repair_id}
+          repairNo={rwClaimTarget.repair_no}
+          onClose={() => setRwClaimTarget(null)}
+          onCreated={() => { void loadClaims(); void loadRepairWarranties(); }}
+          onError={onError}
+        />
+      )}
+
+      {resolveTarget && (
+        <ResolveRepairWarrantyClaimModal
+          claim={resolveTarget}
+          isAdmin={isAdmin}
+          onClose={() => setResolveTarget(null)}
+          onResolved={() => { void loadClaims(); void loadRepairWarranties(); }}
+          onError={onError}
+        />
+      )}
+
+      {supplierReturnTarget && (
+        <SupplierReturnedModal
+          claim={supplierReturnTarget}
+          onClose={() => setSupplierReturnTarget(null)}
+          onReturned={() => { void loadClaims(); void loadRepairWarranties(); }}
+          onError={onError}
+        />
       )}
     </section>
   );

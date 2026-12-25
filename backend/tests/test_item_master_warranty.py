@@ -63,12 +63,13 @@ def test_warranty_modes_supported():
 
 
 def test_warranty_none_returns_none_expiry():
-    """Warranty type NONE should return None expiry date."""
+    """Warranty type NONE should return None expiry date (CHECKING ONLY is 7 days in Chunk 16o)."""
     calc_code = Path(__file__).parents[1] / "app" / "services" / "warranty_calculator.py"
     content = calc_code.read_text()
-    
-    assert "if kind in {'NONE', 'NO WARRANTY', 'CHECKING ONLY', 'CHECKING'}:" in content
+
+    assert "if kind in {'NONE', 'NO WARRANTY'}:" in content
     assert "return None" in content
+    assert "CHECKING_ONLY_DAYS = 7" in content
 
 
 def test_warranty_snapshot_is_immutable():

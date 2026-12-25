@@ -90,7 +90,11 @@ test('shift end is distinct from day end, never auto-closes (D-06), and continue
   const body = { start: day.business_date, end: day.business_date };
   const cashier = await createCashier(request, adminToken);
 
-  const shiftEnd = await postJson(request, cashier.token, '/day/shift-end', body);
+  const shiftEnd = await postJson(request, cashier.token, '/day/shift-end', {
+    ...body,
+    actual_cash: '0',
+    denominations: {},
+  });
   expect(shiftEnd.status).toBe('SHIFT_ENDED');
   expect(shiftEnd.shift_end_at).toBeTruthy();
   expect(shiftEnd.shift_end_at).not.toBeNull();
@@ -117,17 +121,17 @@ test('day end requires reason and version; admin reopen requires reauth and rest
   const day = await ensureDayOpen(request, adminToken);
   const endUrl = `/day/${day.day_session_id}/end`;
 
-  const blankReason = await apiRequest(request, 'POST', endUrl, {
-    token: adminToken,
+  // Chunk 16o Fix 7: reason is optional; version is still required; cashier must provide actual_cash.
+  const cashierNoCount = await apiRequest(request, 'POST', endUrl, {
+    token: (await createCashier(request, adminToken)).token,
     data: {
       version: day.version,
-      actual_cash: '0',
-      denominations: {},
-      reason: '   ',
+      actual_cash: null,
+      reason: 'e2e',
     },
   });
-  expect(blankReason.status()).toBe(400);
-  expect((await blankReason.text()).toLowerCase()).toContain('reason is required');
+  expect(cashierNoCount.status()).toBe(400);
+  expect((await cashierNoCount.text()).toLowerCase()).toContain('cash count is required');
 
   const missingVersion = await apiRequest(request, 'POST', endUrl, {
     token: adminToken,

@@ -2,9 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { Icon } from '../../components/Icon';
 import { money } from '../../services/money';
+import { moneyInputProps } from '../../utils/numberInput';
 import { formatPhoneDisplay } from '../../utils/phone';
 import { todayLocal } from '../../utils/date';
 import { printHtml } from '../../lib/printHtml';
+import { notifyCashChanged } from '../../lib/cashEvents';
+import { useModal } from '../../ui/modals';
 import { Modal } from '../../ui/Modal';
 import { toast } from '../../ui/toast';
 import { jobSheetHTML, type RepairRow } from './RepairWorkspace';
@@ -83,22 +86,27 @@ function formatDateTime(value?: string | null): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
 
-export function RepairHistory({ onError }: { onError: (message: string) => void }) {
+export function RepairHistory({ isAdmin = false, onError }: { isAdmin?: boolean; onError: (message: string) => void }) {
+  const modal = useModal();
   const [rows, setRows] = useState<RepairRow[]>([]);
   const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [offset, setOffset] = useState(0);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [quickOnly, setQuickOnly] = useState(false);
   const [loading, setLoading] = useState(false);
   const [selectedId, setSelectedId] = useState('');
   const [detail, setDetail] = useState<RepairDetail | null>(null);
   const [timeline, setTimeline] = useState<RepairTimelineEvent[]>([]);
   const [returnHandoverDate, setReturnHandoverDate] = useState(todayLocal());
+  const [refundAmount, setRefundAmount] = useState('0');
+  const [refundMethod, setRefundMethod] = useState<'CASH' | 'CARD' | 'ONLINE'>('CASH');
+  const [refundReference, setRefundReference] = useState('');
   const [handoverBusy, setHandoverBusy] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
-  async function fetchPage(nextOffset: number, append: boolean, searchTerm: string, statusVal: string) {
+  async function fetchPage(nextOffset: number, append: boolean, searchTerm: string, statusVal: string, onlyQuick = quickOnly) {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -112,6 +120,7 @@ export function RepairHistory({ onError }: { onError: (message: string) => void 
       });
       if (searchTerm.trim()) params.set('q', searchTerm.trim());
       if (statusVal && statusVal !== 'ALL') params.set('status', statusVal);
+      if (onlyQuick) params.set('quick_only', 'true');
       const res = await api<PaginatedRepairs>(`/repairs?${params.toString()}`, {
         signal: controller.signal,
       });
@@ -131,13 +140,13 @@ export function RepairHistory({ onError }: { onError: (message: string) => void 
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      void fetchPage(0, false, query, statusFilter);
+      void fetchPage(0, false, query, statusFilter, quickOnly);
     }, 300);
     return () => {
       window.clearTimeout(timer);
       abortRef.current?.abort();
     };
-  }, [query, statusFilter]);
+  }, [query, statusFilter, quickOnly]);
 
   useEffect(() => {
     if (!detail) return;
@@ -174,6 +183,41 @@ export function RepairHistory({ onError }: { onError: (message: string) => void 
       setTimeline(Array.isArray(tl) ? tl : []);
       setSelectedId(repairId);
       setReturnHandoverDate(res.hand_over_date || todayLocal());
+      const adv = Number(res.advance_paid ?? 0);
+      setRefundAmount(adv > 0 ? adv.toFixed(2) : '0');
+      setRefundMethod('CASH');
+      setRefundReference('');
+    } catch (e) {
+      onError((e as Error).message);
+    }
+  }
+
+  async function voidQuickRepair(row: RepairRow) {
+    if (!isAdmin) return;
+    const reason = await modal.prompt({
+      title: `Void Quick Repair (${row.repair_no})`,
+      message: 'Enter reason for voiding. Any received payment will be reversed and audited.',
+      placeholder: 'Reason for void',
+      confirmText: 'Continue',
+    });
+    if (!reason?.trim()) return;
+    const password = await modal.prompt({
+      title: 'Admin re-authentication',
+      message: 'Enter admin password to void this quick repair',
+      placeholder: 'Password',
+      confirmText: 'Void',
+      type: 'password',
+    });
+    if (!password) return;
+    try {
+      await api(
+        `/repairs/${encodeURIComponent(row.repair_id)}/void?reason=${encodeURIComponent(reason.trim())}&admin_password=${encodeURIComponent(password)}${row.version ? `&version=${row.version}` : ''}`,
+        { method: 'POST' },
+      );
+      notifyCashChanged();
+      toast.success('Quick repair voided');
+      await fetchPage(0, false, query, statusFilter, quickOnly);
+      if (detail?.repair_id === row.repair_id) await loadDetail(row.repair_id);
     } catch (e) {
       onError((e as Error).message);
     }
@@ -181,6 +225,16 @@ export function RepairHistory({ onError }: { onError: (message: string) => void 
 
   async function completeReturnedHandover() {
     if (!detail || handoverBusy) return;
+    const advPaid = Number(detail.advance_paid ?? 0);
+    const refNum = Number(refundAmount || 0);
+    if (!Number.isFinite(refNum) || refNum < 0) {
+      onError('Refund amount must be zero or a valid number.');
+      return;
+    }
+    if (refNum > advPaid + 0.0001) {
+      onError(`Refund amount cannot exceed advance paid (Rs. ${advPaid.toFixed(2)}).`);
+      return;
+    }
     setHandoverBusy(true);
     try {
       await api(`/repairs/${encodeURIComponent(detail.repair_id)}/handover-return`, {
@@ -188,11 +242,15 @@ export function RepairHistory({ onError }: { onError: (message: string) => void 
         body: JSON.stringify({
           version: detail.version,
           hand_over_date: returnHandoverDate || todayLocal(),
+          refund_amount: refNum > 0 ? refNum.toFixed(2) : null,
+          refund_method: refNum > 0 ? refundMethod : null,
+          refund_reference: refNum > 0 ? (refundReference.trim() || null) : null,
         }),
       });
-      toast.success('Returned device handover date saved');
+      if (refNum > 0 && refundMethod === 'CASH') notifyCashChanged();
+      toast.success(refNum > 0 ? `Handover complete — refunded Rs. ${refNum.toFixed(2)}` : 'Returned device handover date saved');
       await loadDetail(detail.repair_id);
-      await fetchPage(0, false, query, statusFilter);
+      await fetchPage(0, false, query, statusFilter, quickOnly);
     } catch (e) {
       onError((e as Error).message);
     } finally {
@@ -257,13 +315,18 @@ export function RepairHistory({ onError }: { onError: (message: string) => void 
             <option value="RETURNED TO CUSTOMER">Returned / Unrepairable</option>
             <option value="CANCELLED">Cancelled</option>
           </select>
-          {(query.trim() || statusFilter !== 'ALL') && (
+          <label className="check" style={{ whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <input type="checkbox" checked={quickOnly} onChange={(e) => setQuickOnly(e.target.checked)} />
+            Quick Repairs only
+          </label>
+          {(query.trim() || statusFilter !== 'ALL' || quickOnly) && (
             <button
               type="button"
               className="btn-ghost btn-sm"
               onClick={() => {
                 setQuery('');
                 setStatusFilter('ALL');
+                setQuickOnly(false);
               }}
             >
               Clear
@@ -314,7 +377,14 @@ export function RepairHistory({ onError }: { onError: (message: string) => void 
                       }}
                     >
                       <td>
-                        <span className="rp-job-no">{row.repair_no}</span>
+                        <div className="rh-cell-stack">
+                          <span className="rp-job-no">{row.repair_no}</span>
+                          {row.is_quick_repair && (
+                            <span className="status-badge status-info" style={{ width: 'fit-content' }}>
+                              Quick · {row.quick_service_type || 'SERVICE'}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td>
                         {row.repair_invoice_ref ? (
@@ -365,6 +435,15 @@ export function RepairHistory({ onError }: { onError: (message: string) => void 
                           >
                             Reprint Job Sheet
                           </button>
+                          {isAdmin && row.is_quick_repair && status !== 'CANCELLED' && (
+                            <button
+                              type="button"
+                              className="btn-danger btn-sm"
+                              onClick={() => void voidQuickRepair(row)}
+                            >
+                              Void
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -456,12 +535,38 @@ export function RepairHistory({ onError }: { onError: (message: string) => void 
               {detail.status === 'RETURNED TO CUSTOMER' && (
                 <div className="rp-section-card rp-handover-card">
                   <h4 className="rp-section-title">Returned Device Handover</h4>
-                  <p className="muted">Update hand-over date (no payment, no warranty, no stock movement).</p>
-                  <div className="rp-inline-form">
+                  <p className="muted">Update hand-over date and refund any advance paid.</p>
+                  <div className="rp-field-grid">
                     <label className="rp-field">
                       <span>Hand-over date</span>
                       <input type="date" value={returnHandoverDate} onChange={(e) => setReturnHandoverDate(e.target.value)} />
                     </label>
+                    <div className="rp-field">
+                      <span>Advance Paid</span>
+                      <b>Rs. {money(detail.advance_paid ?? 0)}</b>
+                    </div>
+                  </div>
+                  {Number(detail.advance_paid ?? 0) > 0 && (
+                    <div className="rp-field-grid" style={{ marginTop: 'var(--space-2)' }}>
+                      <label className="rp-field">
+                        <span>Refund Amount (Rs.)</span>
+                        <input {...moneyInputProps(refundAmount, setRefundAmount)} placeholder="0.00" />
+                      </label>
+                      <label className="rp-field">
+                        <span>Refund Method</span>
+                        <select value={refundMethod} onChange={(e) => setRefundMethod(e.target.value as 'CASH' | 'CARD' | 'ONLINE')}>
+                          <option value="CASH">Cash (drawer out)</option>
+                          <option value="CARD">Card (non-cash)</option>
+                          <option value="ONLINE">Online (non-cash)</option>
+                        </select>
+                      </label>
+                      <label className="rp-field">
+                        <span>Reference (optional)</span>
+                        <input value={refundReference} onChange={(e) => setRefundReference(e.target.value)} placeholder="Receipt / ref" />
+                      </label>
+                    </div>
+                  )}
+                  <div className="rp-action-row" style={{ marginTop: 'var(--space-2)' }}>
                     <button type="button" className="btn-primary btn-sm" disabled={handoverBusy} onClick={() => void completeReturnedHandover()}>
                       {handoverBusy ? 'Saving…' : 'Handover Complete'}
                     </button>

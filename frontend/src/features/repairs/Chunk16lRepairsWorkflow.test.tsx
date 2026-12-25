@@ -195,9 +195,11 @@ describe('Chunk 16l — RepairWorkspace complete & handover flow', () => {
     await screen.findByRole('button', { name: 'Repair Complete' });
 
     // Selecting a part defaults Customer charge to sale_price (1800.00)
-    fireEvent.change(screen.getByPlaceholderText('Search part / barcode / item code'), { target: { value: 'bat' } });
-    await waitFor(() => expect(screen.getByLabelText('Part item').querySelectorAll('option').length).toBe(2), { timeout: 2000 });
-    fireEvent.change(screen.getByLabelText('Part item'), { target: { value: 'i2' } });
+    const searchInput = screen.getByLabelText('Search repair part');
+    fireEvent.focus(searchInput);
+    fireEvent.change(searchInput, { target: { value: 'bat' } });
+    const option = await screen.findByRole('option', { name: /Battery/i }, { timeout: 2000 });
+    fireEvent.mouseDown(option);
     expect(screen.getByLabelText('Customer charge')).toHaveValue('1800.00');
 
     // Click Repair Complete -> finalize + status READY
@@ -248,14 +250,17 @@ describe('Chunk 16l — RepairHistory & Warranty Repair Warranties tab', () => {
       return [];
     });
 
-    render(<RepairHistory onError={vi.fn()} />);
+    render(<ModalProvider><RepairHistory onError={vi.fn()} /></ModalProvider>);
     await screen.findByText('REP-000050', {}, { timeout: 2000 });
     expect(screen.getByText(/HIST-7/)).toBeInTheDocument();
     expect(screen.getByText('071 229 0008')).toBeInTheDocument();
   });
 
-  it('shows Repair Warranties tab in WarrantyWorkspace without claim buttons', async () => {
+  it('shows Repair Warranties tab in WarrantyWorkspace with Create Claim action for active warranty', async () => {
     apiMock.mockImplementation(async (path: string) => {
+      if (path.startsWith('/repairs/warranties/claims')) {
+        return [];
+      }
       if (path.startsWith('/repairs/warranties')) {
         return [{
           repair_warranty_id: 'rw1',
@@ -282,6 +287,6 @@ describe('Chunk 16l — RepairHistory & Warranty Repair Warranties tab', () => {
     expect(screen.getByText(/RW-INV-1/)).toBeInTheDocument();
     expect(screen.getByText('077 029 0008')).toBeInTheDocument();
     expect(screen.getByText('90 DAYS')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Create Claim' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create Claim' })).toBeEnabled();
   });
 });

@@ -8,7 +8,8 @@ from app.models.master import User
 from app.schemas.api import WarrantyClaimIn, WarrantyDecisionIn, WarrantyReplacementIn, ManualWarrantyRegistrationIn, WarrantySupplierOutcomeIn
 from app.services.warranty import WarrantyService, WarrantyClaimRequest, WarrantyValidationError
 from app.models.warranty import ProductWarranty, ManualWarrantyDocument, WarrantyDocumentEvent
-from app.services.warranty_calculator import calculate_expiry, warranty_status, WarrantyCalculationError
+from app.services.warranty_calculator import calculate_expiry, warranty_status, WarrantyCalculationError, CHECKING_ONLY_DAYS
+from datetime import timedelta
 from app.services.numbering import NumberingService
 
 router = APIRouter(prefix="/warranty", tags=["warranty"])
@@ -24,7 +25,7 @@ def run(db, fn):
 def warranty_calculator(start_date: date, warranty_type: str, duration_value: int | None = None, custom_rule: str | None = None, user: User=Depends(require_permission('WARRANTY_CREATE'))):
     try:
         expiry=calculate_expiry(start_date, warranty_type, duration_value, custom_rule)
-        return {'start_date':start_date,'expiry_date':expiry,'status':warranty_status(start_date, expiry, today_local()),'warranty_type':warranty_type}
+        return {'start_date':start_date,'expiry_date':expiry,'status':warranty_status(start_date, expiry, today_local(), warranty_type=warranty_type),'warranty_type':warranty_type}
     except WarrantyCalculationError as exc:
         raise HTTPException(400,str(exc))
 
@@ -32,11 +33,14 @@ def warranty_calculator(start_date: date, warranty_type: str, duration_value: in
 def warranty_lookup(warranty_no: str, user: User=Depends(require_permission('WARRANTY_CREATE')), db: Session=Depends(db_session)):
     row=db.scalar(select(ProductWarranty).where(ProductWarranty.branch_id==user.branch_id, ProductWarranty.warranty_no==warranty_no).with_for_update())
     if row is None: raise HTTPException(404,'Warranty not found')
-    status=warranty_status(row.start_date,row.expiry_date,today_local())
+    eff_expiry = row.expiry_date
+    if eff_expiry is None and (row.warranty_type or '').strip().upper() in {'CHECKING ONLY', 'CHECKING'}:
+        eff_expiry = row.start_date + timedelta(days=CHECKING_ONLY_DAYS)
+    status=warranty_status(row.start_date, eff_expiry, today_local(), warranty_type=row.warranty_type)
     if row.status != status and status in {'EXPIRED','ACTIVE'}:
         row.status=status
         db.commit()
-    return {'warranty_id':str(row.id),'warranty_no':row.warranty_no,'start_date':row.start_date,'expiry_date':row.expiry_date,'warranty_type':row.warranty_type,'duration_value':row.duration_value,'custom_rule':row.custom_rule,'status':status}
+    return {'warranty_id':str(row.id),'warranty_no':row.warranty_no,'start_date':row.start_date,'expiry_date':eff_expiry,'warranty_type':row.warranty_type,'duration_value':row.duration_value,'custom_rule':row.custom_rule,'status':status}
 
 
 @router.post('/manual-registration')
@@ -46,7 +50,10 @@ def manual_registration(payload: ManualWarrantyRegistrationIn, user: User=Depend
             raise WarrantyValidationError('Expiry date cannot be before start date')
         doc=ManualWarrantyDocument(branch_id=user.branch_id,reference_no=payload.reference_no.strip(),customer_name=payload.customer_name,item_description=payload.item_description,notes=payload.notes)
         db.add(doc); db.flush()
-        warranty=ProductWarranty(branch_id=user.branch_id,warranty_no=NumberingService.next_number(db,'MWR',str(user.branch_id)),start_date=payload.start_date,expiry_date=payload.expiry_date,warranty_type=payload.warranty_type,source='MANUAL_EXCEPTION',status=warranty_status(payload.start_date,payload.expiry_date,today_local()))
+        eff_expiry = payload.expiry_date
+        if eff_expiry is None and (payload.warranty_type or '').strip().upper() in {'CHECKING ONLY', 'CHECKING'}:
+            eff_expiry = payload.start_date + timedelta(days=CHECKING_ONLY_DAYS)
+        warranty=ProductWarranty(branch_id=user.branch_id,warranty_no=NumberingService.next_number(db,'MWR',str(user.branch_id)),start_date=payload.start_date,expiry_date=eff_expiry,warranty_type=payload.warranty_type,source='MANUAL_EXCEPTION',status=warranty_status(payload.start_date,eff_expiry,today_local(),warranty_type=payload.warranty_type))
         db.add(warranty); db.flush()
         db.add(WarrantyDocumentEvent(manual_document_id=doc.id,warranty_id=warranty.id,event_type='ORIGINAL',actor_user_id=user.id))
         db.commit()
@@ -176,12 +183,20 @@ def list_warranties(q: str = '', status: str | None = None, limit: int = 500, us
     wanted = (status or '').strip().upper()
     result = []
     for warranty, unit, line, sale, customer, item, linked_claim_id, linked_claim_no, manual_customer_name, manual_item_description in rows:
+        wtype = (warranty.warranty_type or '').strip().upper()
+        if wtype in {'NONE', 'NO WARRANTY'}:
+            continue
+        eff_expiry = warranty.expiry_date
+        if eff_expiry is None and wtype in {'CHECKING ONLY', 'CHECKING'}:
+            eff_expiry = warranty.start_date + timedelta(days=CHECKING_ONLY_DAYS)
         if linked_claim_id is not None:
             computed = 'CLAIMED'
         else:
             computed = warranty_status(
-                warranty.start_date, warranty.expiry_date, today, warranty_type=warranty.warranty_type
+                warranty.start_date, eff_expiry, today, warranty_type=warranty.warranty_type
             )
+        if computed == 'NONE':
+            continue
         customer_name = customer.name if customer else manual_customer_name
         item_code = item.item_code if item else None
         description = item.description if item else manual_item_description
@@ -196,13 +211,12 @@ def list_warranties(q: str = '', status: str | None = None, limit: int = 500, us
         ) if value).lower()
         if term and term not in haystack:
             continue
-        # Fix 4: exclude NONE (no warranty) from the default warranty cards list
-        # unless the caller explicitly requests status=NONE.
-        if wanted:
-            if wanted != computed:
+        if wanted and wanted != 'ALL':
+            if wanted == 'CHECKING_ONLY':
+                if wtype not in {'CHECKING ONLY', 'CHECKING'} or computed != 'ACTIVE':
+                    continue
+            elif wanted != computed:
                 continue
-        elif computed == 'NONE':
-            continue
         result.append({
             'warranty_id': str(warranty.id),
             'warranty_no': warranty.warranty_no,
@@ -218,7 +232,7 @@ def list_warranties(q: str = '', status: str | None = None, limit: int = 500, us
             'duration_value': warranty.duration_value,
             'custom_rule': warranty.custom_rule,
             'start_date': warranty.start_date,
-            'expiry_date': warranty.expiry_date,
+            'expiry_date': eff_expiry,
             'status': computed,
             'source': warranty.source,
             'claim_id': str(linked_claim_id) if linked_claim_id else None,
@@ -235,7 +249,10 @@ def warranty_serial_lookup(serial_number: str, user: User = Depends(require_perm
     if row is None:
         raise HTTPException(404, 'Warranty for serial/IMEI not found')
     warranty, unit, item = row
-    status = warranty_status(warranty.start_date, warranty.expiry_date, today_local())
+    eff_expiry = warranty.expiry_date
+    if eff_expiry is None and (warranty.warranty_type or '').strip().upper() in {'CHECKING ONLY', 'CHECKING'}:
+        eff_expiry = warranty.start_date + timedelta(days=CHECKING_ONLY_DAYS)
+    status = warranty_status(warranty.start_date, eff_expiry, today_local(), warranty_type=warranty.warranty_type)
     if warranty.status != status and status in {'EXPIRED','ACTIVE'}:
         warranty.status = status; db.commit()
-    return {'warranty_id': str(warranty.id), 'warranty_no': warranty.warranty_no, 'serial_number': unit.serial_number, 'item_code': item.item_code, 'description': item.description, 'start_date': warranty.start_date, 'expiry_date': warranty.expiry_date, 'status': status}
+    return {'warranty_id': str(warranty.id), 'warranty_no': warranty.warranty_no, 'serial_number': unit.serial_number, 'item_code': item.item_code, 'description': item.description, 'start_date': warranty.start_date, 'expiry_date': eff_expiry, 'warranty_type': warranty.warranty_type, 'status': status}

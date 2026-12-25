@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, apiBlob } from '../../api/client';
-import { formatQty } from '../../services/money';
+import { formatQty, money } from '../../services/money';
 import { formatDateTimeLocal, todayLocal } from '../../utils/date';
 import { filterForExtension, saveBlob } from '../../lib/saveFile';
 import { printHtml } from '../../lib/printHtml';
@@ -39,11 +39,40 @@ type MovementPage = {
 
 type SerialRow = {
   serialized_unit_id: string;
+  unit_id?: string;
   serial_number: string;
+  item_id?: string;
   item_code: string;
   description: string;
   status?: string | null;
   tracking_method?: string | null;
+  purchase_date?: string | null;
+  purchase_invoice_no?: string | null;
+  buy_cost?: string | number | null;
+  sold_date?: string | null;
+  sale_invoice_no?: string | null;
+  customer_name?: string | null;
+  warranty_status?: string | null;
+  warranty_expiry_date?: string | null;
+  warranty_type?: string | null;
+  repair_no?: string | null;
+};
+
+type StockOverviewItem = {
+  item_id: string;
+  item_code: string;
+  description: string;
+  category_name?: string | null;
+  item_kind: string;
+  tracking_method: string;
+  is_serialized: boolean;
+  stock: string | number;
+  low_stock_threshold: number;
+  unit_total: number;
+  unit_in_stock: number;
+  unit_sold: number;
+  unit_other: number;
+  matched_serials: string[];
 };
 
 function canPrintUnitLabel(row: SerialRow): boolean {
@@ -83,10 +112,18 @@ export function StockMovements({ isAdmin = false, onError }: Props) {
   const [appliedQuery, setAppliedQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState('');
+  const [tab, setTab] = useState<'movements' | 'overview' | 'serialized'>('movements');
   const [serial, setSerial] = useState('');
   const [serialRows, setSerialRows] = useState<SerialRow[]>([]);
   const [selectedSerials, setSelectedSerials] = useState<string[]>([]);
   const [serialLoading, setSerialLoading] = useState(false);
+  const [overviewQuery, setOverviewQuery] = useState('');
+  const [overviewRows, setOverviewRows] = useState<StockOverviewItem[]>([]);
+  const [overviewLoading, setOverviewLoading] = useState(false);
+  const [expandedItemId, setExpandedItemId] = useState<string | null>(null);
+  const [expandedUnits, setExpandedUnits] = useState<Record<string, SerialRow[]>>({});
+  const [expandedLoading, setExpandedLoading] = useState<string | null>(null);
+  const queryMountedRef = useRef(false);
 
   const rangeError = !from || !to ? 'Choose both dates' : to < from ? 'End date cannot be before start date' : '';
 
@@ -132,6 +169,71 @@ export function StockMovements({ isAdmin = false, onError }: Props) {
     void load(0);
   }, []);
 
+  // Fix 5: live 300ms debounced item search in Stock Movements
+  useEffect(() => {
+    if (!queryMountedRef.current) {
+      queryMountedRef.current = true;
+      return;
+    }
+    const id = window.setTimeout(() => {
+      const nextQuery = query.trim();
+      setAppliedQuery(nextQuery);
+      void load(0, { appliedQuery: nextQuery });
+    }, 300);
+    return () => window.clearTimeout(id);
+  }, [query]);
+
+  // Fix 5 & 6: live 300ms debounced Serial / IMEI lookup (auto-loads on open)
+  useEffect(() => {
+    if (tab !== 'serialized') return;
+    const id = window.setTimeout(() => {
+      void findSerial(serial.trim(), true);
+    }, serial.trim() ? 300 : 0);
+    return () => window.clearTimeout(id);
+  }, [tab, serial]);
+
+  // Fix 6: live 300ms debounced Stock Overview with IMEI matching
+  useEffect(() => {
+    if (tab !== 'overview') return;
+    const id = window.setTimeout(() => {
+      void loadOverview(overviewQuery.trim());
+    }, overviewQuery.trim() ? 300 : 0);
+    return () => window.clearTimeout(id);
+  }, [tab, overviewQuery]);
+
+  async function loadOverview(q = '') {
+    try {
+      setOverviewLoading(true);
+      const url = q
+        ? `/inventory/stock-overview?q=${encodeURIComponent(q)}`
+        : '/inventory/stock-overview';
+      const data = await api<StockOverviewItem[]>(url);
+      setOverviewRows(Array.isArray(data) ? data : []);
+    } catch (error) {
+      onError((error as Error).message);
+    } finally {
+      setOverviewLoading(false);
+    }
+  }
+
+  async function toggleExpandItem(itemId: string) {
+    if (expandedItemId === itemId) {
+      setExpandedItemId(null);
+      return;
+    }
+    setExpandedItemId(itemId);
+    if (expandedUnits[itemId]) return;
+    try {
+      setExpandedLoading(itemId);
+      const res = await api<{ units: SerialRow[] }>(`/inventory/items/${encodeURIComponent(itemId)}/units`);
+      setExpandedUnits((prev) => ({ ...prev, [itemId]: res.units || [] }));
+    } catch (error) {
+      onError((error as Error).message);
+    } finally {
+      setExpandedLoading(null);
+    }
+  }
+
   function applyFilters() {
     const nextQuery = query.trim();
     setAppliedQuery(nextQuery);
@@ -172,14 +274,15 @@ export function StockMovements({ isAdmin = false, onError }: Props) {
     }
   }
 
-  async function findSerial() {
-    if (!serial.trim()) {
+  async function findSerial(termOverride?: string, allowEmpty = false) {
+    const term = (termOverride !== undefined ? termOverride : serial).trim();
+    if (!term && !allowEmpty) {
       onError('Enter a serial number or IMEI.');
       return;
     }
     try {
       setSerialLoading(true);
-      const rows = await api<SerialRow[]>(`/inventory/serialized/search?q=${encodeURIComponent(serial.trim())}`);
+      const rows = await api<SerialRow[]>(`/inventory/serialized/search?q=${encodeURIComponent(term)}`);
       setSerialRows(rows);
       setSelectedSerials([]);
     } catch (error) {
@@ -204,8 +307,6 @@ export function StockMovements({ isAdmin = false, onError }: Props) {
   const pageStart = total === 0 ? 0 : offset + 1;
   const pageEnd = Math.min(offset + rows.length, total);
 
-  const [tab, setTab] = useState<'movements' | 'serialized'>('movements');
-
   return (
     <div className="stock-page">
       <div className="glass panel stock-page-header">
@@ -213,14 +314,124 @@ export function StockMovements({ isAdmin = false, onError }: Props) {
           <div>
             <span className="eyebrow">STOCK</span>
             <h2>Stock</h2>
-            <p className="muted">Review movements, audit stock changes, and look up serialized units.</p>
+            <p className="muted">Review movements, audit stock changes, and inspect unique serialized units/IMEIs.</p>
           </div>
         </div>
         <div className="stock-subtabs" role="tablist" aria-label="Stock sections">
           <button type="button" role="tab" aria-selected={tab === 'movements'} className={`stock-subtab${tab === 'movements' ? ' active' : ''}`} onClick={() => setTab('movements')}>Stock Movements</button>
+          <button type="button" role="tab" aria-selected={tab === 'overview'} className={`stock-subtab${tab === 'overview' ? ' active' : ''}`} onClick={() => setTab('overview')}>Stock by Item</button>
           <button type="button" role="tab" aria-selected={tab === 'serialized'} className={`stock-subtab${tab === 'serialized' ? ' active' : ''}`} onClick={() => setTab('serialized')}>Serialized Units</button>
         </div>
       </div>
+
+      {tab === 'overview' && (
+      <div className="glass panel stock-movement-panel">
+        <div className="section-head">
+          <div>
+            <span className="eyebrow">CURRENT STOCK</span>
+            <h3>Stock by item</h3>
+            <p className="muted">Live search by item name, code, brand, model, or IMEI/serial. Expand serialized rows to view units.</p>
+          </div>
+        </div>
+        <div className="search-row" style={{ marginBottom: 'var(--space-3)' }}>
+          <input
+            value={overviewQuery}
+            onChange={(e) => setOverviewQuery(e.target.value)}
+            placeholder="Search item name, code, or IMEI / serial…"
+            aria-label="Search stock overview"
+          />
+          {overviewQuery && (
+            <button type="button" className="btn-ghost btn-sm" onClick={() => setOverviewQuery('')}>Clear</button>
+          )}
+        </div>
+        {overviewLoading && overviewRows.length === 0 ? (
+          <div className="empty-state"><b>Loading stock…</b></div>
+        ) : overviewRows.length === 0 ? (
+          <div className="empty-state"><b>No matching items found</b></div>
+        ) : (
+          <div className="stock-movement-table-wrap">
+            <table className="report-table stock-movement-table">
+              <thead>
+                <tr>
+                  <th>Item</th>
+                  <th>Category</th>
+                  <th>Tracking</th>
+                  <th className="num">Stock</th>
+                  <th>Units</th>
+                </tr>
+              </thead>
+              <tbody>
+                {overviewRows.map((it) => {
+                  const isExp = expandedItemId === it.item_id;
+                  const unitList = expandedUnits[it.item_id] || [];
+                  return (
+                    <>
+                      <tr key={it.item_id} className={isExp ? 'glass-selected' : undefined}>
+                        <td className="movement-item">
+                          <b>{it.item_code}</b>
+                          <small>{it.description}</small>
+                          {it.matched_serials.length > 0 && (
+                            <small className="rp-mono">Matched IMEI: {it.matched_serials.slice(0, 5).join(', ')}</small>
+                          )}
+                        </td>
+                        <td>{it.category_name || '—'}</td>
+                        <td><span className="status-badge status-neutral">{it.tracking_method}</span></td>
+                        <td className="num"><b>{formatQty(it.stock)}</b></td>
+                        <td>
+                          {it.is_serialized ? (
+                            <button type="button" className="btn-secondary btn-sm" onClick={() => void toggleExpandItem(it.item_id)}>
+                              {isExp ? 'Hide Units' : `View Units (${it.unit_in_stock}/${it.unit_total})`}
+                            </button>
+                          ) : (
+                            <span className="muted">Counted</span>
+                          )}
+                        </td>
+                      </tr>
+                      {isExp && (
+                        <tr key={`${it.item_id}-units`}>
+                          <td colSpan={5} style={{ padding: 'var(--space-3)' }}>
+                            {expandedLoading === it.item_id ? (
+                              <span className="muted">Loading units…</span>
+                            ) : unitList.length === 0 ? (
+                              <span className="muted">No serialized units recorded for this item.</span>
+                            ) : (
+                              <table className="data-table data-table--compact" style={{ width: '100%' }}>
+                                <thead>
+                                  <tr>
+                                    <th>IMEI / Serial</th>
+                                    <th>Status</th>
+                                    <th>Purchase</th>
+                                    {isAdmin && <th className="num">Buy Cost</th>}
+                                    <th>Sold / Usage</th>
+                                    <th>Warranty</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {unitList.map((u) => (
+                                    <tr key={u.serialized_unit_id}>
+                                      <td className="rp-mono"><b>{u.serial_number}</b></td>
+                                      <td><span className={`status-badge ${u.status === 'IN_STOCK' ? 'status-success' : u.status === 'SOLD' ? 'status-info' : 'status-danger'}`}>{u.status}</span></td>
+                                      <td>{u.purchase_date || '—'}{u.purchase_invoice_no ? ` · ${u.purchase_invoice_no}` : ''}</td>
+                                      {isAdmin && <td className="num">{u.buy_cost != null ? `Rs. ${money(u.buy_cost)}` : '—'}</td>}
+                                      <td>{u.sale_invoice_no ? `${u.customer_name || 'Walk-in'} · ${u.sale_invoice_no}${u.sold_date ? ` (${u.sold_date})` : ''}` : u.repair_no ? `Repair ${u.repair_no}` : '—'}</td>
+                                      <td>{u.warranty_status ? `${u.warranty_status}${u.warranty_expiry_date ? ` (exp ${u.warranty_expiry_date})` : ''}` : '—'}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            )}
+                          </td>
+                        </tr>
+                      )}
+                    </>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+      )}
 
       {tab === 'movements' && (
       <div className="glass panel stock-movement-panel">
@@ -347,8 +558,8 @@ export function StockMovements({ isAdmin = false, onError }: Props) {
           </div>
         </div>
         <div className="search-row">
-          <input placeholder="Search IMEI / Serial / barcode" value={serial} onChange={(event) => setSerial(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void findSerial(); }} />
-          <button className="btn-primary btn-md" disabled={serialLoading} onClick={() => void findSerial()}>{serialLoading ? 'Searching...' : 'Find Serial / IMEI'}</button>
+          <input placeholder="Search IMEI / Serial / barcode" value={serial} onChange={(event) => setSerial(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void findSerial(serial.trim(), true); }} />
+          <button className="btn-primary btn-md" disabled={serialLoading} onClick={() => void findSerial(serial.trim(), true)}>{serialLoading ? 'Searching...' : 'Find Serial / IMEI'}</button>
         </div>
         {serialRows.length > 0 && (
           <div className="unit-print-toolbar">
@@ -378,7 +589,14 @@ export function StockMovements({ isAdmin = false, onError }: Props) {
                       onChange={() => toggleSerial(row)}
                     />
                   )}
-                  <span>{row.serial_number} | {row.item_code} | {row.description}</span>
+                  <span>
+                    <b className="rp-mono">{row.serial_number}</b> | {row.item_code} | {row.description}
+                    {row.purchase_date ? ` · Purchased ${row.purchase_date}` : ''}
+                    {row.purchase_invoice_no ? ` (${row.purchase_invoice_no})` : ''}
+                    {row.sale_invoice_no ? ` · Sold to ${row.customer_name || 'Walk-in'} (${row.sale_invoice_no})` : ''}
+                    {row.warranty_status ? ` · Warranty: ${row.warranty_status}` : ''}
+                    {isAdmin && row.buy_cost != null ? ` · Cost Rs. ${money(row.buy_cost)}` : ''}
+                  </span>
                 </span>
                 <span className="unit-row-actions">
                   <b>{row.status || '-'}</b>

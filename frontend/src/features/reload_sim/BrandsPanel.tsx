@@ -56,22 +56,25 @@ export function BrandsPanel({ canManage }: Props) {
   useEffect(() => {
     if (!canManage) return;
     let alive = true;
-    setLoading(true);
-    setLoadError('');
-    api<ReloadSimBrand[]>(
-      `/reload-sim/brands?q=${encodeURIComponent(search.trim())}&include_inactive=true`,
-    )
-      .then((data) => {
-        if (alive) setRows(Array.isArray(data) ? data : []);
-      })
-      .catch((err) => {
-        if (alive) setLoadError((err as Error).message || 'Could not load brands.');
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
+    const timer = window.setTimeout(() => {
+      setLoading(true);
+      setLoadError('');
+      api<ReloadSimBrand[]>(
+        `/reload-sim/brands?q=${encodeURIComponent(search.trim())}&include_inactive=true`,
+      )
+        .then((data) => {
+          if (alive) setRows(Array.isArray(data) ? data : []);
+        })
+        .catch((err) => {
+          if (alive) setLoadError((err as Error).message || 'Could not load brands.');
+        })
+        .finally(() => {
+          if (alive) setLoading(false);
+        });
+    }, search.trim() ? 300 : 0);
     return () => {
       alive = false;
+      window.clearTimeout(timer);
     };
   }, [canManage, search, reloadKey]);
 

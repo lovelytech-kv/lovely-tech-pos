@@ -7,10 +7,14 @@ import re
 class WarrantyCalculationError(ValueError):
     pass
 
+CHECKING_ONLY_DAYS = 7
+
 def calculate_expiry(start: date, warranty_type: str, duration_value: int | None = None, custom_rule: str | None = None) -> date | None:
     kind = (warranty_type or '').strip().upper()
-    if kind in {'NONE', 'NO WARRANTY', 'CHECKING ONLY', 'CHECKING'}:
+    if kind in {'NONE', 'NO WARRANTY'}:
         return None
+    if kind in {'CHECKING ONLY', 'CHECKING'}:
+        return start + timedelta(days=CHECKING_ONLY_DAYS)
     if kind in {'DAY','DAYS'}:
         if duration_value is None or duration_value < 0: raise WarrantyCalculationError('Warranty duration is required')
         return start + timedelta(days=duration_value)
@@ -35,8 +39,13 @@ def warranty_status(start: date, expiry: date | None, today: date, warranty_type
     kind = (warranty_type or '').strip().upper()
     if kind in {'NONE', 'NO WARRANTY'}:
         return 'NONE'
+    if kind in {'CHECKING ONLY', 'CHECKING'}:
+        effective_expiry = expiry if expiry is not None else (start + timedelta(days=CHECKING_ONLY_DAYS))
+        if today < start:
+            return 'NOT_STARTED'
+        return 'ACTIVE' if today <= effective_expiry else 'EXPIRED'
     if expiry is None:
-        return 'CHECKING_ONLY' if start <= today else 'NOT_STARTED'
+        return 'ACTIVE' if start <= today else 'NOT_STARTED'
     if today < start: return 'NOT_STARTED'
     if today <= expiry: return 'ACTIVE'
     return 'EXPIRED'

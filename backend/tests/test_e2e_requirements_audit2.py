@@ -144,7 +144,8 @@ def test_day_end_needs_reason_and_reopen_is_admin_reauth_only(ctx):
     c = ctx["c"]
     st = _ensure_day(ctx)
     sid, ver = st["day_session_id"], st["version"]
-    bad = c.post(f"{API}/day/{sid}/end", headers=ctx["C"], json={"version": ver, "actual_cash": "0", "denominations": {}, "reason": ""})
+    # Chunk 16o Fix 7: reason is optional; cashier still MUST provide actual_cash count
+    bad = c.post(f"{API}/day/{sid}/end", headers=ctx["C"], json={"version": ver, "actual_cash": None, "reason": ""})
     assert bad.status_code in (400, 422)
     assert c.post(f"{API}/day/reopen", headers=ctx["C"], json={"start": date.today().isoformat(), "end": date.today().isoformat()}).status_code in (400, 401, 403)
 

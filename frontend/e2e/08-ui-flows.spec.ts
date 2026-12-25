@@ -176,20 +176,13 @@ test('browser: create a repair and attach a FIFO part from the Repairs workspace
   await expect(drawer.getByText(/^REPAIR REP-/)).toBeVisible();
 
   const detailCard = drawer.locator('.detail-card');
-  await detailCard.getByPlaceholder('Search part / barcode / item code').fill(part.item_code);
-  await detailCard.getByRole('button', { name: 'Find Part' }).click();
-  const partSelect = detailCard.getByLabel('Part item');
-  await expect(partSelect.locator('option').filter({ hasText: part.description })).toHaveCount(1);
-  const partValue = await partSelect.locator('option').evaluateAll(
-    (options, code) => {
-      const match = options.find((option) => (option.textContent || '').includes(String(code)));
-      return match ? (match as HTMLOptionElement).value : '';
-    },
-    part.item_code,
-  );
-  expect(partValue).toBeTruthy();
-  await partSelect.selectOption(partValue);
-  await detailCard.getByPlaceholder('Customer charge').fill('1500');
+  const partSearch = detailCard.getByLabel('Search repair part');
+  await partSearch.click();
+  await partSearch.fill(part.item_code);
+  const partOption = detailCard.getByRole('option').filter({ hasText: part.description });
+  await expect(partOption).toHaveCount(1);
+  await partOption.click();
+  await detailCard.getByLabel('Customer charge').fill('1500');
 
   const partResponsePromise = page.waitForResponse(
     (response) =>

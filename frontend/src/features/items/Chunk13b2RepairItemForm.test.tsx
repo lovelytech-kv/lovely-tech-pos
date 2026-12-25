@@ -70,9 +70,9 @@ describe('Chunk 13b-2 — Repair item form and category separation', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Repair Item' }));
 
-    // POS-only fields disappear for REPAIR.
+    // POS-only fields disappear for REPAIR; Sale price stays optional at the bottom (Chunk 16o Fix 1).
     expect(screen.queryByLabelText(/Item name/)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/Sale price/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Sale price.*optional/i)).toBeInTheDocument();
     expect(screen.queryByLabelText(/Barcode/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Low stock alert/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Brand')).not.toBeInTheDocument();
@@ -134,11 +134,12 @@ describe('Chunk 13b-2 — Repair item form and category separation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Repair Item' }));
     await screen.findByText('Switching item kind will clear incompatible fields. Continue?');
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await waitFor(() => expect(screen.queryByLabelText(/Sale price/)).not.toBeInTheDocument());
+    // Chunk 16o Fix 1: REPAIR items now keep an optional sale price field at the bottom
+    await waitFor(() => expect(screen.getByLabelText(/Sale price/i)).toBeInTheDocument());
+    expect((screen.getByLabelText(/Sale price/i) as HTMLInputElement).value).toBe('250');
 
-    // Switching back to POS shows the cleared POS fields again.
+    // Switching back to POS shows the cleared Brand field again.
     fireEvent.click(screen.getByRole('button', { name: 'POS Item' }));
-    expect((screen.getByLabelText(/Sale price/) as HTMLInputElement).value).toBe('');
     expect((screen.getByLabelText('Brand') as HTMLInputElement).value).toBe('');
   });
 

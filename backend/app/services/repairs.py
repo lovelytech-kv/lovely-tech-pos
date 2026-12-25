@@ -5,7 +5,7 @@ import json
 import re
 import uuid
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 
 from sqlalchemy import select, func
@@ -17,7 +17,7 @@ from app.core.time import today_local
 from app.fifo.engine import FifoEngine
 from app.models.inventory import DamageLossRecord, FifoAllocation, PurchaseLot, SerializedUnit, StockMovement
 from app.models.master import Item, User
-from app.models.sales import Repair, RepairConsumable, RepairPart, RepairPayment, RepairWarranty
+from app.models.sales import Repair, RepairConsumable, RepairPart, RepairPayment, RepairServiceItem, RepairWarranty, RepairWarrantyClaim
 from app.models.security import AuditLog, DocumentEvent, IdempotencyKey
 from app.services.numbering import NumberingService
 from app.services.unit_tracking import fifo_next_lot_id
@@ -30,7 +30,7 @@ from app.services.ledger import (
     build_repair_payment_movements,
     post_ledger_entries,
 )
-from app.services.warranty_calculator import calculate_expiry, WarrantyCalculationError
+from app.services.warranty_calculator import calculate_expiry, WarrantyCalculationError, CHECKING_ONLY_DAYS
 
 CENT = Decimal("0.01")
 ZERO = Decimal("0")
@@ -269,6 +269,10 @@ class RepairService:
             "repair_invoice_ref": repair.repair_invoice_ref, "description_amount": repair.description_amount,
             "customer_notified_at": repair.customer_notified_at,
             "return_reason": repair.return_reason,
+            "is_quick_repair": bool(getattr(repair, "is_quick_repair", False)),
+            "quick_service_name": getattr(repair, "quick_service_name", None),
+            "quick_service_type": getattr(repair, "quick_service_type", None),
+            "advance_paid": self.advance_paid_net(repair.id, branch_id),
             "outstanding": self.outstanding(repair.id, branch_id),
             "parts": [{"id": str(x.id), "item_id": str(x.item_id), "item_code": part_items[x.item_id].item_code if x.item_id in part_items else None, "description": part_items[x.item_id].description if x.item_id in part_items else None, "quantity": x.quantity, "charge_amount": x.charge_amount, "fifo_cost": x.fifo_cost if include_costs else None, "status": x.status, "notes": x.notes, "serialized_unit_id": str(x.serialized_unit_id) if x.serialized_unit_id else None, "serial_number": part_units[x.serialized_unit_id].serial_number if x.serialized_unit_id and x.serialized_unit_id in part_units else None} for x in parts],
             "consumables": [{"id": str(x.id), "item_id": str(x.item_id), "item_code": part_items[x.item_id].item_code if x.item_id in part_items else None, "description": part_items[x.item_id].description if x.item_id in part_items else None, "quantity": x.quantity, "fifo_cost": x.fifo_cost if include_costs else None, "notes": x.notes, "created_by": str(x.created_by), "created_at": x.created_at} for x in consumables],
@@ -574,6 +578,14 @@ class RepairService:
         post_ledger_entries(self.session, build_repair_delivered_movements(repair, imported_parts))
         return repair, False
 
+    def advance_paid_net(self, repair_id: uuid.UUID, branch_id: uuid.UUID) -> Decimal:
+        repair = self.session.scalar(select(Repair).where(Repair.id == repair_id, Repair.branch_id == branch_id))
+        if repair is None: raise RepairValidationError("Repair not found")
+        paid = self.session.scalar(select(func.coalesce(func.sum(RepairPayment.amount), 0)).where(RepairPayment.repair_id == repair_id, RepairPayment.payment_type == "RECEIPT")) or 0
+        reversed_amount = self.session.scalar(select(func.coalesce(func.sum(RepairPayment.amount), 0)).where(RepairPayment.repair_id == repair_id, RepairPayment.payment_type == "REVERSAL")) or 0
+        net = self.money(Decimal(paid) + Decimal(reversed_amount))  # reversals are negative
+        return net if net > ZERO else ZERO
+
     def outstanding(self, repair_id: uuid.UUID, branch_id: uuid.UUID) -> Decimal:
         repair = self.session.scalar(select(Repair).where(Repair.id == repair_id, Repair.branch_id == branch_id))
         if repair is None: raise RepairValidationError("Repair not found")
@@ -599,18 +611,22 @@ class RepairService:
     def _apply_handover_warranty(self, repair: Repair, start: date, warranty_period: str | None) -> None:
         raw_period = warranty_period if warranty_period is not None else repair.warranty_period
         period = (raw_period or "").strip()
-        if not period or period.upper() in {"NONE", "NO WARRANTY", "CHECKING ONLY"}:
+        if not period or period.upper() in {"NONE", "NO WARRANTY"}:
             if warranty_period is not None:
-                repair.warranty_period = "NONE" if period.upper() in {"", "NONE", "NO WARRANTY"} else period
+                repair.warranty_period = "NONE"
             return
-        m = re.fullmatch(r"(\d+)\s*(DAY|DAYS|MONTH|MONTHS|YEAR|YEARS)", period, re.I)
-        if not m:
-            raise RepairValidationError("Unsupported repair warranty period")
-        try:
-            expiry = calculate_expiry(start, m.group(2), int(m.group(1)))
-        except WarrantyCalculationError as exc:
-            raise RepairValidationError(str(exc))
-        repair.warranty_period = period.upper()
+        if period.upper() in {"CHECKING ONLY", "CHECKING"}:
+            repair.warranty_period = "CHECKING ONLY"
+            expiry = start + timedelta(days=CHECKING_ONLY_DAYS)
+        else:
+            m = re.fullmatch(r"(\d+)\s*(DAY|DAYS|MONTH|MONTHS|YEAR|YEARS)", period, re.I)
+            if not m:
+                raise RepairValidationError("Unsupported repair warranty period")
+            try:
+                expiry = calculate_expiry(start, m.group(2), int(m.group(1)))
+            except WarrantyCalculationError as exc:
+                raise RepairValidationError(str(exc))
+            repair.warranty_period = period.upper()
         existing = self.session.scalar(select(RepairWarranty).where(RepairWarranty.repair_id == repair.id).with_for_update())
         if existing is None:
             self.session.add(RepairWarranty(repair_id=repair.id, start_date=start, expiry_date=expiry, warranty_period=repair.warranty_period, status="ACTIVE"))
@@ -647,10 +663,23 @@ class RepairService:
         post_ledger_entries(self.session, build_repair_delivered_movements(repair, parts))
         return repair
 
-    def handover_returned(self, repair_id: uuid.UUID, branch_id: uuid.UUID, actor_user_id: uuid.UUID, *, version: int | None = None, hand_over_date: date | None = None) -> Repair:
+    def handover_returned(
+        self,
+        repair_id: uuid.UUID,
+        branch_id: uuid.UUID,
+        actor_user_id: uuid.UUID,
+        *,
+        version: int | None = None,
+        hand_over_date: date | None = None,
+        refund_amount: Decimal | None = None,
+        refund_method: str | None = None,
+        refund_reference: str | None = None,
+    ) -> Repair:
         """Complete handover of a RETURNED TO CUSTOMER (unrepairable) device.
 
-        Records hand_over_date only: NO payment, NO warranty, NO stock movement.
+        Records hand_over_date and optional advance refund (partial or full).
+        CASH refund posts CASH_OUT + DRAWER_OUT (reduces expected drawer cash).
+        CARD/ONLINE refund posts NON_CASH_OUT only.
         """
         repair = self.session.scalar(select(Repair).where(Repair.id == repair_id, Repair.branch_id == branch_id).with_for_update())
         if repair is None:
@@ -659,12 +688,246 @@ class RepairService:
             raise RepairValidationError("Repair changed; reload before editing")
         if repair.status != "RETURNED TO CUSTOMER":
             raise RepairValidationError("Only RETURNED TO CUSTOMER repairs can use returned handover")
+        now = datetime.now(timezone.utc)
+        net_advance = self.advance_paid_net(repair.id, branch_id)
+        refund_val = self.money(refund_amount) if refund_amount is not None else ZERO
+        if refund_val < ZERO:
+            raise RepairValidationError("Refund amount cannot be negative")
+        refund_payment = None
+        if refund_val > ZERO:
+            if refund_val > net_advance:
+                raise RepairValidationError(
+                    f"Refund amount Rs. {refund_val} cannot exceed advance paid Rs. {net_advance}"
+                )
+            method = (refund_method or "CASH").strip().upper()
+            if method not in self.PAYMENT_METHODS:
+                raise RepairValidationError("Unsupported refund payment method")
+            clean_ref = (refund_reference or "").strip() or f"Advance refund ({repair.repair_no})"
+            refund_payment = RepairPayment(
+                repair_id=repair.id,
+                payment_method=method,
+                amount=-refund_val,
+                payment_datetime=now,
+                reference=clean_ref,
+                proof_reference=clean_ref,
+                proof_no=NumberingService.next_number(self.session, "REC", str(branch_id)),
+                payment_type="REVERSAL",
+                reversal_of_id=None,
+            )
+            self.session.add(refund_payment)
+            self.session.flush()
+            post_ledger_entries(self.session, build_repair_payment_movements(refund_payment))
+            self._audit(branch_id, actor_user_id, "REPAIR_ADVANCE_REFUNDED", repair, now, {
+                "refund_amount": str(refund_val),
+                "refund_method": method,
+                "refund_reference": clean_ref,
+                "proof_no": refund_payment.proof_no,
+                "advance_before": str(net_advance),
+                "advance_remaining": str(self.money(net_advance - refund_val)),
+            })
+
         repair.hand_over_date = hand_over_date or repair.hand_over_date or today_local()
         repair.warranty_period = "NONE"
         repair.version += 1
-        self._audit(branch_id, actor_user_id, "REPAIR_RETURN_HANDOVER", repair, datetime.now(timezone.utc), {
+        self._audit(branch_id, actor_user_id, "REPAIR_RETURN_HANDOVER", repair, now, {
             "hand_over_date": repair.hand_over_date.isoformat() if repair.hand_over_date else None,
             "warranty_period": "NONE",
+            "refund_amount": str(refund_val) if refund_val > ZERO else "0.00",
+            "refund_method": refund_payment.payment_method if refund_payment else None,
+        })
+        self.session.flush()
+        return repair
+
+    def create_quick_repair(
+        self,
+        *,
+        branch_id: uuid.UUID,
+        actor_user_id: uuid.UUID,
+        service_date: date | None = None,
+        device: str | None = None,
+        service_id: uuid.UUID | None = None,
+        service_name: str | None = None,
+        service_type: str,
+        amount: Decimal,
+        payment_method: str = "CASH",
+        notes: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> Repair:
+        """Chunk 16o Fix 8 — create and immediately complete a Quick Repair."""
+        stype = (service_type or "").strip().upper()
+        if stype not in {"SOFTWARE", "HARDWARE"}:
+            raise RepairValidationError("Service type must be SOFTWARE or HARDWARE")
+        method = (payment_method or "CASH").strip().upper()
+        if method not in self.PAYMENT_METHODS:
+            raise RepairValidationError("Unsupported payment method")
+        amt = self.money(amount)
+        if amt <= ZERO:
+            raise RepairValidationError("Amount must be greater than zero")
+
+        if idempotency_key:
+            existing_pay = self.session.scalar(
+                select(RepairPayment).where(RepairPayment.idempotency_key == idempotency_key)
+            )
+            if existing_pay is not None:
+                existing_repair = self.session.get(Repair, existing_pay.repair_id)
+                if existing_repair is not None:
+                    return existing_repair
+
+        svc = None
+        final_service_name = (service_name or "").strip()
+        if service_id is not None:
+            svc = self.session.scalar(
+                select(RepairServiceItem).where(
+                    RepairServiceItem.id == service_id,
+                    RepairServiceItem.branch_id == branch_id,
+                )
+            )
+            if svc is None:
+                raise RepairValidationError("Selected quick repair service not found")
+            if not final_service_name:
+                final_service_name = svc.name
+        if not final_service_name:
+            raise RepairValidationError("Repair or Service name is required")
+
+        # Auto-add new service name into catalog if it doesn't exist yet.
+        if svc is None:
+            svc = self.session.scalar(
+                select(RepairServiceItem).where(
+                    RepairServiceItem.branch_id == branch_id,
+                    func.lower(RepairServiceItem.name) == final_service_name.lower(),
+                )
+            )
+            if svc is None:
+                svc = RepairServiceItem(
+                    branch_id=branch_id,
+                    name=final_service_name,
+                    service_type=stype,
+                    default_amount=amt,
+                    is_active=True,
+                )
+                self.session.add(svc)
+                self.session.flush()
+
+        svc_date = service_date or today_local()
+        now_utc = datetime.now(timezone.utc)
+        # If dated today, keep actual current timestamp so day bounds match; otherwise noon UTC on svc_date.
+        when = now_utc if svc_date == today_local() else datetime(svc_date.year, svc_date.month, svc_date.day, 12, 0, tzinfo=timezone.utc)
+        device_text = (device or "").strip() or None
+        repair = Repair(
+            branch_id=branch_id,
+            repair_no=NumberingService.next_number(self.session, "REP", str(branch_id)),
+            status="DELIVERED",
+            model=device_text,
+            date_in=when,
+            hand_over_date=svc_date,
+            reported_fault=f"[{stype}] {final_service_name}",
+            description_amount=final_service_name,
+            advance_payment=ZERO,
+            total_amount=amt,
+            labour_amount=amt,
+            final_amount=amt,
+            warranty_period="NONE",
+            notes=(notes or "").strip() or None,
+            is_quick_repair=True,
+            quick_service_id=svc.id,
+            quick_service_name=final_service_name,
+            quick_service_type=stype,
+        )
+        self.session.add(repair)
+        self.session.flush()
+
+        pay = RepairPayment(
+            repair_id=repair.id,
+            payment_method=method,
+            amount=amt,
+            payment_datetime=when,
+            reference=f"Quick repair: {final_service_name}",
+            proof_reference=repair.repair_no,
+            proof_no=NumberingService.next_number(self.session, "REC", str(branch_id)),
+            payment_type="RECEIPT",
+            idempotency_key=idempotency_key,
+        )
+        self.session.add(pay)
+        self.session.flush()
+
+        self._audit(branch_id, actor_user_id, "REPAIR_QUICK_CREATED", repair, when, {
+            "repair_no": repair.repair_no,
+            "service_name": final_service_name,
+            "service_type": stype,
+            "device": device_text,
+            "amount": str(amt),
+            "payment_method": method,
+            "service_date": svc_date.isoformat(),
+        })
+        post_ledger_entries(self.session, build_repair_payment_movements(pay))
+        post_ledger_entries(self.session, build_repair_delivered_movements(repair, []))
+        self.session.flush()
+        return repair
+
+    def void_quick_repair(
+        self,
+        *,
+        repair_id: uuid.UUID,
+        branch_id: uuid.UUID,
+        admin_user_id: uuid.UUID,
+        reason: str,
+        version: int | None = None,
+    ) -> Repair:
+        """Chunk 16o Fix 8 — Admin-only void of a Quick Repair with payment reversal."""
+        cleaned = (reason or "").strip()
+        if not cleaned:
+            raise RepairValidationError("Void reason is required")
+        repair = self.session.scalar(
+            select(Repair).where(Repair.id == repair_id, Repair.branch_id == branch_id).with_for_update()
+        )
+        if repair is None:
+            raise RepairValidationError("Repair not found")
+        if not getattr(repair, "is_quick_repair", False):
+            raise RepairValidationError("Only quick repairs can be voided with this action")
+        if version is not None and repair.version != version:
+            raise RepairValidationError("Repair changed; reload before editing")
+        if repair.status == "CANCELLED":
+            raise RepairValidationError("Quick repair is already voided")
+
+        now = datetime.now(timezone.utc)
+        receipts = list(
+            self.session.scalars(
+                select(RepairPayment)
+                .where(RepairPayment.repair_id == repair.id, RepairPayment.payment_type == "RECEIPT")
+                .with_for_update()
+            ).all()
+        )
+        for orig in receipts:
+            already_rev = self.session.scalar(
+                select(RepairPayment.id).where(RepairPayment.reversal_of_id == orig.id)
+            )
+            if already_rev is None:
+                rev = RepairPayment(
+                    repair_id=repair.id,
+                    payment_method=orig.payment_method,
+                    amount=-self.money(orig.amount),
+                    payment_datetime=now,
+                    reference=f"Void quick repair {repair.repair_no}: {cleaned}",
+                    proof_reference=orig.proof_no,
+                    proof_no=NumberingService.next_number(self.session, "REC", str(branch_id)),
+                    payment_type="REVERSAL",
+                    reversal_of_id=orig.id,
+                )
+                self.session.add(rev)
+                self.session.flush()
+                post_ledger_entries(self.session, build_repair_payment_movements(rev))
+
+        post_ledger_entries(
+            self.session,
+            build_repair_cancel_movements(repair, [], was_delivered=True, created_by=admin_user_id, occurred_at=now),
+        )
+        repair.status = "CANCELLED"
+        repair.notes = (f"{repair.notes}\n" if repair.notes else "") + f"Voided: {cleaned}"
+        repair.version += 1
+        self._audit(branch_id, admin_user_id, "REPAIR_QUICK_VOIDED", repair, now, {
+            "reason": cleaned,
+            "repair_no": repair.repair_no,
+            "amount_reversed": str(self.money(repair.final_amount or repair.total_amount)),
         })
         self.session.flush()
         return repair
@@ -773,6 +1036,39 @@ class RepairService:
             elif action == "REPAIR_RETURN_HANDOVER":
                 title = "Returned device handed over"
                 detail = f"Hand-over date: {after.get('hand_over_date') or 'recorded'}"
+                if after.get("refund_amount") and Decimal(str(after.get("refund_amount"))) > ZERO:
+                    detail += f" · Refund: Rs. {after.get('refund_amount')} ({after.get('refund_method') or 'CASH'})"
+            elif action == "REPAIR_ADVANCE_REFUNDED":
+                title = "Advance refunded"
+                detail = f"Rs. {after.get('refund_amount', '0')} via {after.get('refund_method', 'CASH')}"
+                if after.get("refund_reference"):
+                    detail += f" · {after.get('refund_reference')}"
+            elif action == "REPAIR_QUICK_CREATED":
+                title = "Quick repair completed"
+                detail = f"{after.get('service_type', '')} · {after.get('service_name', '')} · Rs. {after.get('amount', '0')} ({after.get('payment_method', '')})"
+            elif action == "REPAIR_QUICK_VOIDED":
+                title = "Quick repair voided"
+                detail = after.get("reason")
+            elif action == "REPAIR_WARRANTY_CLAIM_CREATED":
+                title = f"Warranty claim created ({after.get('claim_no', '')})"
+                detail = after.get("reported_issue")
+            elif action == "REPAIR_WARRANTY_CLAIM_REPLACED":
+                title = f"Warranty claim replaced from stock ({after.get('claim_no', '')})"
+                detail = f"{after.get('item_code', '')} × {after.get('quantity', '1')}"
+                if after.get("replacement_charge") and Decimal(str(after.get("replacement_charge"))) > ZERO:
+                    detail += f" · Charge Rs. {after.get('replacement_charge')}"
+            elif action == "REPAIR_WARRANTY_CLAIM_DAMAGE_LOSS":
+                title = f"Warranty claim written off as shop loss ({after.get('claim_no', '')})"
+                detail = row.reason
+            elif action == "REPAIR_WARRANTY_CLAIM_SENT_TO_SUPPLIER":
+                title = f"Warranty claim sent to supplier ({after.get('claim_no', '')})"
+                detail = " · ".join(str(x) for x in (after.get("supplier_name"), after.get("supplier_ref")) if x) or row.reason
+            elif action == "REPAIR_WARRANTY_CLAIM_SUPPLIER_RETURNED":
+                title = f"Supplier returned replacement ({after.get('claim_no', '')})"
+                detail = f"{after.get('item_code', '')} × {after.get('quantity', '1')}"
+            elif action == "REPAIR_WARRANTY_CLAIM_REJECTED":
+                title = f"Warranty claim rejected ({after.get('claim_no', '')})"
+                detail = after.get("reason") or row.reason
             elif action == "REPAIR_FINALIZED":
                 title = "Final amounts updated"
                 detail = f"Final: Rs. {after.get('final_amount', '0')} (Labour: Rs. {after.get('labour_amount', '0')})"

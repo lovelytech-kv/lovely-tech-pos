@@ -120,14 +120,23 @@ async function openRepairWithParts(isAdmin = true) {
   await screen.findByText('REP-000001');
   fireEvent.click(screen.getByText('REP-000001').closest('button') as HTMLElement);
   await screen.findByText('Parts used');
-  fireEvent.change(screen.getByPlaceholderText('Search part / barcode / item code'), { target: { value: 'part' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Find Part' }));
-  await waitFor(() => expect(screen.getByLabelText('Part item')).toBeInTheDocument());
-  await waitFor(() => expect(screen.getByLabelText('Part item').querySelectorAll('option').length).toBeGreaterThan(1));
+  const searchInput = screen.getByLabelText('Search repair part');
+  fireEvent.focus(searchInput);
+  fireEvent.change(searchInput, { target: { value: 'part' } });
+  await waitFor(() => expect(screen.getByRole('option', { name: /PART-1/i })).toBeInTheDocument(), { timeout: 2000 });
 }
 
 function selectPart(value: string) {
-  fireEvent.change(screen.getByLabelText('Part item'), { target: { value } });
+  const options = screen.getAllByRole('option');
+  const labelMap: Record<string, string> = {
+    'part-iu': 'PART-1',
+    'part-imei': 'PART-2',
+    'part-qf': 'PART-3',
+  };
+  const match = labelMap[value] ?? value;
+  const target = options.find((el) => el.textContent?.includes(match));
+  if (!target) throw new Error(`Part option not found for ${value}`);
+  fireEvent.mouseDown(target);
 }
 
 function pickerRow(code: string): HTMLElement {
