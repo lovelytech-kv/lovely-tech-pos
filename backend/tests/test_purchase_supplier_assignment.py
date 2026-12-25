@@ -17,33 +17,33 @@ def test_purchase_service_accepts_supplier_id():
     content = service_code.read_text()
     
     assert "supplier_id: uuid.UUID | None = None" in content
-    assert "supplier_id=supplier_id if admin_side else None" in content
+    assert "supplier_id=supplier_id if supplier_allowed else None" in content
 
 
 def test_supplier_assignment_is_admin_only():
-    """Supplier assignment should be Admin-only."""
+    """Supplier assignment requires PURCHASE_SUPPLIER_VIEW (Admin default ON, Cashier OFF)."""
     service_code = Path(__file__).parents[1] / "app" / "services" / "purchases.py"
     content = service_code.read_text()
-    
-    assert "if not admin_side:" in content
-    assert 'raise ValueError("Supplier assignment is Admin-only")' in content
+
+    assert "if not supplier_allowed:" in content
+    assert 'raise ValueError("Supplier assignment requires PURCHASE_SUPPLIER_VIEW permission")' in content
 
 
 def test_purchase_route_enforces_admin_for_supplier():
-    """Purchase route should only pass supplier_id for Admin users."""
+    """Purchase route passes supplier_id only when caller has PURCHASE_SUPPLIER_VIEW (or is Admin)."""
     route_code = Path(__file__).parents[1] / "app" / "api" / "routes" / "purchases.py"
     content = route_code.read_text()
-    
-    assert 'supplier_id=payload.supplier_id if user.role.code.upper() == "ADMIN" else None' in content
+
+    assert "supplier_id=payload.supplier_id if can_view_supplier else None" in content
 
 
 def test_purchase_history_includes_supplier():
-    """Purchase history should include supplier information."""
+    """Purchase history includes supplier information gated by PURCHASE_SUPPLIER_VIEW."""
     route_code = Path(__file__).parents[1] / "app" / "api" / "routes" / "purchases.py"
     content = route_code.read_text()
-    
+
     assert ".outerjoin(Supplier, Supplier.id == Purchase.supplier_id)" in content
-    assert "supplier_name=s.name if s else None" in content
+    assert "supplier_name=(s.name if s else None) if can_view_supplier else None" in content
 
 
 def test_supplier_assignment_is_audited():

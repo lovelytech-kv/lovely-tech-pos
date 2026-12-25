@@ -112,8 +112,8 @@ describe('Chunk 15b-1 — Critical UI fixes (bugs 55, 56, 57, 58, 60)', () => {
     );
     const refreshBtn = await screen.findByRole('button', { name: 'Refresh' });
     expect(refreshBtn).toHaveClass('btn-secondary', 'btn-sm');
-    expect(container.querySelector('.repair-split-full')).not.toBeNull();
-    expect(container.querySelector('.repair-card-grid')).not.toBeNull();
+    expect(container.querySelector('.repairs-master-detail')).toBeNull();
+    expect(container.querySelector('.repairs-list-full')).not.toBeNull();
   });
 
   it('BUG 60: Add New Item modal uses Portal, neutral placeholder, hidden low counter, red error border, disabled Save', async () => {

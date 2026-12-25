@@ -4,6 +4,8 @@ import { formatCurrency, formatQty, money, moneyAdd, moneySub, moneyTimesQty, mo
 import { DashboardLayout } from '../../layouts/DashboardLayout';
 import { RepairForm } from '../repairs/RepairForm';
 import { RepairWorkspace } from '../repairs/RepairWorkspace';
+import { RepairHistory } from '../repairs/RepairHistory';
+import { formatPhoneDisplay } from '../../utils/phone';
 import { Purchases } from '../purchases/Purchases';
 import { DayEnd } from '../finance/DayEnd';
 import { ReturnsWorkspace } from '../returns/ReturnsWorkspace';
@@ -13,7 +15,7 @@ import { CustomReports } from '../reports/CustomReports';
 import { ProfitSeparationPanel } from '../reports/ProfitSeparationPanel';
 import { AuditLogPanel } from '../reports/AuditLogPanel';
 import { SettingsPanel } from '../settings/SettingsPanel';
-import { fetchPosPreferences, readCachedPosPreferences, type PaymentMethodPref, type PosPreferences } from '../settings/posPreferences';
+import { fetchPosPreferences, readCachedPosPreferences, subscribePosPreferences, type PaymentMethodPref, type PosPreferences } from '../settings/posPreferences';
 import { HomeDashboard } from '../home/HomeDashboard';
 import { SalesHistory } from '../sales/SalesHistory';
 import { UserManagement } from '../users/UserManagement';
@@ -126,6 +128,8 @@ function buildGenericReprintHTML(r: any): string {
 export function POSHome({user,onLogout}:{user:User,onLogout:()=>void}) {
   const [tab,setTab]=useState('Dashboard'); const [error,setError]=useState('');
   const [purchasesNavStatus,setPurchasesNavStatus]=useState<'ALL'|'PENDING'>('ALL');
+  const [repairRefreshKey,setRepairRefreshKey]=useState(0);
+  const [lastCreatedRepairId,setLastCreatedRepairId]=useState('');
   const isAdmin=user.role.toUpperCase()==='ADMIN';
   const serverPermissions = useMyPermissions();
   const reloadSim = reloadSimAccess(user.role, serverPermissions);
@@ -172,7 +176,7 @@ export function POSHome({user,onLogout}:{user:User,onLogout:()=>void}) {
   }
   return <DashboardLayout user={user} activeKey={tab} onNavigate={navigate} onLogout={doLogout} serverPermissions={serverPermissions ?? []} headerActions={tab!=='Sales'&&<button type="button" className="app-header-action" onClick={()=>navigate('Sales')}>+ New Sale</button>}>
     {error&&<div className="error-banner" role="alert"><span>{error}</span><button className="error-dismiss" aria-label="Dismiss error" onClick={()=>setError('')}><Icon name="close-x" size={16} /></button></div>}
-    {tab==='Dashboard'&&<HomeDashboard user={user} onNavigate={navigate}/>} {tab==='Customers'&&<CustomersTab onError={setError}/>} {tab==='Items'&&<ItemsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Sales'&&<SalesTab isAdmin={isAdmin} onError={setError} onNavigate={setTab}/>} {tab==='SalesHistory'&&<SalesHistory isAdmin={isAdmin} onError={setError} onNavigate={setTab} user={user}/>} {tab==='Returns'&&<ReturnsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Repairs'&&<><RepairForm onError={setError} /><RepairWorkspace isAdmin={isAdmin} onError={setError}/></>} {tab==='Warranty'&&<WarrantyWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Stock'&&<StockMovements isAdmin={isAdmin} onError={setError}/>} {tab==='Purchases'&&<Purchases isAdmin={isAdmin} onError={setError} initialStatusFilter={purchasesNavStatus}/>} {tab==='Expenses'&&<ExpensesTab isAdmin={isAdmin} onError={setError}/>} {tab==='Cash/Day'&&<DayEnd isAdmin={isAdmin} onError={setError}/>} {tab==='ReloadSim'&&canViewReloadSim&&<ReloadSimWorkspace isAdmin={isAdmin} canAdd={canViewReloadSim} canEdit={canEditReloadSim} canManageBrands={canManageReloadBrands} onError={setError}/>} {tab==='Reports'&&<ReportsTab isAdmin={isAdmin} onError={setError}/>} {tab==='Documents'&&<DocumentsTab onError={setError}/>} {tab==='Settings'&&<SettingsPanel isAdmin={isAdmin} permissions={serverPermissions ?? []}/>} {tab==='Users'&&isAdmin&&<UserManagement isAdmin={isAdmin} onError={setError}/>} {tab==='Backup'&&isAdmin&&<BackupTab isAdmin={isAdmin} onError={setError} onNavigate={navigate}/>} {tab==='ErrorLogs'&&isAdmin&&<ErrorLogPanel onError={setError}/>}
+    {tab==='Dashboard'&&<HomeDashboard user={user} onNavigate={navigate}/>} {tab==='Customers'&&<CustomersTab onError={setError}/>} {tab==='Items'&&<ItemsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Sales'&&<SalesTab isAdmin={isAdmin} onError={setError} onNavigate={setTab}/>} {tab==='SalesHistory'&&<SalesHistory isAdmin={isAdmin} onError={setError} onNavigate={setTab} user={user}/>} {tab==='Returns'&&<ReturnsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Repairs'&&<><RepairForm onError={setError} onCreated={(created)=>{setLastCreatedRepairId(created?.repair_id||'');setRepairRefreshKey(k=>k+1);}} /><RepairWorkspace isAdmin={isAdmin} onError={setError} refreshKey={repairRefreshKey} selectedRepairId={lastCreatedRepairId}/></>} {tab==='RepairHistory'&&<RepairHistory onError={setError}/>} {tab==='Warranty'&&<WarrantyWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Stock'&&<StockMovements isAdmin={isAdmin} onError={setError}/>} {tab==='Purchases'&&<Purchases isAdmin={isAdmin} onError={setError} initialStatusFilter={purchasesNavStatus}/>} {tab==='Expenses'&&<ExpensesTab isAdmin={isAdmin} onError={setError}/>} {tab==='Cash/Day'&&<DayEnd isAdmin={isAdmin} onError={setError}/>} {tab==='ReloadSim'&&canViewReloadSim&&<ReloadSimWorkspace isAdmin={isAdmin} canAdd={canViewReloadSim} canEdit={canEditReloadSim} canManageBrands={canManageReloadBrands} onError={setError}/>} {tab==='Reports'&&<ReportsTab isAdmin={isAdmin} onError={setError}/>} {tab==='Documents'&&<DocumentsTab onError={setError}/>} {tab==='Settings'&&<SettingsPanel isAdmin={isAdmin} permissions={serverPermissions ?? []}/>} {tab==='Users'&&isAdmin&&<UserManagement isAdmin={isAdmin} onError={setError}/>} {tab==='Backup'&&isAdmin&&<BackupTab isAdmin={isAdmin} onError={setError} onNavigate={navigate}/>} {tab==='ErrorLogs'&&isAdmin&&<ErrorLogPanel onError={setError}/>}
   </DashboardLayout>;
 }
 
@@ -228,10 +232,37 @@ function buildCustomerTimeline(history: any): CustomerEvent[] {
     events.push({
       key: `repair-${x.repair_id}`,
       kind: 'REPAIR',
-      date: x.date,
+      date: x.date || x.date_in,
       title: x.repair_no,
-      subtitle: `Repair · ${String(x.status || '').replaceAll('_', ' ')}`,
-      amount: x.total,
+      subtitle: [
+        `Repair · ${String(x.status || '').replaceAll('_', ' ')}`,
+        x.repair_invoice_ref ? `Inv ${x.repair_invoice_ref}` : '',
+        [x.device_brand, x.model].filter(Boolean).join(' '),
+        x.match_type === 'SUGGESTED' ? 'Phone match' : '',
+      ].filter(Boolean).join(' · '),
+      amount: x.final_amount ?? x.total,
+      raw: x,
+    });
+  }
+  for (const x of history?.product_warranties || []) {
+    events.push({
+      key: `pw-${x.warranty_id}`,
+      kind: 'WARRANTY',
+      date: x.start_date,
+      title: x.warranty_no,
+      subtitle: [`Product Warranty`, x.description || x.item_code || '', x.status || ''].filter(Boolean).join(' · '),
+      amount: null,
+      raw: x,
+    });
+  }
+  for (const x of history?.repair_warranties || []) {
+    events.push({
+      key: `rw-${x.repair_warranty_id}`,
+      kind: 'WARRANTY',
+      date: x.start_date,
+      title: x.repair_no,
+      subtitle: [`Repair Warranty`, x.warranty_period || '', x.status || ''].filter(Boolean).join(' · '),
+      amount: null,
       raw: x,
     });
   }
@@ -279,64 +310,272 @@ function customerEventDetailRows(event: CustomerEvent): Array<[string, string]> 
 }
 
 export function CustomersTab({onError}:{onError:(x:string)=>void}){
-  const [q,setQ]=useState(''),[rows,setRows]=useState<any[]>([]),[selected,setSelected]=useState<any|null>(null),[history,setHistory]=useState<any|null>(null),[busy,setBusy]=useState(false),[loading,setLoading]=useState(false),[loaded,setLoaded]=useState(false),[lastQuery,setLastQuery]=useState(''),[selectedEvent,setSelectedEvent]=useState<CustomerEvent|null>(null);
+  const [q,setQ]=useState(''),[rows,setRows]=useState<any[]>([]),[selected,setSelected]=useState<any|null>(null),[newOpen,setNewOpen]=useState(false),[profile,setProfile]=useState<any|null>(null),[profileLoading,setProfileLoading]=useState(false),[profileTab,setProfileTab]=useState<'overview'|'sales'|'items'|'repairs'|'warranties'|'timeline'>('overview'),[itemFilter,setItemFilter]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(false),[loaded,setLoaded]=useState(false),[lastQuery,setLastQuery]=useState(''),[selectedEvent,setSelectedEvent]=useState<CustomerEvent|null>(null);
   const [form,setForm]=useState({name:'',contact_no:'',notes:'',version:0});
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const itemFilterAbortRef = useRef<AbortController | null>(null);
   async function search(termOverride?:string){
     const term=(termOverride!==undefined?termOverride:q).trim();
+    searchAbortRef.current?.abort();
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
     try{
       setLoading(true);
-      const result=await api<any[]>(`/customers?q=${encodeURIComponent(term)}`);
+      const result=await api<any[]>(`/customers?q=${encodeURIComponent(term)}&limit=50`, { signal: controller.signal });
+      if(controller.signal.aborted) return;
       setRows(Array.isArray(result)?result:[]);
       setLastQuery(term);
       setLoaded(true);
-    }catch(e){onError((e as Error).message)}
-    finally{setLoading(false)}
+    }catch(e){
+      if(controller.signal.aborted) return;
+      onError((e as Error).message);
+    }
+    finally{
+      if(!controller.signal.aborted) setLoading(false);
+    }
   }
-  useEffect(()=>{void search('')},[]);
-  function startNew(){setSelected(null);setForm({name:'',contact_no:'',notes:'',version:0});setHistory(null);setSelectedEvent(null)}
-  async function open(c:any){setSelected(c);setForm({name:c.name||'',contact_no:c.contact_no||'',notes:c.notes||'',version:Number(c.version||0)});setHistory(null);setSelectedEvent(null)}
-  async function save(){if(!selected)return;try{setBusy(true);const r=await api<any>(`/customers/${selected.customer_id}`,{method:'PUT',body:JSON.stringify(form)});setSelected(r);setRows(x=>x.map(c=>c.customer_id===r.customer_id?r:c));setForm({name:r.name||'',contact_no:r.contact_no||'',notes:r.notes||'',version:r.version});toast.success('Customer updated.')}catch(e){onError((e as Error).message)}finally{setBusy(false)}}
-  async function create(){try{setBusy(true);const r=await api<any>('/customers',{method:'POST',body:JSON.stringify({name:form.name||null,contact_no:form.contact_no||null,notes:form.notes||null})});await search(q);open(r);toast.success('Customer created.')}catch(e){onError((e as Error).message)}finally{setBusy(false)}}
-  async function loadHistory(){if(!selected)return;try{setHistory(await api<any>(`/customers/${selected.customer_id}/history`))}catch(e){onError((e as Error).message)}}
-  const timeline=history?buildCustomerTimeline(history):[];
+  // Live 300ms debounced search (no Enter / Search button needed)
+  useEffect(()=>{
+    const timer = window.setTimeout(()=>{ void search(q); }, q.trim() ? 300 : 0);
+    return ()=>{ window.clearTimeout(timer); searchAbortRef.current?.abort(); };
+  },[q]);
+  async function loadProfile(customerId: string, itemQ = ''){
+    itemFilterAbortRef.current?.abort();
+    const controller = new AbortController();
+    itemFilterAbortRef.current = controller;
+    try{
+      setProfileLoading(true);
+      const data = await api<any>(
+        itemQ.trim()
+          ? `/customers/${encodeURIComponent(customerId)}/profile?item_q=${encodeURIComponent(itemQ.trim())}`
+          : `/customers/${encodeURIComponent(customerId)}/profile`,
+        { signal: controller.signal },
+      );
+      if(!controller.signal.aborted) setProfile(data);
+    }catch(e){
+      if(!controller.signal.aborted) onError((e as Error).message);
+    }finally{
+      if(!controller.signal.aborted) setProfileLoading(false);
+    }
+  }
+  useEffect(()=>{
+    if(!selected || profileTab!=='items') return;
+    const timer = window.setTimeout(()=>{ void loadProfile(selected.customer_id, itemFilter); }, 300);
+    return ()=>{ window.clearTimeout(timer); itemFilterAbortRef.current?.abort(); };
+  },[itemFilter]);
+  useEffect(()=>{
+    if(!selected && !newOpen && !selectedEvent) return;
+    function onKeyDown(e: KeyboardEvent){
+      if(e.key !== 'Escape') return;
+      if(selectedEvent){ setSelectedEvent(null); return; }
+      if(newOpen){ setNewOpen(false); return; }
+      if(selected){ closeProfile(); }
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return ()=>document.removeEventListener('keydown', onKeyDown);
+  },[selected, newOpen, selectedEvent]);
+  function closeProfile(){
+    itemFilterAbortRef.current?.abort();
+    setSelected(null);
+    setProfile(null);
+    setSelectedEvent(null);
+    setItemFilter('');
+    setProfileTab('overview');
+  }
+  function startNew(){
+    setSelectedEvent(null);
+    setForm({name:'',contact_no:'',notes:'',version:0});
+    setNewOpen(true);
+  }
+  async function open(c:any){
+    setNewOpen(false);
+    setSelected(c);
+    setForm({name:c.name||'',contact_no:formatPhoneDisplay(c.contact_no,c.contact_no_normalized)||c.contact_no||'',notes:c.notes||'',version:Number(c.version||0)});
+    setProfile(null);
+    setSelectedEvent(null);
+    setItemFilter('');
+    setProfileTab('overview');
+    void loadProfile(c.customer_id);
+  }
+  async function save(){if(!selected)return;try{setBusy(true);const r=await api<any>(`/customers/${selected.customer_id}`,{method:'PUT',body:JSON.stringify(form)});setSelected(r);setRows(x=>x.map(c=>c.customer_id===r.customer_id?r:c));setForm({name:r.name||'',contact_no:formatPhoneDisplay(r.contact_no,r.contact_no_normalized)||r.contact_no||'',notes:r.notes||'',version:r.version});toast.success('Customer updated.');void loadProfile(r.customer_id,itemFilter);}catch(e){onError((e as Error).message)}finally{setBusy(false)}}
+  async function create(){try{setBusy(true);const r=await api<any>('/customers',{method:'POST',body:JSON.stringify({name:form.name||null,contact_no:form.contact_no||null,notes:form.notes||null})});setNewOpen(false);await search(q);void open(r);toast.success('Customer created.')}catch(e){onError((e as Error).message)}finally{setBusy(false)}}
+  const timeline=profile?buildCustomerTimeline(profile):[];
   const selectedMeta=selectedEvent?CUSTOMER_EVENT_META[selectedEvent.kind]:null;
   const canCreate=!busy&&(form.name.trim()!==''||form.contact_no.trim()!=='');
-  return <section className="split">
-    <div className="glass panel">
-      <div className="section-head"><div><span className="eyebrow">CUSTOMERS</span><h2>Directory</h2><p className="muted">History covers sales, returns, repairs, warranty claims and settlements.</p></div></div>
-      <div className="search-row"><input value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>e.key==='Enter'&&void search()} placeholder="Search by name or contact number" aria-label="Search customers"/>{q&&<button type="button" className="btn-ghost btn-md" onClick={()=>{setQ('');void search('')}}>Clear</button>}<button type="button" className="btn-primary btn-md" disabled={loading} onClick={()=>void search()}>{loading?'Finding…':'Find'}</button></div>
-      <div className="list-stack">{rows.map(c=><button type="button" className={`list-row customer-row${selected?.customer_id===c.customer_id?' is-selected':''}`} key={c.customer_id} onClick={()=>open(c)}><span><b>{c.name||'Unnamed customer'}</b><small>{c.contact_no||'No contact'} · Version {c.version}</small></span><span><Icon name="chevron-right" size={16} /></span></button>)}{loading&&rows.length===0&&<div className="empty-state"><b>Loading customers…</b><span className="muted">Fetching directory records.</span></div>}{!loading&&loaded&&rows.length===0&&<div className="empty-state"><b>{lastQuery?`No customers match "${lastQuery}"`:'No customers yet'}</b><span className="muted">{lastQuery?'Try a different name or contact number.':'Create a customer using the form on the right.'}</span></div>}</div>
-    </div>
-    <div className="glass panel">
-      <div className="section-head"><div><span className="eyebrow">PROFILE</span><h2>{selected?selected.name||selected.contact_no||'Customer':'New customer'}</h2></div><div className="button-row">{selected&&<button type="button" className="btn-ghost btn-sm" onClick={startNew}>New</button>}{selected&&<button type="button" className="btn-secondary btn-sm" onClick={loadHistory}>History</button>}</div></div>
-      <div className="form-grid compact"><input placeholder="Name" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/><input placeholder="Contact no." value={form.contact_no} onChange={e=>setForm({...form,contact_no:e.target.value})}/><textarea className="wide-field" placeholder="Notes" value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})}/></div>
-      <div className="customer-form-actions">{selected?<button type="button" className="btn-primary btn-md" disabled={busy} onClick={save}>Save Customer</button>:<button type="button" className="btn-primary btn-md" disabled={!canCreate} onClick={create}>Create Customer</button>}{!selected&&!canCreate&&!busy&&<small className="customer-form-hint">Enter a name or contact number to enable Create Customer.</small>}</div>
-      {selected&&<p className="muted">Optimistic lock version: {form.version}. A stale save is rejected by the backend.</p>}
-      {history&&<div className="history-card">
-        <h3>History</h3>
-        <div className="status-strip">
-          <div><span>Sales</span><b>{history.sales?.length||0}</b></div>
-          <div><span>Returns</span><b>{history.returns?.length||0}</b></div>
-          <div><span>Repairs</span><b>{history.repairs?.length||0}</b></div>
-          <div><span>Warranty</span><b>{history.warranty_claims?.length||0}</b></div>
-          <div><span>Settlements</span><b>{history.settlements?.length||0}</b></div>
+  const totals=profile?.totals;
+  return <section className="cust-directory-workspace">
+    <div className="glass panel cust-directory-shell">
+      <div className="rp-header">
+        <div className="rp-header-text">
+          <span className="rp-eyebrow">CUSTOMERS</span>
+          <h2>Directory</h2>
+          <p className="muted">Live search by name or phone (any Sri Lanka format). Click a customer to view full profile.</p>
         </div>
-        <h4>Unified timeline</h4>
-        {timeline.length===0?<p className="muted">No activity recorded for this customer yet.</p>:<div className="customer-timeline">{timeline.map(event=>{
-          const meta=CUSTOMER_EVENT_META[event.kind];
-          return <button type="button" className="timeline-row" key={event.key} onClick={()=>setSelectedEvent(event)} title={`Open ${meta.label.toLowerCase()} ${event.title}`}>
-            <span className="timeline-icon"><Icon name={meta.icon} size={16}/></span>
-            <span className="timeline-main">
-              <span className="timeline-title">{event.title}<span className="timeline-badge">{meta.label}</span></span>
-              <span className="timeline-meta">{event.subtitle}</span>
+        <div className="repairs-head-actions">
+          <span className="rp-count-pill">{rows.length} customer{rows.length===1?'':'s'}</span>
+          <button type="button" className="btn-primary btn-sm" onClick={startNew}>+ New Customer</button>
+        </div>
+      </div>
+
+      <div className="repairs-toolbar">
+        <div className="rp-search-wrap">
+          <Icon name="search" size={16} className="rp-search-icon" />
+          <input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search name or phone (077... / +94...)" aria-label="Search customers"/>
+        </div>
+        {q&&<button type="button" className="btn-ghost btn-sm" onClick={()=>setQ('')}>Clear</button>}
+      </div>
+
+      <div className="list-stack cust-directory-list">
+        {rows.map(c=>{
+          const isSelected=selected?.customer_id===c.customer_id;
+          return <button type="button" className={`list-row customer-row${isSelected?' is-selected glass-selected':''}`} key={c.customer_id} onClick={()=>void open(c)}>
+            <span className="cust-row-main">
+              <b>{c.name||'Unnamed customer'}</b>
+              <small>{formatPhoneDisplay(c.contact_no,c.contact_no_normalized)||'No contact'} · v{c.version}</small>
             </span>
-            {event.amount!==null&&<b className="timeline-amount">Rs. {money(event.amount)}</b>}
-            <Icon name="chevron-right" size={15}/>
+            <span className="cust-row-meta"><Icon name="chevron-right" size={16} /></span>
           </button>;
-        })}</div>}
-      </div>}
+        })}
+        {loading&&rows.length===0&&<div className="empty-state"><b>Loading customers…</b><span className="muted">Fetching directory records.</span></div>}
+        {!loading&&loaded&&rows.length===0&&<div className="empty-state"><b>{lastQuery?`No customers match "${lastQuery}"`:'No customers yet'}</b><span className="muted">{lastQuery?'Try a different name or contact number.':'Click "+ New Customer" to add your first customer.'}</span></div>}
+      </div>
     </div>
-    {selectedEvent&&selectedMeta&&<Modal role="dialog" ariaModal ariaLabel={`${selectedMeta.label} detail`} onBackdropClick={()=>setSelectedEvent(null)}>
+
+    {selected&&<Modal overlayClassName="modal-overlay drawer-overlay" zIndex={9990} role="dialog" ariaModal ariaLabel={`Customer profile: ${selected.name||formatPhoneDisplay(selected.contact_no,selected.contact_no_normalized)||'Customer'}`} onBackdropClick={closeProfile}>
+      <div className="drawer-card cust-drawer-card" onClick={e=>e.stopPropagation()}>
+        <div className="modal-header">
+          <div className="rp-detail-title-group">
+            <span className="rp-eyebrow">CUSTOMER PROFILE</span>
+            <div className="rp-detail-name-row">
+              <h3>{selected.name||formatPhoneDisplay(selected.contact_no,selected.contact_no_normalized)||'Customer'}</h3>
+            </div>
+            <p className="rp-detail-sub">
+              {formatPhoneDisplay(selected.contact_no,selected.contact_no_normalized)||'No contact'}
+              {profile?.customer?.created_at?` · Member since ${new Date(profile.customer.created_at).toLocaleDateString()}`:''}
+              {` · v${form.version}`}
+            </p>
+          </div>
+          <div className="rp-detail-head-actions">
+            <button type="button" className="btn-secondary btn-sm" disabled={profileLoading} onClick={()=>void loadProfile(selected.customer_id,itemFilter)}>
+              <Icon name="refresh" size={14} />
+              <span>{profileLoading?'Refreshing…':'Refresh'}</span>
+            </button>
+            <button type="button" className="modal-close" aria-label="Close customer profile" onClick={closeProfile}>
+              <Icon name="close-x" size={16} />
+            </button>
+          </div>
+        </div>
+
+        <div className="modal-body cust-drawer-body">
+          {totals&&<div className="cust-kpi-strip">
+            <div className="cust-kpi"><span>Total Spent</span><b>Rs. {money(totals.total_spent)}</b></div>
+            <div className="cust-kpi"><span>Outstanding Credit</span><b className={Number(totals.outstanding_credit)>0?'text-danger':''}>Rs. {money(totals.outstanding_credit)}</b></div>
+            <div className="cust-kpi"><span>Open Repairs</span><b>{totals.open_repairs_count||0}</b></div>
+            <div className="cust-kpi"><span>Last Visit</span><b>{totals.last_visit?new Date(totals.last_visit).toLocaleDateString():'—'}</b></div>
+          </div>}
+
+          <div className="cust-profile-tabs" role="tablist" aria-label="Customer profile sections">
+            {([
+              ['overview','Details'],
+              ['sales',`Purchases (${profile?.sales_total??0})`],
+              ['items',`Items (${profile?.purchased_items_total??0})`],
+              ['repairs',`Repairs (${profile?.repairs?.length??0})`],
+              ['warranties',`Warranties (${(profile?.product_warranties?.length??0)+(profile?.repair_warranties?.length??0)})`],
+              ['timeline',`Timeline (${timeline.length})`],
+            ] as const).map(([key,label])=><button key={key} type="button" role="tab" aria-selected={profileTab===key} className={`warranty-tab-btn${profileTab===key?' is-active':''}`} onClick={()=>setProfileTab(key)}>{label}</button>)}
+          </div>
+
+          {profileTab==='overview'&&<div className="rp-section-card">
+            <h4 className="rp-section-title">Edit customer details</h4>
+            <div className="cust-edit-grid">
+              <label className="rp-field">
+                <span>Name</span>
+                <input placeholder="Name" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/>
+              </label>
+              <label className="rp-field">
+                <span>Contact no.</span>
+                <input type="tel" placeholder="Contact no. (077 029 0008)" value={form.contact_no} onChange={e=>setForm({...form,contact_no:e.target.value})} onBlur={()=>{const fmt=formatPhoneDisplay(form.contact_no);if(fmt&&fmt!==form.contact_no)setForm(prev=>({...prev,contact_no:fmt}));}}/>
+              </label>
+              <label className="rp-field cust-edit-span-full">
+                <span>Notes</span>
+                <textarea rows={3} placeholder="Notes" value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})}/>
+              </label>
+            </div>
+            <div className="customer-form-actions"><button type="button" className="btn-primary btn-md" disabled={busy} onClick={save}>Save Customer</button></div>
+            <p className="muted" style={{margin:0}}>Optimistic lock version: {form.version}. Phone matching uses Sri Lanka normalization.</p>
+          </div>}
+
+          {profileTab==='sales'&&<div className="cust-section">
+            {(profile?.sales||[]).length===0?<p className="muted">No completed sales recorded.</p>:<div className="list-stack">{(profile.sales||[]).map((s:any)=><div className="stock-row" key={s.sale_id}><span><b>{s.invoice_no}</b>{s.manual_invoice_ref?` · ${s.manual_invoice_ref}`:''}<br/><small className="muted">{s.date?new Date(s.date).toLocaleString():'—'} · {s.payment_summary}</small></span><span style={{textAlign:'right'}}><b>Rs. {money(s.total)}</b><br/><small className={Number(s.balance)>0?'text-danger':'muted'}>{Number(s.balance)>0?`Bal Rs. ${money(s.balance)}`:'Paid'}</small></span></div>)}</div>}
+          </div>}
+
+          {profileTab==='items'&&<div className="cust-section">
+            <div className="search-row" style={{marginBottom:'0.75rem'}}><input value={itemFilter} onChange={e=>setItemFilter(e.target.value)} placeholder="Filter purchased items by name, code, invoice or IMEI..." aria-label="Filter purchased items"/></div>
+            {(profile?.purchased_items||[]).length===0?<p className="muted">No purchased items found.</p>:<div className="list-stack">{(profile.purchased_items||[]).map((it:any)=><div className="stock-row" key={it.sale_line_id}><span><b>{it.description}</b> <small className="muted">({it.item_code})</small>{it.serial_number&&<> · <span className="unit-code-chip">{it.serial_number}</span></>}<br/><small className="muted">{it.invoice_no} · {it.date?new Date(it.date).toLocaleDateString():'—'}</small></span><span style={{textAlign:'right'}}><b>Qty {formatQty(it.quantity)}</b><br/><small className="muted">Rs. {money(it.final_total)}</small></span></div>)}</div>}
+          </div>}
+
+          {profileTab==='repairs'&&<div className="cust-section">
+            {(profile?.repairs||[]).length===0?<p className="muted">No repairs linked or matched by phone.</p>:<div className="list-stack">{(profile.repairs||[]).map((r:any)=><div className="stock-row" key={r.repair_id}><span><b>{r.repair_no}</b>{r.repair_invoice_ref?` · ${r.repair_invoice_ref}`:''} <span className={`status-badge ${r.match_type==='LINKED'?'status-info':'status-warning'}`}>{r.match_type==='LINKED'?'Linked':'Phone Match'}</span><br/><small className="muted">{[r.device_brand,r.model].filter(Boolean).join(' ')||'Device'} {r.device_imei?`· IMEI ${r.device_imei}`:''} · {r.status}</small></span><span style={{textAlign:'right'}}><b>Rs. {money(r.final_amount??r.total)}</b><br/><small className="muted">{r.date_in?new Date(r.date_in).toLocaleDateString():'—'}</small></span></div>)}</div>}
+          </div>}
+
+          {profileTab==='warranties'&&<div className="cust-section">
+            <h4>Product Warranties</h4>
+            {(profile?.product_warranties||[]).length===0?<p className="muted">No product warranties.</p>:<div className="list-stack">{(profile.product_warranties||[]).map((w:any)=><div className="stock-row" key={w.warranty_id}><span><b>{w.warranty_no}</b> · {w.description||w.item_code||'Item'}<br/><small className="muted">{w.invoice_no}{w.serial_number?` · ${w.serial_number}`:''} · {w.start_date} → {w.expiry_date||'No expiry'}</small></span><span className={`status-badge ${w.status==='ACTIVE'?'status-success':w.status==='EXPIRED'?'status-danger':'status-neutral'}`}>{w.status}</span></div>)}</div>}
+            <h4 style={{marginTop:'1rem'}}>Repair Warranties</h4>
+            {(profile?.repair_warranties||[]).length===0?<p className="muted">No repair warranties.</p>:<div className="list-stack">{(profile.repair_warranties||[]).map((rw:any)=><div className="stock-row" key={rw.repair_warranty_id}><span><b>{rw.repair_no}</b>{rw.repair_invoice_ref?` · ${rw.repair_invoice_ref}`:''} · {[rw.device_brand,rw.model].filter(Boolean).join(' ')}<br/><small className="muted">{rw.warranty_period} · {rw.start_date} → {rw.expiry_date||'No expiry'}</small></span><span className={`status-badge ${rw.status==='ACTIVE'?'status-success':'status-danger'}`}>{rw.status}</span></div>)}</div>}
+            <h4 style={{marginTop:'1rem'}}>Warranty Claims</h4>
+            {(profile?.warranty_claims||[]).length===0?<p className="muted">No warranty claims.</p>:<div className="list-stack">{(profile.warranty_claims||[]).map((cl:any)=><div className="stock-row" key={cl.claim_id}><span><b>{cl.claim_no}</b> · {cl.invoice_no}<br/><small className="muted">{cl.decision||'—'} {cl.outcome?`· ${cl.outcome}`:''}</small></span><small className="muted">{cl.date?new Date(cl.date).toLocaleDateString():'—'}</small></div>)}</div>}
+          </div>}
+
+          {profileTab==='timeline'&&<div className="cust-section">
+            {timeline.length===0?<p className="muted">No activity recorded for this customer yet.</p>:<div className="customer-timeline">{timeline.map(event=>{
+              const meta=CUSTOMER_EVENT_META[event.kind];
+              return <button type="button" className="timeline-row" key={event.key} onClick={()=>setSelectedEvent(event)} title={`Open ${meta.label.toLowerCase()} ${event.title}`}>
+                <span className="timeline-icon"><Icon name={meta.icon} size={16}/></span>
+                <span className="timeline-main">
+                  <span className="timeline-title">{event.title}<span className="timeline-badge">{meta.label}</span></span>
+                  <span className="timeline-meta">{event.subtitle}</span>
+                </span>
+                {event.amount!==null&&<b className="timeline-amount">Rs. {money(event.amount)}</b>}
+                <Icon name="chevron-right" size={15}/>
+              </button>;
+            })}</div>}
+          </div>}
+        </div>
+
+        <div className="drawer-footer">
+          <button type="button" className="btn-ghost btn-md" onClick={closeProfile}>Close</button>
+        </div>
+      </div>
+    </Modal>}
+
+    {newOpen&&<Modal zIndex={9990} role="dialog" ariaModal ariaLabel="New Customer" onBackdropClick={()=>setNewOpen(false)}>
+      <div className="modal-card cust-new-modal" onClick={e=>e.stopPropagation()}>
+        <div className="modal-header">
+          <div className="rp-detail-title-group">
+            <span className="rp-eyebrow">NEW CUSTOMER</span>
+            <h3>New customer</h3>
+          </div>
+          <button type="button" className="modal-close" aria-label="Close new customer modal" onClick={()=>setNewOpen(false)}>
+            <Icon name="close-x" size={16} />
+          </button>
+        </div>
+        <div className="modal-body">
+          <div className="form-grid compact">
+            <input placeholder="Name" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/>
+            <input type="tel" placeholder="Contact no. (077 029 0008)" value={form.contact_no} onChange={e=>setForm({...form,contact_no:e.target.value})} onBlur={()=>{const fmt=formatPhoneDisplay(form.contact_no);if(fmt&&fmt!==form.contact_no)setForm(prev=>({...prev,contact_no:fmt}));}}/>
+            <textarea className="wide-field" placeholder="Notes" value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})}/>
+          </div>
+          {!canCreate&&!busy&&<small className="customer-form-hint">Enter a name or contact number to enable Create Customer.</small>}
+        </div>
+        <div className="modal-actions">
+          <button type="button" className="btn-ghost btn-md" onClick={()=>setNewOpen(false)} disabled={busy}>Cancel</button>
+          <button type="button" className="btn-primary btn-md" disabled={!canCreate} onClick={create}>{busy?'Creating…':'Create Customer'}</button>
+        </div>
+      </div>
+    </Modal>}
+
+    {selectedEvent&&selectedMeta&&<Modal zIndex={10010} role="dialog" ariaModal ariaLabel={`${selectedMeta.label} detail`} onBackdropClick={()=>setSelectedEvent(null)}>
       <div className="modal-card" onClick={e=>e.stopPropagation()}>
         <div className="modal-header">
           <h3>{selectedMeta.label} detail · {selectedEvent.title}</h3>
@@ -402,7 +641,18 @@ export function SalesTab({isAdmin,onError,onNavigate}:{isAdmin:boolean,onError:(
         }
       })
       .catch(() => { /* fallback to cached/default prefs when unavailable */ });
-    return () => { alive = false; };
+    const unsubscribe = subscribePosPreferences((next) => {
+      if (!alive) return;
+      setPosPrefs(next);
+      if (!paymentMethodTouchedRef.current) setPaymentMethod(next.default_payment_method);
+      if (!discountModeTouchedRef.current) {
+        setBillDiscountMode(next.default_discount_method === 'PERCENT' ? 'PERCENT' : 'RS');
+      }
+    });
+    return () => {
+      alive = false;
+      unsubscribe();
+    };
   }, []);
   const cartRef = useRef<CartLine[]>(cart);
   const itemsRef = useRef<Item[]>(items);
@@ -653,7 +903,7 @@ useEffect(() => {
 
   function customerDisplay(c: PickerCustomer): string {
     const fullName = c.name?.trim();
-    const phone = c.contact_no?.trim();
+    const phone = formatPhoneDisplay(c.contact_no, c.contact_no_normalized);
     if (fullName && phone) return `${fullName} · ${phone}`;
     return fullName || phone || 'Customer';
   }
@@ -1160,7 +1410,10 @@ useEffect(() => {
           // apply without restarting the app. Falls back to cache/built-in.
           const printTemplate = await loadDefaultTemplate('80mm');
           setInvoiceTemplate(printTemplate);
-          await writeReceipt(result, shop, fullShop, printTemplate);
+          const printed = await writeReceipt(result, shop, fullShop, printTemplate);
+          if (!printed) {
+            globalToast.error('Auto-print was blocked or failed. Use Reprint Receipt to print manually.');
+          }
         }
       } catch(e) {
         const msg = (e as Error).message;
@@ -1850,7 +2103,7 @@ useEffect(() => {
               )}
               {customerHistory && (
                 <div className="sales-credit-history">
-                  <b>{customerHistory.customer?.name || customerHistory.customer?.contact_no || 'Customer'}</b>
+                  <b>{customerHistory.customer?.name || formatPhoneDisplay(customerHistory.customer?.contact_no) || 'Customer'}</b>
                   <span>Sales: {customerHistory.sales?.length || 0} · Repairs: {customerHistory.repairs?.length || 0} · Warranty: {customerHistory.warranty_claims?.length || 0}</span>
                 </div>
               )}
@@ -2121,11 +2374,11 @@ export function ReportsTab({isAdmin,onError}:{isAdmin:boolean,onError:(x:string)
  const drawerHasData=!!summary&&((summary.cash_drawer?.by_day||[]).length>0||drawerDays.length>0);
  const sessionByDate=new Map<string,any>(drawerDays.map((x:any)=>[String(x.business_date),x]));
  const drawerDates=Array.from(new Set<string>([...(summary?.cash_drawer?.by_day||[]).map((x:any)=>String(x.date)),...drawerDays.map((x:any)=>String(x.business_date))])).sort();
- const drawerRows=drawerDates.map(dateStr=>{
-  const line=(summary?.cash_drawer?.by_day||[]).find((x:any)=>String(x.date)===dateStr);
-  const session=sessionByDate.get(dateStr);
-  return [dateStr,session?`Rs. ${money(session.opening_cash)}`:'—',`Rs. ${money(line?.inflow)}`,`Rs. ${money(line?.outflow)}`,`Rs. ${money(line?.reload)}`,`Rs. ${money(line?.amount)}`,session?`Rs. ${money(session.actual_cash)}`:'—',session?`Rs. ${money(session.difference)}`:'—'];
- });
+  const drawerRows=drawerDates.map(dateStr=>{
+   const line=(summary?.cash_drawer?.by_day||[]).find((x:any)=>String(x.date)===dateStr);
+   const session=sessionByDate.get(dateStr);
+   return [dateStr,session?`Rs. ${money(session.opening_cash)}`:'—',`Rs. ${money(line?.inflow)}`,`Rs. ${money(line?.outflow)}`,`Rs. ${money(line?.amount)}`,session?`Rs. ${money(session.actual_cash)}`:'—',session?`Rs. ${money(session.difference)}`:'—'];
+  });
  return <section className="report-page">
   <div className="glass panel report-view-tabs"><div className="button-row"><button className={reportView==='standard'?'':'ghost'} onClick={()=>setReportView('standard')}>Standard Reports</button>{isAdmin&&<button className={reportView==='custom'?'':'ghost'} onClick={()=>setReportView('custom')}>Custom Reports</button>}{isAdmin&&<button className={reportView==='audit'?'':'ghost'} onClick={()=>setReportView('audit')}>Audit Report</button>}</div></div>
   {reportView==='custom'&&<CustomReports isAdmin={isAdmin} onError={onError}/>}
@@ -2181,8 +2434,8 @@ export function ReportsTab({isAdmin,onError}:{isAdmin:boolean,onError:(x:string)
    </>}
   </>}
   {!loading&&reportType==='cash-drawer'&&summary&&<>
-   <div className="glass panel"><div className="report-grid"><Metric t="Net Drawer Movement" v={`Rs. ${money(summary.cash_drawer?.amount)}`}/><Metric t="Drawer In" v={`Rs. ${money(summary.cash_drawer?.breakdown?.drawer_in)}`}/><Metric t="Drawer Out" v={`Rs. ${money(summary.cash_drawer?.breakdown?.drawer_out)}`}/><Metric t="Reloads" v={`Rs. ${money(summary.cash_drawer?.breakdown?.reload_in)}`}/></div></div>
-   {!drawerHasData?<div className="glass panel"><p className="muted">No data for this date range.</p></div>:<ReportTable title="Cash Drawer by day" head={['Date','Opening','Inflow','Outflow','Reload','Net Drawer','Actual','Difference']} rows={drawerRows}/>}
+   <div className="glass panel"><div className="report-grid"><Metric t="Net Drawer Movement" v={`Rs. ${money(summary.cash_drawer?.amount)}`}/><Metric t="Drawer In" v={`Rs. ${money(summary.cash_drawer?.breakdown?.drawer_in)}`}/><Metric t="Drawer Out" v={`Rs. ${money(summary.cash_drawer?.breakdown?.drawer_out)}`}/></div></div>
+   {!drawerHasData?<div className="glass panel"><p className="muted">No data for this date range.</p></div>:<ReportTable title="Cash Drawer by day" head={['Date','Opening','Inflow','Outflow','Net Drawer','Actual','Difference']} rows={drawerRows}/>}
   </>}
   {!loading&&reportType==='sales'&&<><div className="glass panel"><div className="report-grid"><Metric t="Sales" v={`Rs. ${money(d?.sales_total)}`}/><Metric t="Bills" v={d?.sales_count??0}/><Metric t="Cash" v={`Rs. ${money(d?.cash_total)}`}/><Metric t="Card" v={`Rs. ${money(d?.card_total)}`}/><Metric t="Online" v={`Rs. ${money(d?.online_total)}`}/>{isAdmin&&<><Metric t="Cost" v={`Rs. ${money(d?.cost_total)}`}/><Metric t="Gross Profit" v={`Rs. ${money(d?.gross_profit)}`}/><Metric t="Refunds" v={`Rs. ${money(d?.refunds_total)}`}/><Metric t="Return Charges" v={`Rs. ${money(d?.return_charge_total)}`}/><Metric t="Expenses" v={`Rs. ${money(d?.expenses_total)}`}/><Metric t="Other Income" v={`Rs. ${money(d?.other_income_total)}`}/><Metric t="Repair Income" v={`Rs. ${money(d?.repair_income)}`}/><Metric t="Repair Profit" v={`Rs. ${money(d?.repair_profit)}`}/><Metric t="Damage/Loss" v={`Rs. ${money(d?.damage_loss_total)}`}/><Metric t="Net Profit" v={`Rs. ${money(d?.net_profit)}`}/></>}</div></div><ReportRows title="Completed Sales" rows={rows} fields={['invoice_no','sale_datetime','cashier_name','grand_total']}/></>}
   {!loading&&reportType==='stock'&&<ReportRows title="Current Stock" rows={rows} fields={['item_code','description','stock']}/>}

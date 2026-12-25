@@ -79,7 +79,7 @@ describe('Warranty workspace cards', () => {
     await waitFor(() => expect(screen.getByText('Asha Perera')).toBeInTheDocument());
 
     const activeCard = screen.getByText('WAR-000001').closest('article') as HTMLElement;
-    expect(within(activeCard).getByText('0771234567')).toBeInTheDocument();
+    expect(within(activeCard).getByText('077 123 4567')).toBeInTheDocument();
     expect(within(activeCard).getByText('Samsung Galaxy A15')).toBeInTheDocument();
     expect(within(activeCard).getByText('IMEI-111111')).toBeInTheDocument();
     expect(within(activeCard).getByText('MONTHS · 12')).toBeInTheDocument();

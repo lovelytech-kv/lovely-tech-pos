@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { Icon } from '../../components/Icon';
 import { Modal } from '../../ui/Modal';
+import { formatPhoneDisplay, normalizePhone } from '../../utils/phone';
 
 export type PickerCustomer = {
   customer_id: string;
   name: string | null;
   contact_no: string | null;
+  contact_no_normalized?: string | null;
 };
 
 type Props = {
@@ -19,7 +21,7 @@ type Props = {
 const digitsOnly = (value: string | null | undefined): string => (value || '').replace(/\D/g, '');
 
 function customerLabel(customer: PickerCustomer): string {
-  return customer.name?.trim() || customer.contact_no?.trim() || 'Unnamed customer';
+  return customer.name?.trim() || formatPhoneDisplay(customer.contact_no, customer.contact_no_normalized) || customer.contact_no?.trim() || 'Unnamed customer';
 }
 
 export function CustomerPickerModal({
@@ -93,11 +95,11 @@ export function CustomerPickerModal({
     return () => abortRef.current?.abort();
   }, []);
 
-  // Debounced search. Empty query shows the most recently created customers.
+  // Debounced search (300ms). Empty query shows the most recently created customers.
   useEffect(() => {
     if (view !== 'search') return;
     const term = query.trim();
-    const delay = term ? 250 : 0;
+    const delay = term ? 300 : 0;
     const timer = window.setTimeout(async () => {
       abortRef.current?.abort();
       const controller = new AbortController();
@@ -126,10 +128,11 @@ export function CustomerPickerModal({
     return () => window.clearTimeout(timer);
   }, [query, view, retryToken]);
 
-  // Duplicate phone warning (allowed, but the cashier must see it).
+  // Duplicate phone warning (allowed, but the cashier must see it). Uses normalized Sri Lanka phone.
   useEffect(() => {
     if (view !== 'new') return;
     const raw = phone.trim();
+    const normTarget = normalizePhone(raw);
     const target = digitsOnly(raw);
     if (target.length < 3) {
       setDuplicateCount(0);
@@ -142,14 +145,17 @@ export function CustomerPickerModal({
       try {
         const rows = await api<PickerCustomer[]>(`/customers?q=${encodeURIComponent(raw)}&limit=50`);
         if (!cancelled) {
-          setDuplicateCount(rows.filter((row) => digitsOnly(row.contact_no) === target).length);
+          setDuplicateCount(rows.filter((row) => {
+            const rowNorm = row.contact_no_normalized || normalizePhone(row.contact_no);
+            return (normTarget && rowNorm && rowNorm === normTarget) || digitsOnly(row.contact_no) === target;
+          }).length);
         }
       } catch {
         if (!cancelled) setDuplicateCount(0);
       } finally {
         if (!cancelled) setCheckingPhone(false);
       }
-    }, 400);
+    }, 300);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
@@ -311,7 +317,7 @@ export function CustomerPickerModal({
                         />
                         <span className="customer-picker-option-main">
                           <b>{customerLabel(customer)}</b>
-                          <small>{customer.contact_no || 'No phone number'}</small>
+                          <small>{formatPhoneDisplay(customer.contact_no, customer.contact_no_normalized) || 'No phone number'}</small>
                         </span>
                       </label>
                     );
@@ -371,6 +377,10 @@ export function CustomerPickerModal({
                   type="tel"
                   value={phone}
                   onChange={(e) => { setPhone(e.target.value); setFormError(''); }}
+                  onBlur={() => {
+                    const fmt = formatPhoneDisplay(phone);
+                    if (fmt && fmt !== phone) setPhone(fmt);
+                  }}
                   placeholder="07X XXX XXXX"
                   autoComplete="off"
                   required

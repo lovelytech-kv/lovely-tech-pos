@@ -1,28 +1,49 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
+import { Icon } from '../../components/Icon';
 import { formatQty, money } from '../../services/money';
 import { moneyInputProps, intInputProps } from '../../utils/numberInput';
 import { escapeHtml } from '../../utils/escapeHtml';
+import { formatPhoneDisplay } from '../../utils/phone';
+import { todayLocal } from '../../utils/date';
 import { useModal } from '../../ui/modals';
+import { Modal } from '../../ui/Modal';
 import { toast } from '../../ui/toast';
 import { printHtml } from '../../lib/printHtml';
 import { notifyCashChanged } from '../../lib/cashEvents';
 import { UnitPickerModal, type AvailableUnit } from '../../components/UnitPickerModal';
-import { ConsumablePickerModal } from '../../components/ConsumablePickerModal';
 
 export type RepairRow = {
   repair_id: string;
   repair_no: string;
+  repair_invoice_ref?: string | null;
   status: string;
   device_brand?: string | null;
   model?: string | null;
   device_imei?: string | null;
+  customer_id?: string | null;
   customer_name?: string | null;
   contact_no?: string | null;
+  contact_no_normalized?: string | null;
+  reported_fault?: string | null;
   date_in?: string | null;
+  hand_over_date?: string | null;
+  customer_notified_at?: string | null;
+  return_reason?: string | null;
+  description_amount?: string | null;
+  warranty_period?: string | null;
+  labour_amount?: string | number | null;
   total_amount?: string | number | null;
   final_amount?: string | number | null;
   outstanding?: string | number | null;
+  version?: number;
+};
+
+type RepairTimelineEvent = {
+  type: string;
+  timestamp: string;
+  title: string;
+  detail?: string | null;
 };
 
 type RepairDetail = RepairRow & {
@@ -37,20 +58,7 @@ type RepairDetail = RepairRow & {
   description_amount?: string | null;
   hand_over_date?: string | null;
   parts: RepairPart[];
-  consumables?: RepairConsumable[];
   payments: RepairPayment[];
-};
-
-export type RepairConsumable = {
-  id: string;
-  item_id: string;
-  item_code?: string | null;
-  description?: string | null;
-  quantity: string | number;
-  fifo_cost: string | number | null;
-  notes?: string | null;
-  created_by?: string | null;
-  created_at?: string | null;
 };
 
 type RepairPart = {
@@ -67,12 +75,6 @@ type RepairPart = {
   serial_number?: string | null;
 };
 
-function partTrackingMethod(item?: { tracking_method?: string | null; is_serialized?: boolean } | null): 'QUANTITY_FIFO' | 'IMEI' | 'INDIVIDUAL_UNIT' {
-  const method = String(item?.tracking_method || '').trim().toUpperCase();
-  if (method === 'QUANTITY_FIFO' || method === 'INDIVIDUAL_UNIT' || method === 'IMEI') return method;
-  return item?.is_serialized ? 'IMEI' : 'QUANTITY_FIFO';
-}
-
 type RepairPayment = {
   id: string;
   method: string;
@@ -84,28 +86,75 @@ type RepairPayment = {
   reversal_of_id?: string | null;
 };
 
+type PaginatedRepairs = {
+  items: RepairRow[];
+  total: number;
+  limit: number;
+  offset: number;
+  has_more: boolean;
+};
+
+function partTrackingMethod(item?: { tracking_method?: string | null; is_serialized?: boolean } | null): 'QUANTITY_FIFO' | 'IMEI' | 'INDIVIDUAL_UNIT' {
+  const method = String(item?.tracking_method || '').trim().toUpperCase();
+  if (method === 'QUANTITY_FIFO' || method === 'INDIVIDUAL_UNIT' || method === 'IMEI') return method;
+  return item?.is_serialized ? 'IMEI' : 'QUANTITY_FIFO';
+}
+
 type Props = {
   isAdmin: boolean;
   onError: (message: string) => void;
+  refreshKey?: number;
+  selectedRepairId?: string;
 };
 
+const PAGE_SIZE = 50;
+
+const WARRANTY_PRESETS = [
+  'NONE',
+  '30 DAYS',
+  '90 DAYS',
+  '6 MONTHS',
+  '1 YEAR',
+  'CUSTOM',
+] as const;
+
+const WARRANTY_REGEX = /^\d+\s*(DAY|DAYS|MONTH|MONTHS|YEAR|YEARS)$/i;
+
 const STATUS_FLOW: Record<string, string[]> = {
-  RECEIVED: ['CHECKING'],
-  CHECKING: ['REPAIRING', 'WAITING FOR PART'],
-  'WAITING FOR PART': ['REPAIRING'],
-  REPAIRING: ['READY'],
-  READY: ['DELIVERED'],
+  RECEIVED: ['CHECKING', 'WAITING FOR CUSTOMER', 'WAITING FOR PART', 'REPAIRING'],
+  CHECKING: ['WAITING FOR CUSTOMER', 'WAITING FOR PART', 'REPAIRING'],
+  'WAITING FOR CUSTOMER': ['CHECKING', 'WAITING FOR PART', 'REPAIRING'],
+  'WAITING FOR PART': ['CHECKING', 'WAITING FOR CUSTOMER', 'REPAIRING'],
+  REPAIRING: ['WAITING FOR CUSTOMER', 'WAITING FOR PART'],
+  READY: [],
 };
 
 const STATUS_TONE: Record<string, string> = {
   RECEIVED: 'status-info',
   CHECKING: 'status-warning',
+  'WAITING FOR CUSTOMER': 'status-warning',
   'WAITING FOR PART': 'status-warning',
   REPAIRING: 'status-info',
   READY: 'status-success',
   DELIVERED: 'status-success',
+  'RETURNED TO CUSTOMER': 'status-neutral',
   CANCELLED: 'status-danger',
 };
+
+function partCompatText(item: any): string {
+  const parts: string[] = [];
+  const brand = item?.brand_name || item?.brand || '';
+  const model = item?.model_name || item?.model || '';
+  const single = [brand, model].filter(Boolean).join(' ').trim();
+  if (single) parts.push(single);
+  if (Array.isArray(item?.item_compatibility) && item.item_compatibility.length > 0) {
+    const pairs = item.item_compatibility
+      .map((c: any) => [c?.brand_name, c?.model_name].filter(Boolean).join(' ').trim())
+      .filter(Boolean);
+    if (pairs.length) parts.push(`Compat: ${pairs.join(', ')}`);
+  }
+  return parts.length ? ` · ${parts.join(' | ')}` : '';
+}
 
 function statusLabel(status: string): string {
   const value = String(status || '').trim();
@@ -118,7 +167,7 @@ function statusLabel(status: string): string {
 }
 
 function canMarkReady(status: string): boolean {
-  return !['READY', 'DELIVERED', 'CANCELLED'].includes(String(status || '').toUpperCase());
+  return !['READY', 'DELIVERED', 'RETURNED TO CUSTOMER', 'CANCELLED'].includes(String(status || '').toUpperCase());
 }
 
 function formatDate(value?: string | null): string {
@@ -127,10 +176,18 @@ function formatDate(value?: string | null): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString();
 }
 
+function formatDateTime(value?: string | null) {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+}
+
 export function jobSheetHTML(row: RepairRow | RepairDetail): string {
   const jobNo = escapeHtml(row.repair_no || '—');
+  const invRef = row.repair_invoice_ref ? escapeHtml(row.repair_invoice_ref) : '';
   const customer = escapeHtml(row.customer_name || 'Walk-in customer');
-  const contact = escapeHtml(row.contact_no || '—');
+  const formattedPhone = formatPhoneDisplay(row.contact_no, row.contact_no_normalized);
+  const contact = escapeHtml(formattedPhone || '—');
   const device = escapeHtml(
     [row.device_brand, row.model].filter(Boolean).join(' ') || 'Device not specified',
   );
@@ -138,10 +195,14 @@ export function jobSheetHTML(row: RepairRow | RepairDetail): string {
   const fault = escapeHtml(detail.reported_fault || '—');
   const accessories = escapeHtml(detail.given_accessories || '—');
   const note = escapeHtml(detail.special_note || '—');
-  // Chunk 5 — print the dedicated repair IMEI only when one was saved. Old
-  // repairs keep their legacy "IMEI/Serial:" text inside Special Note.
   const imeiField = detail.device_imei
     ? `<div class="field"><span>IMEI / Serial</span><b>${escapeHtml(detail.device_imei)}</b></div>`
+    : '';
+  const invField = invRef
+    ? `<div class="field"><span>Invoice Ref</span><b>${invRef}</b></div>`
+    : '';
+  const warrantyField = detail.warranty_period && detail.warranty_period.toUpperCase() !== 'NONE'
+    ? `<div class="field"><span>Warranty</span><b>${escapeHtml(detail.warranty_period)}</b></div>`
     : '';
   return `<!DOCTYPE html><html><head><meta charset="utf-8"/><title>Job Sheet ${jobNo}</title>
   <link rel="icon" href="data:," />
@@ -163,12 +224,14 @@ export function jobSheetHTML(row: RepairRow | RepairDetail): string {
     @media print{body{padding:10px}.box{break-inside:avoid}}
   </style></head><body>
   <h1>Repair Job Sheet</h1>
-  <div class="sub">Job No <b>${jobNo}</b> · Date In ${escapeHtml(formatDate(row.date_in))} · Status ${escapeHtml(statusLabel(row.status))}</div>
+  <div class="sub">Job No <b>${jobNo}</b>${invRef ? ` · Invoice <b>${invRef}</b>` : ''} · Date In ${escapeHtml(formatDate(row.date_in))} · Status ${escapeHtml(statusLabel(row.status))}</div>
   <div class="box"><div class="grid">
     <div class="field"><span>Customer</span><b>${customer}</b></div>
     <div class="field"><span>Contact</span><b>${contact}</b></div>
     <div class="field"><span>Device</span><b>${device}</b></div>
+    ${invField}
     ${imeiField}
+    ${warrantyField}
     <div class="field"><span>Reported Fault</span><b>${fault}</b></div>
     <div class="field"><span>Accessories</span><b>${accessories}</b></div>
     <div class="field"><span>Special Note</span><b>${note}</b></div>
@@ -183,60 +246,99 @@ export function jobSheetHTML(row: RepairRow | RepairDetail): string {
   </body></html>`;
 }
 
-export function RepairWorkspace({ isAdmin, onError }: Props) {
+export function RepairWorkspace({ isAdmin, onError, refreshKey = 0, selectedRepairId }: Props) {
   const [rows, setRows] = useState<RepairRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [offset, setOffset] = useState(0);
   const [selectedId, setSelectedId] = useState('');
   const [detail, setDetail] = useState<RepairDetail | null>(null);
+  const [timeline, setTimeline] = useState<RepairTimelineEvent[]>([]);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [loading, setLoading] = useState(false);
   const [quickBusy, setQuickBusy] = useState('');
+  const searchMountedRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
   const modal = useModal();
 
-  const visibleRows = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return rows.filter((row) => {
-      const statusMatch = statusFilter === 'ALL' || row.status === statusFilter;
-      if (!statusMatch) return false;
-      if (!q) return true;
-      return [
-        row.repair_no,
-        row.device_brand,
-        row.model,
-        row.device_imei,
-        row.customer_name,
-        row.contact_no,
-        row.status,
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
-        .includes(q);
-    });
-  }, [rows, query, statusFilter]);
+  async function loadRows(keepSelection = true, options?: { append?: boolean; nextOffset?: number; q?: string; status?: string }) {
+    const searchTerm = (options?.q !== undefined ? options.q : query).trim();
+    const filterVal = options?.status !== undefined ? options.status : statusFilter;
+    const nextOffset = options?.nextOffset ?? 0;
+    const append = Boolean(options?.append);
 
-  async function loadRows(keepSelection = true) {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
       setLoading(true);
-      const result = await api<RepairRow[]>('/repairs');
-      setRows(result);
+      const isSimpleDefault = !searchTerm && filterVal === 'ALL' && nextOffset === 0 && !append;
+      let result: RepairRow[] | PaginatedRepairs;
+      if (isSimpleDefault) {
+        result = await api<RepairRow[] | PaginatedRepairs>('/repairs', { signal: controller.signal });
+      } else {
+        const params = new URLSearchParams({
+          paginated: 'true',
+          limit: String(PAGE_SIZE),
+          offset: String(nextOffset),
+        });
+        if (filterVal === 'ALL') {
+          params.set('scope', 'active');
+        } else if (filterVal === 'ALL_WITH_HISTORY') {
+          params.set('scope', 'all');
+        } else {
+          params.set('status', filterVal);
+        }
+        if (searchTerm) params.set('q', searchTerm);
+        result = await api<RepairRow[] | PaginatedRepairs>(`/repairs?${params.toString()}`, { signal: controller.signal });
+      }
+      if (controller.signal.aborted) return;
+
+      let items: RepairRow[] = [];
+      let nextTotal = 0;
+      let nextHasMore = false;
+      if (Array.isArray(result)) {
+        items = filterVal === 'ALL' && !searchTerm
+          ? result.filter((r) => !['DELIVERED', 'CANCELLED'].includes(String(r.status || '').toUpperCase()))
+          : result;
+        if (items.length === 0 && result.length > 0) items = result;
+        nextTotal = items.length;
+        nextHasMore = false;
+      } else if (result && Array.isArray(result.items)) {
+        items = result.items;
+        nextTotal = Number(result.total ?? items.length);
+        nextHasMore = Boolean(result.has_more);
+      }
+
+      setRows((prev) => (append ? [...prev, ...items] : items));
+      setTotal(nextTotal);
+      setHasMore(nextHasMore);
+      setOffset(nextOffset + items.length);
+
       if (keepSelection && selectedId) {
-        const selected = result.find((row) => row.repair_id === selectedId);
-        if (selected) {
-          await loadDetail(selected.repair_id, false);
+        const selected = items.find((row) => row.repair_id === selectedId);
+        if (selected || append) {
+          await loadDetail(selectedId, false);
         }
       }
     } catch (error) {
+      if (controller.signal.aborted) return;
       onError((error as Error).message);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }
 
   async function loadDetail(repairId: string, updateSelection = true) {
     try {
-      const result = await api<RepairDetail>(`/repairs/${encodeURIComponent(repairId)}`);
+      const [result, tl] = await Promise.all([
+        api<RepairDetail>(`/repairs/${encodeURIComponent(repairId)}`),
+        api<RepairTimelineEvent[]>(`/repairs/${encodeURIComponent(repairId)}/timeline`).catch(() => [] as RepairTimelineEvent[]),
+      ]);
       setDetail(result);
+      setTimeline(Array.isArray(tl) ? tl : []);
       if (updateSelection) setSelectedId(repairId);
     } catch (error) {
       onError((error as Error).message);
@@ -245,7 +347,70 @@ export function RepairWorkspace({ isAdmin, onError }: Props) {
 
   useEffect(() => {
     void loadRows(false);
+    return () => abortRef.current?.abort();
   }, []);
+
+  useEffect(() => {
+    if (!searchMountedRef.current) {
+      searchMountedRef.current = true;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void loadRows(true, { q: query, status: statusFilter, nextOffset: 0, append: false });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [query, statusFilter]);
+
+  function closeDrawer() {
+    setDetail(null);
+    setTimeline([]);
+    setSelectedId('');
+  }
+
+  useEffect(() => {
+    if (!detail) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return;
+      // Leave nested dialogs (UnitPickerModal, confirm/prompt) to close first.
+      if (document.querySelectorAll('[role="dialog"]').length > 1) return;
+      closeDrawer();
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [detail]);
+
+  useEffect(() => {
+    if (refreshKey > 0) {
+      void loadRows(true, { q: query, status: statusFilter, nextOffset: 0, append: false }).then(() => {
+        if (selectedRepairId) void loadDetail(selectedRepairId, true);
+      });
+    }
+  }, [refreshKey, selectedRepairId]);
+
+  const visibleRows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return rows.filter((row) => {
+      const statusMatch =
+        statusFilter === 'ALL' || statusFilter === 'ALL_WITH_HISTORY' || row.status === statusFilter;
+      if (!statusMatch) return false;
+      if (!q) return true;
+      return [
+        row.repair_no,
+        row.repair_invoice_ref,
+        row.device_brand,
+        row.model,
+        row.device_imei,
+        row.customer_name,
+        row.contact_no,
+        formatPhoneDisplay(row.contact_no, row.contact_no_normalized),
+        row.status,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [rows, query, statusFilter]);
 
   async function action(
     path: string,
@@ -258,9 +423,11 @@ export function RepairWorkspace({ isAdmin, onError }: Props) {
         body: JSON.stringify(body ?? {}),
       });
       if (selectedId) await loadDetail(selectedId, false);
-      await loadRows(true);
+      await loadRows(true, { q: query, status: statusFilter, nextOffset: 0, append: false });
+      return true;
     } catch (error) {
       onError((error as Error).message);
+      return false;
     }
   }
 
@@ -272,15 +439,6 @@ export function RepairWorkspace({ isAdmin, onError }: Props) {
     });
   }
 
-  async function deliver() {
-    if (!detail) return;
-    await action(
-      `/repairs/${detail.repair_id}/deliver`,
-      {},
-      `?version=${encodeURIComponent(detail.version)}`,
-    );
-  }
-
   async function markReady(row: RepairRow) {
     if (quickBusy) return;
     try {
@@ -290,7 +448,7 @@ export function RepairWorkspace({ isAdmin, onError }: Props) {
         method: 'POST',
         body: JSON.stringify({ status: 'READY', version: current.version }),
       });
-      await loadRows(true);
+      await loadRows(true, { q: query, status: statusFilter, nextOffset: 0, append: false });
       if (selectedId === row.repair_id) await loadDetail(row.repair_id, false);
     } catch (error) {
       onError((error as Error).message);
@@ -304,9 +462,31 @@ export function RepairWorkspace({ isAdmin, onError }: Props) {
     try {
       data = await api<RepairDetail>(`/repairs/${encodeURIComponent(row.repair_id)}`);
     } catch {
-      // The list row still has enough information for a minimal job sheet.
+      // Fallback to list row
     }
     await printHtml(jobSheetHTML(data), { onError });
+  }
+
+  async function markNotified() {
+    if (!detail) return;
+    const ok = await action(`/repairs/${detail.repair_id}/notify`, {}, `?version=${encodeURIComponent(detail.version)}`);
+    if (ok) toast.success('Customer notification recorded');
+  }
+
+  async function markUnrepairable() {
+    if (!detail) return;
+    const reason = await modal.prompt({
+      title: 'Return / Unrepairable',
+      message: 'Enter why the device could not be repaired. Unused parts will be restored to stock and final amount set to 0.',
+      placeholder: 'e.g. Motherboard IC damaged beyond repair',
+      confirmText: 'Mark Returned',
+    });
+    if (!reason?.trim()) return;
+    const ok = await action(`/repairs/${detail.repair_id}/unrepairable`, {
+      version: detail.version,
+      reason: reason.trim(),
+    });
+    if (ok) toast.success('Marked as Returned (Unrepairable)');
   }
 
   async function cancel() {
@@ -325,153 +505,268 @@ export function RepairWorkspace({ isAdmin, onError }: Props) {
   }
 
   return (
-    <section className="workspace">
-      <div className="glass panel">
-        <div className="section-head">
-          <div>
-            <span className="eyebrow">SERVICE DESK</span>
+    <section className="repairs-workspace-root">
+      <div className="glass panel repairs-shell">
+        <div className="rp-header">
+          <div className="rp-header-text">
+            <span className="rp-eyebrow">SERVICE DESK</span>
             <h2>Repair jobs</h2>
             <p className="muted">
-              Track intake, diagnosis, parts, payment, final amount, warranty
-              and customer hand-over from one repair record.
+              Track intake, parts, labour, completion, customer notification and handover.
             </p>
           </div>
-
-          <button type="button" className="btn-secondary btn-sm" disabled={loading} onClick={() => void loadRows()}>
-            {loading ? 'Refreshing…' : 'Refresh'}
-          </button>
+          <div className="repairs-head-actions">
+            <span className="rp-count-pill">{visibleRows.length} job{visibleRows.length === 1 ? '' : 's'}</span>
+            <button
+              type="button"
+              className="btn-secondary btn-sm"
+              disabled={loading}
+              onClick={() => void loadRows(true, { q: query, status: statusFilter, nextOffset: 0, append: false })}
+            >
+              <Icon name="refresh" size={14} />
+              <span>{loading ? 'Refreshing…' : 'Refresh'}</span>
+            </button>
+          </div>
         </div>
 
-        <div className="search-row">
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Repair no / customer / device / contact"
-          />
+        <div className="repairs-toolbar">
+          <div className="rp-search-wrap">
+            <Icon name="search" size={16} className="rp-search-icon" />
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search invoice ref, repair no, customer, phone, brand, model, IMEI..."
+              aria-label="Search repair jobs"
+            />
+          </div>
 
           <select
             value={statusFilter}
             onChange={(event) => setStatusFilter(event.target.value)}
+            aria-label="Filter repair status"
           >
-            <option value="ALL">All statuses</option>
+            <option value="ALL">Active jobs</option>
             <option value="RECEIVED">Received</option>
             <option value="CHECKING">Checking</option>
-            <option value="REPAIRING">Repairing</option>
+            <option value="WAITING FOR CUSTOMER">Waiting for Customer</option>
             <option value="WAITING FOR PART">Waiting for Part</option>
-            <option value="READY">Ready</option>
-            <option value="DELIVERED">Delivered</option>
-            <option value="CANCELLED">Cancelled</option>
+            <option value="REPAIRING">Repairing</option>
+            <option value="READY">Ready for Handover</option>
+            <option value="RETURNED TO CUSTOMER">Returned / Unrepairable</option>
+            <option value="ALL_WITH_HISTORY">Include Archive</option>
           </select>
+
+          {(query.trim() || statusFilter !== 'ALL') && (
+            <button
+              type="button"
+              className="btn-ghost btn-sm"
+              onClick={() => {
+                setQuery('');
+                setStatusFilter('ALL');
+              }}
+            >
+              Clear
+            </button>
+          )}
         </div>
 
-        <div className={detail ? 'split repair-split' : 'repair-split repair-split-full'}>
-          <div className="repair-card-grid">
-            {visibleRows.length === 0 && (
-              <div className="empty-state repair-empty">
-                <b>No repair jobs found</b>
-                <span>Change the search/filter or create a new repair intake above.</span>
-              </div>
-            )}
+        <div className="repairs-list-full" aria-label="Repair job list">
+          {visibleRows.length === 0 && !loading && (
+            <div className="rp-empty-card">
+              <span className="rp-empty-icon" aria-hidden="true">
+                <Icon name="empty-search" size={24} />
+              </span>
+              <b>No repair jobs found</b>
+              <span className="muted">Try a different search/filter or create a new repair job above.</span>
+            </div>
+          )}
 
-            {visibleRows.map((row) => {
-              const status = String(row.status || '').toUpperCase();
-              return (
-                <article
-                  className={`repair-card ${selectedId === row.repair_id ? 'selected' : ''}`}
-                  key={row.repair_id}
+          {visibleRows.map((row) => {
+            const status = String(row.status || '').toUpperCase();
+            const isSelected = selectedId === row.repair_id;
+            const phoneDisplay = formatPhoneDisplay(row.contact_no, row.contact_no_normalized);
+            const outstandingNum = Number(row.outstanding ?? 0);
+            return (
+              <article
+                className={`rp-card${isSelected ? ' selected glass-selected' : ''}`}
+                key={row.repair_id}
+              >
+                <button
+                  type="button"
+                  className="rp-card-main"
+                  onClick={() => void loadDetail(row.repair_id)}
                 >
-                  <button
-                    type="button"
-                    className="repair-card-main"
-                    onClick={() => void loadDetail(row.repair_id)}
-                  >
-                    <span className="repair-card-top">
-                      <span className="repair-job-no">{row.repair_no}</span>
-                      <span className={`status-badge ${STATUS_TONE[status] ?? 'status-info'}`}>
-                        {statusLabel(status)}
-                      </span>
+                  <span className="rp-card-top">
+                    <span className="rp-card-id-group">
+                      <span className="rp-job-no">{row.repair_no}</span>
+                      {row.repair_invoice_ref && (
+                        <span className="rp-inv-badge">{row.repair_invoice_ref}</span>
+                      )}
                     </span>
-                    <span className="repair-customer">
-                      <b>{row.customer_name || 'Walk-in customer'}</b>
-                      <small>{row.contact_no || 'No contact number'}</small>
+                    <span className={`status-badge ${STATUS_TONE[status] ?? 'status-info'}`}>
+                      {statusLabel(status)}
                     </span>
-                    <span className="repair-device">
+                  </span>
+                  <span className="rp-customer">
+                    <b>{row.customer_name || 'Walk-in customer'}</b>
+                    <small>{phoneDisplay || 'No contact number'}</small>
+                  </span>
+                  <span className="rp-device-row">
+                    <span className="rp-device">
                       {[row.device_brand, row.model].filter(Boolean).join(' ') || 'Device not specified'}
                     </span>
                     {row.device_imei && (
-                      <span className="repair-device">IMEI / Serial: {row.device_imei}</span>
+                      <span className="rp-imei">IMEI: {row.device_imei}</span>
                     )}
-                    <span className="repair-card-meta">
-                      <span>
-                        <small>Date In</small>
-                        <b>{formatDate(row.date_in)}</b>
-                      </span>
-                      <span className="repair-card-outstanding">
-                        <small>Outstanding</small>
-                        <b>Rs. {money(row.outstanding)}</b>
-                      </span>
+                  </span>
+                  {status === 'READY' && !row.customer_notified_at && (
+                    <span className="rp-call-reminder">Call customer to collect</span>
+                  )}
+                  <span className="rp-card-meta">
+                    <span>
+                      <small>Date In</small>
+                      <b>{formatDate(row.date_in)}</b>
                     </span>
-                  </button>
-                  <div className="repair-card-actions">
-                    {canMarkReady(status) && (
-                      <button
-                        type="button"
-                        className="btn-sm"
-                        disabled={quickBusy === row.repair_id}
-                        onClick={() => void markReady(row)}
-                      >
-                        {quickBusy === row.repair_id ? 'Marking…' : 'Mark Ready'}
-                      </button>
-                    )}
+                    <span className="rp-card-outstanding">
+                      <small>Outstanding</small>
+                      <b className={outstandingNum > 0 ? 'rp-amount-due' : 'rp-amount-clear'}>
+                        Rs. {money(row.outstanding)}
+                      </b>
+                    </span>
+                  </span>
+                </button>
+                <div className="rp-card-actions">
+                  {canMarkReady(status) && (
                     <button
                       type="button"
                       className="btn-secondary btn-sm"
-                      onClick={() => void printJobSheet(row)}
+                      disabled={quickBusy === row.repair_id}
+                      onClick={() => void markReady(row)}
                     >
-                      Print Job Sheet
+                      {quickBusy === row.repair_id ? 'Marking…' : 'Mark Ready'}
                     </button>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
+                  )}
+                  <button
+                    type="button"
+                    className="btn-ghost btn-sm"
+                    onClick={() => void printJobSheet(row)}
+                  >
+                    Print Job Sheet
+                  </button>
+                </div>
+              </article>
+            );
+          })}
 
-          {detail ? (
-            <RepairDetailPanel
-              detail={detail}
-              isAdmin={isAdmin}
-              onError={onError}
-              onReload={() => loadDetail(detail.repair_id, false)}
-              onAction={action}
-              onStatus={changeStatus}
-              onDeliver={deliver}
-              onCancel={cancel}
-            />
-          ) : (
-            <div className="empty-state">
-              <b>Select a repair</b>
-              <span>
-                The complete job timeline, parts, payments and hand-over controls will appear here.
-              </span>
-            </div>
+          {hasMore && (
+            <button
+              type="button"
+              className="btn-secondary btn-sm rp-load-more"
+              disabled={loading}
+              onClick={() => void loadRows(true, { q: query, status: statusFilter, nextOffset: offset, append: true })}
+            >
+              {loading ? 'Loading…' : `Load more (${Math.max(0, total - rows.length)} remaining)`}
+            </button>
           )}
         </div>
       </div>
+
+      {detail && (
+        <Modal
+          overlayClassName="modal-overlay drawer-overlay"
+          zIndex={9990}
+          role="dialog"
+          ariaModal
+          ariaLabel={`Repair ${detail.repair_no}`}
+          onBackdropClick={closeDrawer}
+        >
+          <div className="drawer-card rp-drawer-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div className="rp-detail-title-group">
+                <div className="rp-detail-eyebrow-row">
+                  <span className="rp-eyebrow">REPAIR {detail.repair_no}</span>
+                  {detail.repair_invoice_ref && (
+                    <span className="rp-inv-badge">{detail.repair_invoice_ref}</span>
+                  )}
+                  <span className="rp-version-tag">v{detail.version}</span>
+                </div>
+                <div className="rp-detail-name-row">
+                  <h3>{[detail.device_brand, detail.model].filter(Boolean).join(' ') || 'Repair Job'}</h3>
+                  <span className={`status-badge ${STATUS_TONE[detail.status] ?? 'status-info'}`}>
+                    {statusLabel(detail.status)}
+                  </span>
+                </div>
+                <p className="rp-detail-sub">
+                  {detail.customer_name || 'Walk-in customer'} · {formatPhoneDisplay(detail.contact_no, detail.contact_no_normalized) || 'No contact number'}
+                </p>
+              </div>
+              <div className="rp-detail-head-actions">
+                <button
+                  type="button"
+                  className="btn-ghost btn-sm"
+                  onClick={async () => {
+                    await loadDetail(detail.repair_id, false);
+                    await loadRows(true, { q: query, status: statusFilter, nextOffset: 0, append: false });
+                  }}
+                >
+                  <Icon name="refresh" size={14} />
+                  <span>Reload</span>
+                </button>
+                <button type="button" className="modal-close" aria-label="Close repair details" onClick={closeDrawer}>
+                  <Icon name="close-x" size={16} />
+                </button>
+              </div>
+            </div>
+
+            <div className="modal-body rp-drawer-body">
+              <RepairDetailPanel
+                detail={detail}
+                timeline={timeline}
+                isAdmin={isAdmin}
+                onError={onError}
+                onReload={async () => {
+                  await loadDetail(detail.repair_id, false);
+                  await loadRows(true, { q: query, status: statusFilter, nextOffset: 0, append: false });
+                }}
+                onAction={action}
+                onStatus={changeStatus}
+                onNotify={markNotified}
+                onUnrepairable={markUnrepairable}
+                onPrint={() => void printJobSheet(detail)}
+                onCancel={cancel}
+              />
+            </div>
+
+            <div className="drawer-footer">
+              <button type="button" className="btn-secondary btn-md" onClick={() => void printJobSheet(detail)}>
+                Print Job Sheet
+              </button>
+              <button type="button" className="btn-ghost btn-md" onClick={closeDrawer}>
+                Close
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </section>
   );
 }
 
 function RepairDetailPanel({
   detail,
+  timeline,
   isAdmin,
   onError,
   onReload,
   onAction,
   onStatus,
-  onDeliver,
+  onNotify,
+  onUnrepairable,
+  onPrint,
   onCancel,
 }: {
   detail: RepairDetail;
+  timeline: RepairTimelineEvent[];
   isAdmin: boolean;
   onError: (message: string) => void;
   onReload: () => Promise<void>;
@@ -479,21 +774,32 @@ function RepairDetailPanel({
     path: string,
     body?: Record<string, unknown>,
     queryString?: string,
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   onStatus: (status: string) => Promise<void>;
-  onDeliver: () => Promise<void>;
+  onNotify: () => Promise<void>;
+  onUnrepairable: () => Promise<void>;
+  onPrint: () => void;
   onCancel: () => Promise<void>;
 }) {
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('CASH');
   const [paymentReference, setPaymentReference] = useState('');
   const [paymentKey, setPaymentKey] = useState(() => crypto.randomUUID());
-  const [finalAmount, setFinalAmount] = useState(String(detail.final_amount ?? ''));
-  const [labourAmount, setLabourAmount] = useState(String(detail.labour_amount ?? ''));
+
+  const [labourAmount, setLabourAmount] = useState(String(detail.labour_amount ?? '0'));
+  const [finalOverride, setFinalOverride] = useState('');
   const [invoiceRef, setInvoiceRef] = useState(detail.repair_invoice_ref ?? '');
   const [descriptionAmount, setDescriptionAmount] = useState(detail.description_amount ?? '');
-  const [handoverDate, setHandoverDate] = useState(detail.hand_over_date ?? '');
-  const [labourChargeAmount, setLabourChargeAmount] = useState('');
+  const [completing, setCompleting] = useState(false);
+
+  const [handoverDate, setHandoverDate] = useState(detail.hand_over_date || todayLocal());
+  const [handoverAmount, setHandoverAmount] = useState('');
+  const [handoverMethod, setHandoverMethod] = useState<'CASH' | 'CARD' | 'ONLINE'>('CASH');
+  const [handoverWarrantyPreset, setHandoverWarrantyPreset] = useState<string>('NONE');
+  const [handoverWarrantyCustom, setHandoverWarrantyCustom] = useState('');
+  const [handoverKey, setHandoverKey] = useState(() => crypto.randomUUID());
+  const [handoverBusy, setHandoverBusy] = useState(false);
+
   const [partSearch, setPartSearch] = useState('');
   const [partItems, setPartItems] = useState<any[]>([]);
   const [partItemId, setPartItemId] = useState('');
@@ -506,53 +812,90 @@ function RepairDetailPanel({
   const [partOverrideReason, setPartOverrideReason] = useState('');
   const [partInlineError, setPartInlineError] = useState('');
   const [warranty, setWarranty] = useState<any>(null);
-  const [consumablePickerOpen, setConsumablePickerOpen] = useState(false);
+  const partSearchAbortRef = useRef<AbortController | null>(null);
   const modal = useModal();
-  const canEditConsumables = ['RECEIVED', 'CHECKING', 'WAITING FOR CUSTOMER', 'WAITING FOR PART', 'REPAIRING', 'READY'].includes(detail.status);
+
   const selectedPartItem = partItems.find((item) => item.item_id === partItemId) || null;
   const selectedPartTracking = partTrackingMethod(selectedPartItem);
   const selectedPartIsImei = !!selectedPartItem && selectedPartTracking === 'IMEI';
   const selectedPartIsIndividual = !!selectedPartItem && selectedPartTracking === 'INDIVIDUAL_UNIT';
 
+  const partsTotal = useMemo(
+    () =>
+      detail.parts
+        .filter((p) => String(p.status || '').toUpperCase() === 'USED')
+        .reduce((sum, p) => sum + Number(p.charge_amount || 0), 0),
+    [detail.parts],
+  );
+
+  const autoFinalAmount = useMemo(() => {
+    const labour = Number(labourAmount || 0);
+    return (partsTotal + (Number.isFinite(labour) ? labour : 0)).toFixed(2);
+  }, [partsTotal, labourAmount]);
+
+  const effectiveFinalAmount = finalOverride.trim() !== '' ? finalOverride.trim() : autoFinalAmount;
+
   useEffect(() => {
-    setFinalAmount(String(detail.final_amount ?? ''));
-    setLabourAmount(String(detail.labour_amount ?? ''));
+    setLabourAmount(String(detail.labour_amount ?? '0'));
+    setFinalOverride(
+      detail.final_amount != null && Number(detail.final_amount) > 0
+        ? String(detail.final_amount)
+        : '',
+    );
     setInvoiceRef(detail.repair_invoice_ref ?? '');
     setDescriptionAmount(detail.description_amount ?? '');
-    setHandoverDate(detail.hand_over_date ?? '');
-  }, [detail]);
+    setHandoverDate(detail.hand_over_date || todayLocal());
+    const out = Number(detail.outstanding ?? 0);
+    setHandoverAmount(out > 0 ? out.toFixed(2) : '0');
+    setHandoverKey(crypto.randomUUID());
+    const existingW = (detail.warranty_period || '').trim().toUpperCase();
+    if (!existingW || existingW === 'NONE' || existingW === 'NO WARRANTY') {
+      setHandoverWarrantyPreset('NONE');
+      setHandoverWarrantyCustom('');
+    } else if ((WARRANTY_PRESETS as readonly string[]).includes(existingW)) {
+      setHandoverWarrantyPreset(existingW);
+      setHandoverWarrantyCustom('');
+    } else {
+      setHandoverWarrantyPreset('CUSTOM');
+      setHandoverWarrantyCustom(existingW);
+    }
+  }, [detail.repair_id, detail.version]);
+
+  useEffect(() => {
+    const term = partSearch.trim();
+    if (!term) return;
+    const timer = window.setTimeout(() => {
+      void fetchPartItems(term);
+    }, 300);
+    return () => {
+      window.clearTimeout(timer);
+      partSearchAbortRef.current?.abort();
+    };
+  }, [partSearch]);
+
+  async function fetchPartItems(term: string) {
+    partSearchAbortRef.current?.abort();
+    const controller = new AbortController();
+    partSearchAbortRef.current = controller;
+    try {
+      const rows = await api<any[]>(
+        `/inventory/items/search?q=${encodeURIComponent(term)}&kind=REPAIR`,
+        { signal: controller.signal },
+      );
+      if (!controller.signal.aborted) {
+        setPartItems(Array.isArray(rows) ? rows : []);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) onError((error as Error).message);
+    }
+  }
 
   async function searchParts() {
     if (!partSearch.trim()) {
       onError('Enter a part or item search term.');
       return;
     }
-
-    try {
-      setPartItems(
-        await api<any[]>(
-          `/inventory/items/search?q=${encodeURIComponent(partSearch.trim())}&kind=REPAIR`,
-        ),
-      );
-    } catch (error) {
-      onError((error as Error).message);
-    }
-  }
-
-  function addLabourCharge() {
-    const charge = Number(labourChargeAmount || 0);
-    if (!labourChargeAmount.trim() || !Number.isFinite(charge) || charge <= 0) {
-      onError('Enter a valid labour charge amount.');
-      return;
-    }
-    // Labor has no physical item, so it never touches FIFO stock. It is added
-    // to the repair's labour/final amount and saved by Finalize Amount.
-    const nextLabour = (Number(labourAmount || 0) + charge).toFixed(2);
-    const nextFinal = (Number(finalAmount || 0) + charge).toFixed(2);
-    setLabourAmount(nextLabour);
-    setFinalAmount(nextFinal);
-    setLabourChargeAmount('');
-    toast.success(`Labour charge Rs. ${charge.toFixed(2)} added`);
+    await fetchPartItems(partSearch.trim());
   }
 
   function selectPartItem(itemId: string) {
@@ -563,6 +906,11 @@ function RepairDetailPanel({
     setPartInlineError('');
     const item = partItems.find((row) => row.item_id === itemId);
     if (partTrackingMethod(item) === 'INDIVIDUAL_UNIT') setPartQuantity('1');
+    if (item && item.sale_price != null && item.sale_price !== '') {
+      setPartCharge(String(item.sale_price));
+    } else {
+      setPartCharge('0');
+    }
   }
 
   function clearPartUnit() {
@@ -590,7 +938,7 @@ function RepairDetailPanel({
     const body: Record<string, unknown> = {
       item_id: partItemId,
       quantity: partQuantity,
-      charge_amount: partCharge,
+      charge_amount: partCharge || '0',
       notes: partNote.trim() || null,
     };
     let queryString = '';
@@ -624,13 +972,14 @@ function RepairDetailPanel({
       }
     }
 
-    const basePath = `/repairs/${detail.repair_id}/part`;
-    await onAction(basePath + queryString, body);
-
-    setPartQuantity('1');
-    setPartCharge('0');
-    setPartNote('');
-    clearPartUnit();
+    const ok = await onAction(`/repairs/${detail.repair_id}/part`, body, queryString);
+    if (ok) {
+      setPartQuantity('1');
+      setPartCharge('0');
+      setPartNote('');
+      clearPartUnit();
+      setFinalOverride('');
+    }
   }
 
   async function addPayment() {
@@ -639,34 +988,138 @@ function RepairDetailPanel({
       return;
     }
 
-    await onAction(`/repairs/${detail.repair_id}/payment`, {
+    const ok = await onAction(`/repairs/${detail.repair_id}/payment`, {
       method: paymentMethod,
       amount: paymentAmount,
       reference: paymentReference.trim() || null,
       payment_type: 'RECEIPT',
       idempotency_key: paymentKey,
     });
-    notifyCashChanged();
-
-    setPaymentAmount('');
-    setPaymentReference('');
-    setPaymentKey(crypto.randomUUID());
+    if (ok) {
+      notifyCashChanged();
+      setPaymentAmount('');
+      setPaymentReference('');
+      setPaymentKey(crypto.randomUUID());
+    }
   }
 
-  async function finalize() {
-    if (!finalAmount || Number(finalAmount) < 0) {
-      onError('Enter the final repair amount.');
+  async function repairComplete() {
+    if (completing) return;
+    const finalNum = Number(effectiveFinalAmount);
+    const labourNum = Number(labourAmount || 0);
+    if (!Number.isFinite(finalNum) || finalNum < 0) {
+      onError('Final amount must be zero or greater.');
+      return;
+    }
+    if (!Number.isFinite(labourNum) || labourNum < 0) {
+      onError('Labour amount must be zero or greater.');
+      return;
+    }
+    setCompleting(true);
+    try {
+      await api(`/repairs/${detail.repair_id}/finalize`, {
+        method: 'POST',
+        body: JSON.stringify({
+          version: detail.version,
+          final_amount: finalNum.toFixed(2),
+          labour_amount: labourNum.toFixed(2),
+          repair_invoice_ref: invoiceRef.trim() || null,
+          description_amount: descriptionAmount.trim() || null,
+          hand_over_date: null,
+        }),
+      });
+      if (canMarkReady(detail.status)) {
+        const refreshed = await api<RepairDetail>(`/repairs/${encodeURIComponent(detail.repair_id)}`);
+        await api(`/repairs/${detail.repair_id}/status`, {
+          method: 'POST',
+          body: JSON.stringify({ status: 'READY', version: refreshed.version }),
+        });
+      }
+      toast.success('Repair completed and ready for handover');
+      await onReload();
+    } catch (error) {
+      onError((error as Error).message);
+    } finally {
+      setCompleting(false);
+    }
+  }
+
+  async function handoverComplete() {
+    if (handoverBusy) return;
+
+    if (detail.status === 'RETURNED TO CUSTOMER') {
+      setHandoverBusy(true);
+      try {
+        await api(`/repairs/${detail.repair_id}/handover-return`, {
+          method: 'POST',
+          body: JSON.stringify({
+            version: detail.version,
+            hand_over_date: handoverDate || todayLocal(),
+          }),
+        });
+        toast.success('Returned device handover completed');
+        await onReload();
+      } catch (error) {
+        onError((error as Error).message);
+      } finally {
+        setHandoverBusy(false);
+      }
       return;
     }
 
-    await onAction(`/repairs/${detail.repair_id}/finalize`, {
-      version: detail.version,
-      final_amount: finalAmount,
-      labour_amount: labourAmount || '0',
-      repair_invoice_ref: invoiceRef.trim() || null,
-      description_amount: descriptionAmount.trim() || null,
-      hand_over_date: handoverDate || null,
-    });
+    const warrantyValue =
+      handoverWarrantyPreset === 'CUSTOM'
+        ? handoverWarrantyCustom.trim()
+        : handoverWarrantyPreset;
+    if (
+      warrantyValue &&
+      warrantyValue.toUpperCase() !== 'NONE' &&
+      !WARRANTY_REGEX.test(warrantyValue)
+    ) {
+      onError('Custom warranty must look like "45 DAYS", "6 MONTHS", or "1 YEAR".');
+      return;
+    }
+
+    const payAmt = Number(handoverAmount || 0);
+    if (!Number.isFinite(payAmt) || payAmt < 0) {
+      onError('Handover payment amount must be zero or a valid number.');
+      return;
+    }
+
+    setHandoverBusy(true);
+    try {
+      let currentVersion = detail.version;
+      if (payAmt > 0) {
+        await api(`/repairs/${detail.repair_id}/payment`, {
+          method: 'POST',
+          body: JSON.stringify({
+            method: handoverMethod,
+            amount: payAmt.toFixed(2),
+            reference: 'Handover payment',
+            payment_type: 'RECEIPT',
+            idempotency_key: handoverKey,
+          }),
+        });
+        notifyCashChanged();
+        const refreshed = await api<RepairDetail>(`/repairs/${encodeURIComponent(detail.repair_id)}`);
+        currentVersion = refreshed.version;
+      }
+
+      await api(`/repairs/${detail.repair_id}/deliver?version=${encodeURIComponent(currentVersion)}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          hand_over_date: handoverDate || todayLocal(),
+          warranty_period: warrantyValue || 'NONE',
+        }),
+      });
+      toast.success('Handover complete — repair delivered');
+      setHandoverKey(crypto.randomUUID());
+      await onReload();
+    } catch (error) {
+      onError((error as Error).message);
+    } finally {
+      setHandoverBusy(false);
+    }
   }
 
   async function loadWarranty() {
@@ -682,7 +1135,7 @@ function RepairDetailPanel({
   }
 
   async function approveDamageReview(part: RepairPart) {
-        const pw = await modal.prompt({
+    const pw = await modal.prompt({
       title: 'Admin re-authentication',
       message: 'Enter admin password to approve damage/loss write-off',
       placeholder: 'Password',
@@ -691,33 +1144,10 @@ function RepairDetailPanel({
     });
     if (!pw) return;
     await onAction(
-      `/repairs/${detail.repair_id}/part/${part.id}/damage-review?admin_password=${encodeURIComponent(pw)}`,
-      { approve: true, reject_reason: null },
+      `/repairs/${detail.repair_id}/part/${part.id}/damage-review`,
+      { approve: true, reject_reason: null, version: detail.version },
+      `?admin_password=${encodeURIComponent(pw)}`,
     );
-  }
-
-  async function attachConsumable(itemId: string, quantity: string) {
-    await onAction(`/repairs/${detail.repair_id}/consumable`, {
-      item_id: itemId,
-      quantity,
-      notes: null,
-    });
-    toast.success('Consumable added');
-  }
-
-  async function removeConsumable(consumable: RepairConsumable) {
-    const reason = await modal.prompt({
-      title: 'Remove Consumable',
-      message: 'Enter the reason for removing this consumable (stock will be restored).',
-      placeholder: 'Reason',
-      confirmText: 'Remove Consumable',
-    });
-    if (!reason?.trim()) return;
-    await onAction(
-      `/repairs/${detail.repair_id}/consumable/${consumable.id}/remove`,
-      { reason: reason.trim() },
-    );
-    toast.success('Consumable removed');
   }
 
   async function reversePayment(payment: RepairPayment) {
@@ -727,7 +1157,7 @@ function RepairDetailPanel({
       placeholder: 'Reason',
     });
     if (!reason?.trim()) return;
-        const pw = await modal.prompt({
+    const pw = await modal.prompt({
       title: 'Admin re-authentication',
       message: 'Enter admin password to reverse this payment',
       placeholder: 'Password',
@@ -747,398 +1177,469 @@ function RepairDetailPanel({
     }
   }
 
+  const isTerminal = ['DELIVERED', 'RETURNED TO CUSTOMER', 'CANCELLED'].includes(detail.status);
+  const canEditJob = !isTerminal;
+  const phoneDisplay = formatPhoneDisplay(detail.contact_no, detail.contact_no_normalized);
+  const outstandingNum = Number(detail.outstanding ?? 0);
+
   return (
-    <div className="detail-card">
-      <div className="section-head">
-        <div>
-          <span className="eyebrow">REPAIR {detail.repair_no}</span>
-          <h3>{detail.status}</h3>
-          <p className="muted">
-            Version {detail.version} · {detail.customer_name || 'Walk-in customer'} ·{' '}
-            {detail.contact_no || 'No contact'}
-          </p>
+    <div className="detail-card rp-detail-card rp-drawer-detail-wrap">
+      {/* Banners */}
+      {detail.status === 'READY' && !detail.customer_notified_at && (
+        <div className="rp-notify-banner" role="status">
+          <div>
+            <b>Call customer to collect</b>
+            <span>{phoneDisplay ? `Contact: ${phoneDisplay}` : 'No phone number on file'}</span>
+          </div>
+          <button type="button" className="btn-primary btn-sm" onClick={() => void onNotify()}>
+            Mark Customer Notified
+          </button>
         </div>
+      )}
 
-        <button className="ghost btn-sm" onClick={() => void onReload()}>
-          Reload
-        </button>
-      </div>
+      {detail.customer_notified_at && (
+        <div className="rp-notified-note">
+          Customer notified on <b>{formatDateTime(detail.customer_notified_at)}</b>
+        </div>
+      )}
 
-      <div className="status-strip">
-        <div>
+      {detail.return_reason && (
+        <div className="rp-return-reason">
+          <b>Return / Unrepairable reason:</b> {detail.return_reason}
+        </div>
+      )}
+
+      {/* Summary KPIs */}
+      <div className="rp-kpi-grid">
+        <div className="rp-kpi-tile">
           <span>Estimate</span>
           <b>Rs. {money(detail.estimated_amount)}</b>
         </div>
-        <div>
+        <div className="rp-kpi-tile">
           <span>Final</span>
           <b>Rs. {money(detail.final_amount)}</b>
         </div>
-        <div>
+        <div className={`rp-kpi-tile ${outstandingNum > 0 ? 'is-due' : 'is-clear'}`}>
           <span>Outstanding</span>
           <b>Rs. {money(detail.outstanding)}</b>
         </div>
       </div>
 
-      <div className="info-grid">
-        <div><span>Device</span><b>{[detail.device_brand, detail.model].filter(Boolean).join(' ') || '—'}</b></div>
-        {detail.device_imei && <div><span>IMEI / Serial</span><b>{detail.device_imei}</b></div>}
-        <div><span>Date In</span><b>{formatDateTime(detail.date_in)}</b></div>
-        <div><span>Reported Fault</span><b>{detail.reported_fault || '—'}</b></div>
-        <div><span>Accessories</span><b>{detail.given_accessories || '—'}</b></div>
-        <div><span>Warranty Period</span><b>{detail.warranty_period || '—'}</b></div>
-        <div><span>Special Note</span><b>{detail.special_note || '—'}</b></div>
-      </div>
-
-      <h4>Status workflow</h4>
-      <div className="button-row">
-        {(STATUS_FLOW[detail.status] ?? []).map((status) => (
-          <button key={status} className="btn-sm" onClick={() => void onStatus(status)}>
-            {status === 'WAITING FOR PART' ? 'Waiting for Part' : `Move to ${status}`}
-          </button>
-        ))}
-
-        {detail.status === 'READY' && (
-          <button className="btn-sm" onClick={() => void onDeliver()}>Deliver / Hand Over</button>
-        )}
-
-        {!['DELIVERED', 'CANCELLED'].includes(detail.status) && (
-          <button className="btn-danger btn-sm" onClick={() => void onCancel()}>
-            Cancel Repair
-          </button>
-        )}
-      </div>
-
-      <div className="section-divider" />
-
-      <div className="section-head">
-        <div>
-          <h4>Parts used</h4>
-          <p className="muted">
-            Adding a part consumes FIFO stock. Removing a good part restores stock;
-            damaged removals go through Admin damage review.
-          </p>
+      {/* Customer & Device details */}
+      <div className="rp-section-card">
+        <h4 className="rp-section-title">Customer &amp; device</h4>
+        <div className="rp-info-grid">
+          <div className="rp-info-cell"><span>Invoice Ref</span><b>{detail.repair_invoice_ref || '—'}</b></div>
+          <div className="rp-info-cell"><span>Device</span><b>{[detail.device_brand, detail.model].filter(Boolean).join(' ') || '—'}</b></div>
+          {detail.device_imei && <div className="rp-info-cell"><span>IMEI / Serial</span><b className="rp-mono">{detail.device_imei}</b></div>}
+          <div className="rp-info-cell"><span>Date In</span><b>{formatDateTime(detail.date_in)}</b></div>
+          <div className="rp-info-cell"><span>Hand-over</span><b>{detail.hand_over_date || '—'}</b></div>
+          <div className="rp-info-cell"><span>Warranty</span><b>{detail.warranty_period || 'NONE'}</b></div>
+          <div className="rp-info-cell"><span>Accessories</span><b>{detail.given_accessories || '—'}</b></div>
+          <div className="rp-info-cell rp-info-span-2"><span>Reported Fault</span><b>{detail.reported_fault || '—'}</b></div>
+          {detail.special_note && <div className="rp-info-cell rp-info-span-full"><span>Special Note</span><b>{detail.special_note}</b></div>}
         </div>
-        {canEditConsumables && (
-          <button
-            type="button"
-            className="btn-secondary btn-sm"
-            onClick={() => setConsumablePickerOpen(true)}
-          >
-            Add Consumable
-          </button>
-        )}
       </div>
 
-      <div className="form-grid compact">
-        <input
-          value={partSearch}
-          onChange={(event) => setPartSearch(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') void searchParts();
-          }}
-          placeholder="Search part / barcode / item code"
-        />
-        <button onClick={() => void searchParts()}>Find Part</button>
-        <select aria-label="Part item" value={partItemId} onChange={(event) => selectPartItem(event.target.value)}>
-          <option value="">Select part</option>
-          {partItems.map((item) => (
-            <option key={item.item_id} value={item.item_id}>
-              {item.item_code} · {item.description} · Stock {item.stock ?? '—'}
-            </option>
-          ))}
-        </select>
-        <input
-          {...intInputProps(partQuantity, setPartQuantity, 1)}
-          placeholder="Qty"
-        />
-        <input
-          {...moneyInputProps(partCharge, setPartCharge)}
-          placeholder="Customer charge"
-        />
-        <input
-          value={partNote}
-          onChange={(event) => setPartNote(event.target.value)}
-          placeholder="Part note"
-        />
-        <button disabled={!partItemId || selectedPartIsImei} onClick={() => void addPart()}>
-          Use Part
-        </button>
-      </div>
-
-      {selectedPartIsImei && (
-        <p className="field-error" role="alert">IMEI-tracked items cannot be used as repair parts</p>
+      {/* Workflow actions */}
+      {!isTerminal && (
+        <div className="rp-section-card">
+          <h4 className="rp-section-title">Workflow actions</h4>
+          <div className="rp-action-row">
+            {(STATUS_FLOW[detail.status] ?? []).map((status) => (
+              <button key={status} type="button" className="btn-secondary btn-sm" onClick={() => void onStatus(status)}>
+                {statusLabel(status)}
+              </button>
+            ))}
+            <button type="button" className="btn-secondary btn-sm" onClick={() => void onUnrepairable()}>
+              Return / Unrepairable
+            </button>
+            <button type="button" className="btn-danger btn-sm" onClick={() => void onCancel()}>
+              Cancel Repair
+            </button>
+          </div>
+        </div>
       )}
 
-      {selectedPartIsIndividual && (
-        <div className="repair-part-unit">
-          {partUnit ? (
-            <>
-              <span className="unit-code-chip">{partUnit.serial_number}</span>
-              <button type="button" className="ghost btn-sm" onClick={() => setUnitPickerOpen(true)}>Replace</button>
-              <button type="button" className="ghost btn-sm" onClick={clearPartUnit}>Remove</button>
-            </>
+      {/* Handover Complete */}
+      {(detail.status === 'READY' || detail.status === 'RETURNED TO CUSTOMER') && (
+        <div className="rp-section-card rp-handover-card">
+          <div className="rp-section-head">
+            <div>
+              <h4 className="rp-section-title">
+                {detail.status === 'RETURNED TO CUSTOMER'
+                  ? 'Handover Complete — Returned Device'
+                  : 'Handover Complete'}
+              </h4>
+              <p className="muted">
+                {detail.status === 'RETURNED TO CUSTOMER'
+                  ? 'Confirm hand-over date. No payment, no warranty, and no stock movement is recorded.'
+                  : 'Collect remaining balance (if any), select warranty period, and deliver the device.'}
+              </p>
+            </div>
+          </div>
+          {detail.status === 'RETURNED TO CUSTOMER' ? (
+            <div className="rp-inline-form">
+              <label className="rp-field">
+                <span>Hand-over Date</span>
+                <input type="date" value={handoverDate} onChange={(e) => setHandoverDate(e.target.value)} />
+              </label>
+              <button type="button" className="btn-primary btn-md" disabled={handoverBusy} onClick={() => void handoverComplete()}>
+                {handoverBusy ? 'Completing…' : 'Handover Complete'}
+              </button>
+            </div>
           ) : (
-            <button type="button" className="btn-sm" onClick={() => setUnitPickerOpen(true)}>Select Unit</button>
-          )}
-          {partUnit && partUnit.is_fifo_next === false && (
-            <div className="unit-fifo-warning" role="alert">
-              <div><b>This unit is not the FIFO-next unit.</b></div>
-              {isAdmin ? (
-                <div className="unit-override-controls">
-                  <label className="check">
-                    <input
-                      type="checkbox"
-                      checked={partUnitOverride}
-                      onChange={(event) => setPartUnitOverride(event.target.checked)}
-                    />
-                    Continue with override
+            <>
+              <div className="rp-field-grid">
+                <label className="rp-field">
+                  <span>Hand-over Date</span>
+                  <input type="date" value={handoverDate} onChange={(e) => setHandoverDate(e.target.value)} />
+                </label>
+                <label className="rp-field">
+                  <span>Amount (Rs.)</span>
+                  <input {...moneyInputProps(handoverAmount, setHandoverAmount)} placeholder="0.00" />
+                </label>
+                <label className="rp-field">
+                  <span>Payment Method</span>
+                  <select value={handoverMethod} onChange={(e) => setHandoverMethod(e.target.value as 'CASH' | 'CARD' | 'ONLINE')}>
+                    <option value="CASH">Cash</option>
+                    <option value="CARD">Card</option>
+                    <option value="ONLINE">Online</option>
+                  </select>
+                </label>
+                <label className="rp-field">
+                  <span>Warranty Period</span>
+                  <select value={handoverWarrantyPreset} onChange={(e) => setHandoverWarrantyPreset(e.target.value)}>
+                    {WARRANTY_PRESETS.map((preset) => (
+                      <option key={preset} value={preset}>{preset}</option>
+                    ))}
+                  </select>
+                </label>
+                {handoverWarrantyPreset === 'CUSTOM' && (
+                  <label className="rp-field">
+                    <span>Custom Warranty</span>
+                    <input value={handoverWarrantyCustom} onChange={(e) => setHandoverWarrantyCustom(e.target.value)} placeholder="e.g. 45 DAYS" />
                   </label>
-                  {partUnitOverride && (
-                    <input
-                      aria-label="Override reason"
-                      placeholder="Override reason"
-                      value={partOverrideReason}
-                      onChange={(event) => setPartOverrideReason(event.target.value)}
-                    />
+                )}
+              </div>
+              <div className="rp-action-row">
+                <button type="button" className="btn-primary btn-md" disabled={handoverBusy} onClick={() => void handoverComplete()}>
+                  {handoverBusy ? 'Completing…' : 'Handover Complete'}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Parts used */}
+      <div className="rp-section-card">
+        <div className="rp-section-head">
+          <div>
+            <h4 className="rp-section-title">Parts used</h4>
+            <p className="muted">
+              Charge defaults to item sale price (editable). Adding a part consumes FIFO stock.
+            </p>
+          </div>
+          <span className="rp-subtotal-pill">Parts: Rs. {money(partsTotal)}</span>
+        </div>
+
+        {canEditJob && (
+          <div className="rp-part-form">
+            <div className="rp-part-search-row">
+              <input
+                value={partSearch}
+                onChange={(event) => setPartSearch(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') void searchParts();
+                }}
+                placeholder="Search part / barcode / item code"
+              />
+              <button type="button" className="btn-secondary btn-md" onClick={() => void searchParts()}>Find Part</button>
+            </div>
+            <div className="rp-part-controls-row">
+              <select aria-label="Part item" value={partItemId} onChange={(event) => selectPartItem(event.target.value)}>
+                <option value="">Select part</option>
+                {partItems.map((item) => (
+                  <option key={item.item_id} value={item.item_id}>
+                    {item.item_code} · {item.description}{partCompatText(item)} · Rs. {money(item.sale_price ?? 0)} · Stock {item.stock ?? '—'}
+                  </option>
+                ))}
+              </select>
+              <input {...intInputProps(partQuantity, setPartQuantity, 1)} placeholder="Qty" />
+              <input {...moneyInputProps(partCharge, setPartCharge)} placeholder="Customer charge" aria-label="Customer charge" />
+              <input value={partNote} onChange={(event) => setPartNote(event.target.value)} placeholder="Part note" />
+              <button type="button" className="btn-primary btn-md" disabled={!partItemId || selectedPartIsImei} onClick={() => void addPart()}>
+                Use Part
+              </button>
+            </div>
+          </div>
+        )}
+
+        {selectedPartIsImei && (
+          <p className="field-error" role="alert">IMEI-tracked items cannot be used as repair parts</p>
+        )}
+
+        {selectedPartIsIndividual && (
+          <div className="repair-part-unit">
+            {partUnit ? (
+              <>
+                <span className="unit-code-chip">{partUnit.serial_number}</span>
+                <button type="button" className="btn-ghost btn-sm" onClick={() => setUnitPickerOpen(true)}>Replace</button>
+                <button type="button" className="btn-ghost btn-sm" onClick={clearPartUnit}>Remove</button>
+              </>
+            ) : (
+              <button type="button" className="btn-secondary btn-sm" onClick={() => setUnitPickerOpen(true)}>Select Unit</button>
+            )}
+            {partUnit && partUnit.is_fifo_next === false && (
+              <div className="unit-fifo-warning" role="alert">
+                <div><b>This unit is not the FIFO-next unit.</b></div>
+                {isAdmin ? (
+                  <div className="unit-override-controls">
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={partUnitOverride}
+                        onChange={(event) => setPartUnitOverride(event.target.checked)}
+                      />
+                      Continue with override
+                    </label>
+                    {partUnitOverride && (
+                      <input
+                        aria-label="Override reason"
+                        placeholder="Override reason"
+                        value={partOverrideReason}
+                        onChange={(event) => setPartOverrideReason(event.target.value)}
+                      />
+                    )}
+                  </div>
+                ) : (
+                  <button type="button" className="btn-secondary btn-sm" onClick={() => setUnitPickerOpen(true)}>
+                    Select FIFO-next unit instead
+                  </button>
+                )}
+              </div>
+            )}
+            {partInlineError && <p className="field-error" role="alert">{partInlineError}</p>}
+          </div>
+        )}
+
+        <div className="rp-item-list">
+          {detail.parts.length === 0 && <p className="muted rp-list-empty">No parts used yet.</p>}
+          {detail.parts.map((part) => (
+            <div className="rp-line-row" key={part.id}>
+              <div className="rp-line-main">
+                <div className="rp-line-title">
+                  <b>{part.item_code || part.item_id}</b>
+                  {part.description ? ` · ${part.description}` : ''}
+                  <span className="status-badge status-neutral">{part.status}</span>
+                  {(part.serial_number || part.serialized_unit_id) && (
+                    <span className="unit-code-chip">{part.serial_number || part.serialized_unit_id}</span>
                   )}
                 </div>
-              ) : (
-                <button type="button" className="btn-sm" onClick={() => setUnitPickerOpen(true)}>
-                  Select FIFO-next unit instead
-                </button>
-              )}
+                <small className="muted">
+                  Qty {formatQty(part.quantity)}{part.notes ? ` · ${part.notes}` : ''}
+                </small>
+              </div>
+              <div className="rp-line-amount">
+                <b>Rs. {money(part.charge_amount)}</b>
+                {part.fifo_cost != null && <small className="muted">FIFO Rs. {money(part.fifo_cost)}</small>}
+              </div>
+              <div className="rp-line-actions">
+                {part.status === 'USED' && canEditJob && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm"
+                      onClick={() =>
+                        void onAction(
+                          `/repairs/${detail.repair_id}/part/${part.id}/remove`,
+                          { condition: 'GOOD', reason: 'Part removed and returned in good condition' },
+                        )
+                      }
+                    >
+                      Return Good
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-danger btn-sm"
+                      onClick={() =>
+                        void onAction(
+                          `/repairs/${detail.repair_id}/part/${part.id}/remove`,
+                          { condition: 'DAMAGED', reason: 'Part damaged during repair' },
+                        )
+                      }
+                    >
+                      Mark Damaged
+                    </button>
+                  </>
+                )}
+
+                {isAdmin && part.status === 'DAMAGED_REVIEW' && (
+                  <>
+                    <button type="button" className="btn-secondary btn-sm" onClick={() => void approveDamageReview(part)}>
+                      Approve Damage/Loss
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-ghost btn-sm"
+                      onClick={() =>
+                        void onAction(
+                          `/repairs/${detail.repair_id}/part/${part.id}/damage-review`,
+                          { approve: false, reject_reason: 'Damage review rejected; part remains used', version: detail.version },
+                        )
+                      }
+                    >
+                      Reject Damage Review
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
-          )}
-          {partInlineError && <p className="field-error" role="alert">{partInlineError}</p>}
+          ))}
         </div>
-      )}
+      </div>
 
-      <div className="list-stack">
-        {detail.parts.length === 0 && <p className="muted">No parts used yet.</p>}
-        {detail.parts.map((part) => (
-          <div className="stock-row" key={part.id}>
-            <span>
-              <b>{part.item_code || part.item_id}</b>
-              {part.description ? ` · ${part.description}` : ''} · Qty {formatQty(part.quantity)} · {part.status}
-              {(part.serial_number || part.serialized_unit_id) && (
-                <> <span className="unit-code-chip">{part.serial_number || part.serialized_unit_id}</span></>
-              )}
-              {part.notes ? ` · ${part.notes}` : ''}
-            </span>
-            <span>
-              <b>Rs. {money(part.charge_amount)}</b>{' '}
-              {part.fifo_cost != null && <small>FIFO Rs. {money(part.fifo_cost)}</small>}
-            </span>
-            <div className="button-row">
-              {part.status === 'USED' && (
-                <>
-                  <button
-                    className="btn-sm"
-                    onClick={() =>
-                      void onAction(
-                        `/repairs/${detail.repair_id}/part/${part.id}/remove`,
-                        { condition: 'GOOD', reason: 'Part removed and returned in good condition' },
-                      )
-                    }
-                  >
-                    Return Good
-                  </button>
-                  <button
-                    className="btn-danger btn-sm"
-                    onClick={() =>
-                      void onAction(
-                        `/repairs/${detail.repair_id}/part/${part.id}/remove`,
-                        { condition: 'DAMAGED', reason: 'Part damaged during repair' },
-                      )
-                    }
-                  >
-                    Mark Damaged
-                  </button>
-                </>
-              )}
-
-              {isAdmin && part.status === 'DAMAGED_REVIEW' && (
-                <>
-                  <button onClick={() => void approveDamageReview(part)}>
-                    Approve Damage/Loss
-                  </button>
-                  <button
-                    onClick={() =>
-                      void onAction(
-                        `/repairs/${detail.repair_id}/part/${part.id}/damage-review`,
-                        { approve: false, reject_reason: 'Damage review rejected; part remains used' },
-                      )
-                    }
-                  >
-                    Reject Damage Review
-                  </button>
-                </>
-              )}
+      {/* Labour & Repair Complete */}
+      {canEditJob && (
+        <div className="rp-section-card rp-complete-card">
+          <div className="rp-section-head">
+            <div>
+              <h4 className="rp-section-title">Labour &amp; Repair Complete</h4>
+              <p className="muted">
+                Auto final = Parts (Rs. {money(partsTotal)}) + Labour (Rs. {money(labourAmount || '0')}) = <b>Rs. {money(effectiveFinalAmount)}</b>
+              </p>
             </div>
           </div>
-        ))}
-      </div>
-
-      <div className="section-divider" />
-
-      <h4>Consumables</h4>
-      <p className="muted">
-        Shop supplies used during this repair. They are deducted from stock as internal use
-        and are not added to the customer bill.
-      </p>
-      <div className="list-stack">
-        {(detail.consumables ?? []).length === 0 && <p className="muted">No consumables used yet.</p>}
-        {(detail.consumables ?? []).map((consumable) => (
-          <div className="stock-row" key={consumable.id}>
-            <span>
-              <b>{consumable.item_code || consumable.item_id}</b>
-              {consumable.description ? ` · ${consumable.description}` : ''} · Qty {formatQty(consumable.quantity)}
-              {consumable.notes ? ` · ${consumable.notes}` : ''}
-            </span>
-            {isAdmin && consumable.fifo_cost != null && (
-              <span><small>FIFO Rs. {money(consumable.fifo_cost)}</small></span>
-            )}
-            {canEditConsumables && (
-              <button
-                type="button"
-                className="btn-danger btn-sm"
-                onClick={() => void removeConsumable(consumable)}
-              >
-                Remove
-              </button>
-            )}
+          <div className="rp-field-grid">
+            <label className="rp-field">
+              <span>Labour Amount (Rs.)</span>
+              <input {...moneyInputProps(labourAmount, setLabourAmount)} placeholder="0.00" aria-label="Labour amount" />
+            </label>
+            <label className="rp-field">
+              <span>Final Amount (override)</span>
+              <input {...moneyInputProps(finalOverride, setFinalOverride)} placeholder={`Auto: Rs. ${money(autoFinalAmount)}`} aria-label="Final repair amount" />
+            </label>
+            <label className="rp-field">
+              <span>Manual Invoice Ref</span>
+              <input value={invoiceRef} onChange={(event) => setInvoiceRef(event.target.value)} placeholder="Optional bill no." aria-label="Repair invoice reference" />
+            </label>
+            <label className="rp-field">
+              <span>Note / Description</span>
+              <input value={descriptionAmount} onChange={(event) => setDescriptionAmount(event.target.value)} placeholder="Optional amount note" />
+            </label>
           </div>
-        ))}
-      </div>
-
-      <div className="section-divider" />
-
-      <h4>Labor charge</h4>
-      <p className="muted">Add labour without a physical part — no FIFO stock is consumed.</p>
-      <div className="form-grid compact">
-        <input
-          {...moneyInputProps(labourChargeAmount, setLabourChargeAmount)}
-          placeholder="Labour charge (Rs.)"
-          aria-label="Labour charge amount"
-        />
-        <button type="button" onClick={addLabourCharge} disabled={!labourChargeAmount.trim()}>
-          Add Labor Charge
-        </button>
-        <span className="muted">Labour so far: Rs. {money(labourAmount || '0')}</span>
-      </div>
-
-      <div className="section-divider" />
-
-      <h4>Final amount</h4>
-      <div className="form-grid compact">
-        <input
-          {...moneyInputProps(finalAmount, setFinalAmount)}
-          placeholder="Final repair amount"
-        />
-        <input
-          {...moneyInputProps(labourAmount, setLabourAmount)}
-          placeholder="Labour amount"
-        />
-        <input
-          value={invoiceRef}
-          onChange={(event) => setInvoiceRef(event.target.value)}
-          placeholder="Repair invoice reference"
-        />
-        <input
-          value={descriptionAmount}
-          onChange={(event) => setDescriptionAmount(event.target.value)}
-          placeholder="Description / amount note"
-        />
-        <input
-          type="date"
-          value={handoverDate}
-          onChange={(event) => setHandoverDate(event.target.value)}
-        />
-        <button onClick={() => void finalize()}>Finalize Amount</button>
-      </div>
-
-      <div className="section-divider" />
-
-      <h4>Payments</h4>
-      <div className="list-stack">
-        {detail.payments.length === 0 && <p className="muted">No repair payments yet.</p>}
-        {detail.payments.map((payment) => (
-          <div className="stock-row" key={payment.id}>
-            <span>
-              <b>{payment.method}</b> · {payment.payment_type} ·{' '}
-              {payment.proof_no || 'No proof number'}
-              {payment.reference ? ` · ${payment.reference}` : ''}
+          <div className="rp-action-row">
+            <button type="button" className="btn-primary btn-md" disabled={completing} onClick={() => void repairComplete()}>
+              {completing ? 'Completing…' : 'Repair Complete'}
+            </button>
+            <span className="muted rp-helper-inline">
+              Saves Final <b>Rs. {money(effectiveFinalAmount)}</b> and moves status to READY.
             </span>
-            <span>Rs. {money(payment.amount)}</span>
-            {payment.proof_no && (
-              <button
-                className="btn-sm"
-                onClick={async () => {
-                  try {
-                    await api(`/documents/REPAIR_PAYMENT/${payment.id}/reprint`, {
-                      method: 'POST',
-                    });
-                  } catch (error) {
-                    onError((error as Error).message);
-                  }
-                }}
-              >
-                Reprint Proof
-              </button>
-            )}
-            {isAdmin && payment.payment_type === 'RECEIPT' && !detail.payments.some((x) => x.reversal_of_id === payment.id) && (
-              <button className="btn-danger btn-sm" onClick={() => void reversePayment(payment)}>
-                Reverse / Refund
-              </button>
-            )}
           </div>
-        ))}
-      </div>
-
-      <div className="form-grid compact">
-        <select value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}>
-          <option value="CASH">Cash</option>
-          <option value="CARD">Card</option>
-          <option value="ONLINE">Online</option>
-        </select>
-        <input
-          {...moneyInputProps(paymentAmount, setPaymentAmount)}
-          placeholder="Payment amount"
-        />
-        <input
-          value={paymentReference}
-          onChange={(event) => setPaymentReference(event.target.value)}
-          placeholder="Reference"
-        />
-        <button onClick={() => void addPayment()}>Add Payment</button>
-      </div>
-
-      <div className="section-divider" />
-
-      <div className="section-head">
-        <div>
-          <h4>Repair warranty</h4>
-          <p className="muted">
-            Warranty starts from the hand-over/finalization date when a valid repair warranty period exists.
-          </p>
-        </div>
-        <button onClick={() => void loadWarranty()}>Check Warranty</button>
-      </div>
-
-      {warranty && (
-        <div className="success-banner">
-          <b>{warranty.status}</b> · {warranty.start_date} →{' '}
-          {warranty.expiry_date || 'No expiry'} · {warranty.warranty_period}
         </div>
       )}
-      {consumablePickerOpen && (
-        <ConsumablePickerModal
-          repairId={detail.repair_id}
-          onAttach={attachConsumable}
-          onClose={() => setConsumablePickerOpen(false)}
-          onError={onError}
-        />
-      )}
+
+      {/* Payments */}
+      <div className="rp-section-card">
+        <h4 className="rp-section-title">Payments</h4>
+        <div className="rp-item-list">
+          {detail.payments.length === 0 && <p className="muted rp-list-empty">No repair payments yet.</p>}
+          {detail.payments.map((payment) => (
+            <div className="rp-line-row" key={payment.id}>
+              <div className="rp-line-main">
+                <div className="rp-line-title">
+                  <b>{payment.method}</b>
+                  <span className={`status-badge ${payment.payment_type === 'REVERSAL' ? 'status-danger' : 'status-success'}`}>
+                    {payment.payment_type}
+                  </span>
+                  {payment.proof_no && <span className="rp-mono muted">{payment.proof_no}</span>}
+                </div>
+                {payment.reference && <small className="muted">{payment.reference}</small>}
+              </div>
+              <div className="rp-line-amount">
+                <b>Rs. {money(payment.amount)}</b>
+              </div>
+              <div className="rp-line-actions">
+                {payment.proof_no && (
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={async () => {
+                      try {
+                        await api(`/documents/REPAIR_PAYMENT/${payment.id}/reprint`, { method: 'POST' });
+                        toast.success('Reprint recorded');
+                      } catch (error) {
+                        onError((error as Error).message);
+                      }
+                    }}
+                  >
+                    Reprint Proof
+                  </button>
+                )}
+                {isAdmin && payment.payment_type === 'RECEIPT' && !detail.payments.some((x) => x.reversal_of_id === payment.id) && (
+                  <button type="button" className="btn-danger btn-sm" onClick={() => void reversePayment(payment)}>
+                    Reverse / Refund
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {detail.status !== 'CANCELLED' && (
+          <div className="rp-payment-add-row">
+            <select value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)} aria-label="Payment method">
+              <option value="CASH">Cash</option>
+              <option value="CARD">Card</option>
+              <option value="ONLINE">Online</option>
+            </select>
+            <input {...moneyInputProps(paymentAmount, setPaymentAmount)} placeholder="Payment amount" />
+            <input value={paymentReference} onChange={(event) => setPaymentReference(event.target.value)} placeholder="Reference" />
+            <button type="button" className="btn-secondary btn-md" onClick={() => void addPayment()}>Add Payment</button>
+          </div>
+        )}
+      </div>
+
+      {/* Warranty */}
+      <div className="rp-section-card">
+        <div className="rp-section-head">
+          <div>
+            <h4 className="rp-section-title">Repair warranty</h4>
+            <p className="muted">Warranty starts from the handover date selected at delivery.</p>
+          </div>
+          <button type="button" className="btn-secondary btn-sm" onClick={() => void loadWarranty()}>Check Warranty</button>
+        </div>
+        {warranty && (
+          <div className="success-banner">
+            <b>{warranty.status}</b> · {warranty.start_date} to {warranty.expiry_date || 'No expiry'} · {warranty.warranty_period}
+          </div>
+        )}
+      </div>
+
+      {/* Timeline */}
+      <div className="rp-section-card">
+        <h4 className="rp-section-title">Timeline</h4>
+        {timeline.length === 0 ? (
+          <p className="muted rp-list-empty">No timeline events recorded yet.</p>
+        ) : (
+          <ol className="rp-timeline">
+            {timeline.map((evt, idx) => (
+              <li key={`${evt.type}-${evt.timestamp}-${idx}`} className="rp-timeline-item">
+                <span className="rp-timeline-dot" aria-hidden="true" />
+                <div className="rp-timeline-body">
+                  <div className="rp-timeline-top">
+                    <b>{evt.title}</b>
+                    <small className="muted">{formatDateTime(evt.timestamp)}</small>
+                  </div>
+                  {evt.detail && <span className="muted">{evt.detail}</span>}
+                </div>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+
       {unitPickerOpen && selectedPartItem && (
         <UnitPickerModal
           itemId={selectedPartItem.item_id}
@@ -1157,10 +1658,4 @@ function RepairDetailPanel({
       )}
     </div>
   );
-}
-
-function formatDateTime(value?: string | null) {
-  if (!value) return '—';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }

@@ -93,7 +93,7 @@ describe('Chunk 16b — Part A & I: Purchases qty format, placeholder, header hi
 
     expect(await screen.findByText('2 · 3 qty')).toBeInTheDocument();
     expect(screen.queryByText('3.00 qty')).not.toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Search invoice, supplier, item...')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Search invoice, item...')).toBeInTheDocument();
     expect(screen.getByText('Awaiting admin review')).toHaveClass('status-badge', 'status-warning');
     expect(screen.getByRole('button', { name: 'New Purchase' })).toHaveClass('btn-primary');
     expect(screen.getByRole('button', { name: 'History' })).toHaveClass('btn-secondary');
@@ -355,9 +355,11 @@ describe('Chunk 16b — Part G: Customers tab auto-load and polish', () => {
     );
 
     expect(await screen.findByText('Amal')).toBeInTheDocument();
-    expect(apiMock).toHaveBeenCalledWith('/customers?q=');
+    expect(apiMock).toHaveBeenCalledWith('/customers?q=&limit=50', expect.anything());
     expect(screen.queryByRole('button', { name: 'Search' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Find' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Find' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create Customer' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '+ New Customer' }));
     expect(screen.getByRole('button', { name: 'Create Customer' })).toBeDisabled();
     expect(screen.getByText(/Enter a name or contact number to enable Create Customer/i)).toBeInTheDocument();
   });

@@ -11,10 +11,24 @@ import { HeldBillsPanel, type HeldBillOut, type HeldBillSummary } from '../../co
 import { useMyPermissions } from '../../hooks/useMyPermissions';
 
 type TrackingMethod = 'QUANTITY_FIFO' | 'INDIVIDUAL_UNIT' | 'IMEI';
+type CompatibilityEntry = {
+  brand_id: string | null;
+  brand_name?: string | null;
+  model_id: string | null;
+  model_name?: string | null;
+  is_primary?: boolean;
+};
 type Item = {
   item_id: string;
   item_code: string;
   description: string;
+  brand?: string | null;
+  model?: string | null;
+  brand_name?: string | null;
+  model_name?: string | null;
+  compatible_models?: string | null;
+  compatibility_mode?: string | null;
+  item_compatibility?: CompatibilityEntry[];
   stock: string | number;
   is_serialized?: boolean;
   tracking_method?: TrackingMethod | string | null;
@@ -22,6 +36,23 @@ type Item = {
   unit_prefix?: string | null;
   code_prefix?: string | null;
 };
+
+function formatItemCompatSummary(item: Item): string {
+  const parts: string[] = [];
+  const primaryBrand = item.brand_name || item.brand || '';
+  const primaryModel = item.model_name || item.model || '';
+  const single = [primaryBrand, primaryModel].filter(Boolean).join(' ').trim();
+  if (single) parts.push(single);
+  if (Array.isArray(item.item_compatibility) && item.item_compatibility.length > 0) {
+    const compatLabels = item.item_compatibility
+      .map((c) => [c.brand_name, c.model_name].filter(Boolean).join(' ').trim())
+      .filter(Boolean);
+    if (compatLabels.length > 0) parts.push(`Compat: ${compatLabels.join(', ')}`);
+  } else if (item.compatible_models) {
+    parts.push(`Compat: ${item.compatible_models}`);
+  }
+  return parts.join(' · ');
+}
 type Supplier = { supplier_id: string; name: string; contact_no?: string | null; address?: string | null };
 
 type DraftLine = {
@@ -48,6 +79,7 @@ type PurchaseSummary = {
   pending_cost_lines: number;
   created_by: string | null;
   item_search?: string;
+  serial_numbers?: string[];
 };
 
 type DetailLine = {
@@ -60,6 +92,8 @@ type DetailLine = {
   line_date: string;
   line_total: string | number | null;
   version: number;
+  tracking_method?: TrackingMethod | string | null;
+  serial_numbers?: string[];
 };
 
 type PurchaseDetail = {
@@ -165,6 +199,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
   const modal = useOptionalModal();
   const permissions = useMyPermissions();
   const canHoldPurchase = isAdmin || (permissions ?? []).includes('PURCHASE_ENTRY');
+  const canViewSupplier = isAdmin || (permissions ?? []).includes('PURCHASE_SUPPLIER_VIEW');
   const [heldCount, setHeldCount] = useState(0);
   const [heldOpen, setHeldOpen] = useState(false);
   const [view, setView] = useState<'entry' | 'history'>(initialStatusFilter === 'PENDING' ? 'history' : 'entry');
@@ -218,13 +253,30 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
 
+  const lineSearchTimersRef = useRef<Record<string, number>>({});
+  const lineSearchSeqRef = useRef<Record<string, number>>({});
+  const lineSearchAbortRef = useRef<Record<string, AbortController>>({});
+  const [lineHighlight, setLineHighlight] = useState<Record<string, number>>({});
+
   useEffect(() => {
-    if (!isAdmin) return;
+    if (!canViewSupplier) {
+      setSuppliers([]);
+      setSupplierId('');
+      setFilterSupplier('');
+      return;
+    }
     (async () => {
       try { setSuppliers(await api<Supplier[]>('/admin/suppliers')); }
       catch (err) { onError?.((err as Error).message); }
     })();
-  }, [isAdmin]);
+  }, [canViewSupplier]);
+
+  useEffect(() => {
+    return () => {
+      Object.values(lineSearchTimersRef.current).forEach((t) => window.clearTimeout(t));
+      Object.values(lineSearchAbortRef.current).forEach((c) => c.abort());
+    };
+  }, []);
 
   useEffect(() => {
     if (!canHoldPurchase) { setHeldCount(0); return; }
@@ -323,8 +375,9 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
       || null;
   }
 
-  // Selecting an item that is already on another line merges into that line instead of
-  // creating a duplicate. IMEI items merge their serial lists; others add quantities.
+  // Chunk 16j — serialized items (IMEI / INDIVIDUAL_UNIT) NEVER merge across lines so
+  // multiple units of the same phone/item can be entered on one invoice (each with its
+  // own IMEI/serial and/or unit cost). QUANTITY_FIFO items keep merge-by-item behavior.
   async function pickLineItem(key: string, picked: Item) {
     const current = lines.find(line => line.key === key);
     if (!current) return;
@@ -339,31 +392,26 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
         // Prefix preview falls back to a generic hint when details are unavailable.
       }
     }
+    const method = trackingMethodOf(resolved);
+    if (method !== 'QUANTITY_FIFO') {
+      patchLine(key, { item: resolved, results: [], search: '' });
+      return;
+    }
     const existing = lines.find(line => line.key !== key && line.item?.item_id === resolved.item_id);
     if (!existing) {
       patchLine(key, { item: resolved, results: [], search: '' });
       return;
     }
-    const method = trackingMethodOf(resolved);
-    if (method === 'IMEI') {
-      const mergedSerials = [existing.serials.trim(), current.serials.trim()].filter(Boolean).join('\n');
-      setLines(prev => prev
-        .filter(line => line.key !== key)
-        .map(line => (line.key === existing.key ? { ...line, serials: mergedSerials } : line)));
-    } else {
-      const added = Math.max(0, Math.trunc(Number(current.quantity || 0))) || 1;
-      setLines(prev => prev
-        .filter(line => line.key !== key)
-        .map(line => {
-          if (line.key !== existing.key) return line;
-          const base = Math.max(0, Math.trunc(Number(line.quantity || 0))) || 0;
-          return { ...line, quantity: String(base + added) };
-        }));
-    }
-    const mergedTotal = method === 'IMEI'
-      ? parseSerials(`${existing.serials}\n${current.serials}`).length
-      : (Math.max(0, Math.trunc(Number(existing.quantity || 0))) || 0) + (Math.max(0, Math.trunc(Number(current.quantity || 0))) || 1);
-    toast.success(`${resolved.item_code} is already on this purchase — merged into one line (${mergedTotal}${method === 'IMEI' ? ' IMEI' : ''}).`);
+    const added = Math.max(0, Math.trunc(Number(current.quantity || 0))) || 1;
+    setLines(prev => prev
+      .filter(line => line.key !== key)
+      .map(line => {
+        if (line.key !== existing.key) return line;
+        const base = Math.max(0, Math.trunc(Number(line.quantity || 0))) || 0;
+        return { ...line, quantity: String(base + added) };
+      }));
+    const mergedTotal = (Math.max(0, Math.trunc(Number(existing.quantity || 0))) || 0) + added;
+    toast.success(`${resolved.item_code} is already on this purchase — merged into one line (${mergedTotal}).`);
   }
 
   function addLine() {
@@ -429,18 +477,49 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
     }
   }
 
-  async function searchLineItems(line: DraftLine) {
-    const term = line.search.trim();
-    if (!term) { patchLine(line.key, { results: [] }); return; }
-    patchLine(line.key, { searching: true });
-    try {
-      const found = await api<Item[]>(`/inventory/items/search?q=${encodeURIComponent(term)}`);
-      patchLine(line.key, { results: found });
-    } catch (err) {
-      onError?.((err as Error).message);
-    } finally {
-      patchLine(line.key, { searching: false });
+  async function searchLineItems(lineKey: string, rawTerm: string) {
+    const term = rawTerm.trim();
+    const seq = (lineSearchSeqRef.current[lineKey] ?? 0) + 1;
+    lineSearchSeqRef.current[lineKey] = seq;
+    lineSearchAbortRef.current[lineKey]?.abort();
+    if (!term) {
+      patchLine(lineKey, { results: [], searching: false });
+      setLineHighlight((prev) => ({ ...prev, [lineKey]: -1 }));
+      return;
     }
+    const controller = new AbortController();
+    lineSearchAbortRef.current[lineKey] = controller;
+    patchLine(lineKey, { searching: true });
+    try {
+      const found = await api<Item[]>(`/inventory/items/search?q=${encodeURIComponent(term)}`, {
+        signal: controller.signal,
+      });
+      if (lineSearchSeqRef.current[lineKey] !== seq) return;
+      patchLine(lineKey, { results: found, searching: false });
+      setLineHighlight((prev) => ({ ...prev, [lineKey]: found.length > 0 ? 0 : -1 }));
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') return;
+      if (lineSearchSeqRef.current[lineKey] !== seq) return;
+      patchLine(lineKey, { results: [], searching: false });
+      setLineHighlight((prev) => ({ ...prev, [lineKey]: -1 }));
+      onError?.((err as Error).message);
+    }
+  }
+
+  function handleLineSearchChange(lineKey: string, value: string) {
+    patchLine(lineKey, { search: value });
+    if (lineSearchTimersRef.current[lineKey] !== undefined) {
+      window.clearTimeout(lineSearchTimersRef.current[lineKey]);
+    }
+    if (!value.trim()) {
+      lineSearchAbortRef.current[lineKey]?.abort();
+      patchLine(lineKey, { results: [], searching: false });
+      setLineHighlight((prev) => ({ ...prev, [lineKey]: -1 }));
+      return;
+    }
+    lineSearchTimersRef.current[lineKey] = window.setTimeout(() => {
+      void searchLineItems(lineKey, value);
+    }, 300);
   }
 
   async function requestView(next: 'entry' | 'history') {
@@ -485,7 +564,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
   function buildPurchaseHoldPayload() {
     return {
       reference_no: reference.trim() || null,
-      supplier_id: isAdmin ? (supplierId || null) : null,
+      supplier_id: canViewSupplier ? (supplierId || null) : null,
       purchase_date: date || null,
       notes: notes.trim() || null,
       lines: lines.map(line => {
@@ -632,7 +711,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
           purchase_date: date,
           reference_no: reference.trim() || null,
           notes: notes.trim() || null,
-          supplier_id: isAdmin ? (supplierId || null) : null,
+          supplier_id: canViewSupplier ? (supplierId || null) : null,
           lines: lines.map(line => {
             const method = trackingMethodOf(line.item);
             const serials = method === 'IMEI' ? parseSerials(line.serials) : [];
@@ -799,23 +878,24 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
   }
 
   const supplierOptions = useMemo(() => {
-    if (isAdmin && suppliers.length > 0) {
+    if (!canViewSupplier) return [];
+    if (suppliers.length > 0) {
       return suppliers.map(supplier => ({ id: supplier.supplier_id, name: supplier.name }));
     }
     const map = new Map<string, string>();
     history.forEach(row => { if (row.supplier_id && row.supplier_name) map.set(row.supplier_id, row.supplier_name); });
     return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
-  }, [history, suppliers, isAdmin]);
+  }, [history, suppliers, canViewSupplier]);
 
   const filteredHistory = useMemo(() => history.filter(row => {
     if (filterFrom && row.purchase_date < filterFrom) return false;
     if (filterTo && row.purchase_date > filterTo) return false;
-    if (filterSupplier && row.supplier_id !== filterSupplier) return false;
+    if (filterSupplier && canViewSupplier && row.supplier_id !== filterSupplier) return false;
     if (filterStatus === 'PENDING' && row.pending_cost_lines === 0) return false;
     if (filterStatus === 'COMPLETED' && row.pending_cost_lines > 0) return false;
     const term = filterSearch.trim().toLowerCase();
     if (!term) return true;
-    return [row.reference_no ?? '', row.supplier_name ?? '', row.created_by ?? '', row.purchase_date, row.item_search ?? '']
+    return [row.reference_no ?? '', row.supplier_name ?? '', row.created_by ?? '', row.purchase_date, row.item_search ?? '', ...(row.serial_numbers ?? [])]
       .join(' ').toLowerCase().includes(term);
   }), [history, filterFrom, filterTo, filterSupplier, filterStatus, filterSearch]);
 
@@ -852,25 +932,25 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
       {view === 'entry' && (
         <>
           <div className="glass panel">
-            <div className={`purchase-meta-grid${isAdmin ? '' : ' purchase-meta-grid--compact'}`}>
+            <div className={`purchase-meta-grid${canViewSupplier ? '' : ' purchase-meta-grid--compact'}`}>
               <label>Purchase date *
                 <input type="date" value={date} required onChange={(event) => setDate(event.target.value)} />
               </label>
               <label>Invoice / reference
                 <input value={reference} maxLength={100} onChange={(event) => setReference(event.target.value)} placeholder="Supplier invoice / GRN" />
               </label>
-              {isAdmin && (
+              {canViewSupplier && (
                 <label>Supplier (optional)
                   <select
                     value={supplierId}
                     onChange={(event) => {
                       const value = event.target.value;
-                      if (value === '__new__') { openNewSupplier(); return; }
+                      if (value === '__new__' && isAdmin) { openNewSupplier(); return; }
                       setSupplierId(value);
                     }}
                   >
                     <option value="">No supplier</option>
-                    <option value="__new__">+ New supplier…</option>
+                    {isAdmin && <option value="__new__">+ New supplier…</option>}
                     {suppliers.map(supplier => <option key={supplier.supplier_id} value={supplier.supplier_id}>{supplier.name}</option>)}
                   </select>
                 </label>
@@ -943,28 +1023,80 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                                 <div className="purchase-line-search">
                                   <div className="search-row">
                                     <input
+                                      role="combobox"
+                                      aria-expanded={line.results.length > 0}
+                                      aria-autocomplete="list"
                                       value={line.search}
-                                      onChange={(event) => patchLine(line.key, { search: event.target.value })}
-                                      onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void searchLineItems(line); } }}
-                                      placeholder="Search item code / description"
+                                      onChange={(event) => handleLineSearchChange(line.key, event.target.value)}
+                                      onKeyDown={(event) => {
+                                        const opts = line.results.slice(0, 8);
+                                        if (event.key === 'ArrowDown' && opts.length > 0) {
+                                          event.preventDefault();
+                                          setLineHighlight((prev) => ({
+                                            ...prev,
+                                            [line.key]: ((prev[line.key] ?? -1) + 1) % opts.length,
+                                          }));
+                                        } else if (event.key === 'ArrowUp' && opts.length > 0) {
+                                          event.preventDefault();
+                                          setLineHighlight((prev) => ({
+                                            ...prev,
+                                            [line.key]: ((prev[line.key] ?? 0) - 1 + opts.length) % opts.length,
+                                          }));
+                                        } else if (event.key === 'Escape') {
+                                          patchLine(line.key, { results: [] });
+                                          setLineHighlight((prev) => ({ ...prev, [line.key]: -1 }));
+                                        } else if (event.key === 'Enter') {
+                                          event.preventDefault();
+                                          const activeIdx = lineHighlight[line.key] ?? -1;
+                                          if (activeIdx >= 0 && opts[activeIdx]) {
+                                            void pickLineItem(line.key, opts[activeIdx]);
+                                          } else {
+                                            if (lineSearchTimersRef.current[line.key] !== undefined) {
+                                              window.clearTimeout(lineSearchTimersRef.current[line.key]);
+                                            }
+                                            void searchLineItems(line.key, line.search);
+                                          }
+                                        }
+                                      }}
+                                      placeholder="Search code, name, brand, model..."
                                       aria-label="Search item for this line"
                                       className={showError && errors.item ? 'input-error' : ''}
                                     />
-                                    <button type="button" className="btn-secondary btn-sm" onClick={() => void searchLineItems(line)} disabled={line.searching}>
+                                    <button
+                                      type="button"
+                                      className="btn-secondary btn-sm"
+                                      onClick={() => {
+                                        if (lineSearchTimersRef.current[line.key] !== undefined) {
+                                          window.clearTimeout(lineSearchTimersRef.current[line.key]);
+                                        }
+                                        void searchLineItems(line.key, line.search);
+                                      }}
+                                      disabled={line.searching}
+                                    >
                                       {line.searching ? '…' : 'Search'}
                                     </button>
                                   </div>
                                   {line.results.length > 0 && (
-                                    <div className="purchase-line-results">
-                                      {line.results.slice(0, 8).map(item => (
-                                        <button
-                                          key={item.item_id}
-                                          type="button"
-                                          onClick={() => void pickLineItem(line.key, item)}
-                                        >
-                                          <b>{item.item_code}</b> · {item.description} <small>stock {formatQty(item.stock)}</small>
-                                        </button>
-                                      ))}
+                                    <div className="purchase-line-results" role="listbox">
+                                      {line.results.slice(0, 8).map((item, idx) => {
+                                        const compat = formatItemCompatSummary(item);
+                                        const active = (lineHighlight[line.key] ?? -1) === idx;
+                                        return (
+                                          <button
+                                            key={item.item_id}
+                                            type="button"
+                                            className={active ? 'active' : undefined}
+                                            onMouseDown={(event) => event.preventDefault()}
+                                            onClick={() => void pickLineItem(line.key, item)}
+                                          >
+                                            <span>
+                                              <b>{item.item_code}</b> · {item.description}
+                                              {compat && <small className="purchase-line-compat"> ({compat})</small>}
+                                            </span>
+                                            <small>stock {formatQty(item.stock)}</small>
+                                          </button>
+                                        );
+                                      })}
                                     </div>
                                   )}
                                 </div>
@@ -1098,15 +1230,17 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
             <button type="button" className="btn-secondary btn-sm" onClick={() => void loadHistory()} disabled={historyLoading}>{historyLoading ? 'Loading…' : 'Refresh'}</button>
           </div>
           <div className="purchase-history-filters">
-            <input value={filterSearch} onChange={(event) => setFilterSearch(event.target.value)} placeholder="Search invoice, supplier, item..." aria-label="Search purchases" />
+            <input value={filterSearch} onChange={(event) => setFilterSearch(event.target.value)} placeholder={canViewSupplier ? 'Search invoice, supplier, item...' : 'Search invoice, item...'} aria-label="Search purchases" />
             <label>From<input type="date" value={filterFrom} onChange={(event) => setFilterFrom(event.target.value)} /></label>
             <label>To<input type="date" value={filterTo} onChange={(event) => setFilterTo(event.target.value)} /></label>
-            <label>Supplier
-              <select value={filterSupplier} onChange={(event) => setFilterSupplier(event.target.value)}>
-                <option value="">All suppliers</option>
-                {supplierOptions.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
-              </select>
-            </label>
+            {canViewSupplier && (
+              <label>Supplier
+                <select value={filterSupplier} onChange={(event) => setFilterSupplier(event.target.value)}>
+                  <option value="">All suppliers</option>
+                  {supplierOptions.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
+                </select>
+              </label>
+            )}
             <label>Status
               <select value={filterStatus} onChange={(event) => setFilterStatus(event.target.value as 'ALL' | 'PENDING' | 'COMPLETED')}>
                 <option value="ALL">All</option>
@@ -1124,7 +1258,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                 <thead>
                   <tr>
                     <th>Date</th>
-                    <th>Supplier</th>
+                    {canViewSupplier && <th>Supplier</th>}
                     <th>Invoice ref</th>
                     <th className="num">Lines</th>
                     {isAdmin && <th className="num">Total</th>}
@@ -1140,8 +1274,20 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                       onKeyDown={(event) => { if (event.key === 'Enter') void openDetail(row.purchase_id); }}
                     >
                       <td>{row.purchase_date}</td>
-                      <td>{row.supplier_name || '—'}</td>
-                      <td>{row.reference_no || '—'}</td>
+                      {canViewSupplier && <td>{row.supplier_name || '—'}</td>}
+                      <td>
+                        <div>{row.reference_no || '—'}</div>
+                        {row.serial_numbers && row.serial_numbers.length > 0 && (
+                          <div className="purchase-serial-list" title={row.serial_numbers.join(', ')}>
+                            {row.serial_numbers.slice(0, 3).map(serial => (
+                              <span key={serial} className="purchase-serial-badge">{serial}</span>
+                            ))}
+                            {row.serial_numbers.length > 3 && (
+                              <span className="purchase-serial-badge purchase-serial-badge--more">+{row.serial_numbers.length - 3} more</span>
+                            )}
+                          </div>
+                        )}
+                      </td>
                       <td className="num">{row.line_count} · {formatQty(row.total_quantity)} qty</td>
                       {isAdmin && <td className="num">{row.total_cost == null ? '—' : `Rs. ${money(row.total_cost)}`}</td>}
                       <td>{statusBadge(row)}</td>
@@ -1171,7 +1317,7 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
             </div>
             <div className="modal-body">
               <div className="purchase-detail-meta">
-                <span><small>Supplier</small><b>{detail.supplier_name || 'Not provided'}</b></span>
+                {canViewSupplier && <span><small>Supplier</small><b>{detail.supplier_name || 'Not provided'}</b></span>}
                 <span><small>Invoice ref</small><b>{detail.reference_no || '—'}</b></span>
                 <span><small>Recorded by</small><b>{detail.created_by || '—'}</b></span>
                 <span><small>Status</small>{statusBadge(detail)}</span>
@@ -1193,7 +1339,17 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                   <tbody>
                     {detail.lines.map(line => (
                       <tr key={line.purchase_line_id}>
-                        <td><b>{line.item_code}</b> · {line.item_description}</td>
+                        <td>
+                          <div><b>{line.item_code}</b> · {line.item_description}</div>
+                          {line.serial_numbers && line.serial_numbers.length > 0 && (
+                            <div className="purchase-serial-list" aria-label={`Serial numbers for ${line.item_code}`}>
+                              <span className="purchase-serial-label">IMEI / Serial:</span>
+                              {line.serial_numbers.map(serial => (
+                                <span key={serial} className="purchase-serial-badge">{serial}</span>
+                              ))}
+                            </div>
+                          )}
+                        </td>
                         <td className="num">{formatQty(line.quantity)}</td>
                         {isAdmin && (
                           <td className="num">

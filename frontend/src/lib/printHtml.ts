@@ -132,6 +132,7 @@ export async function printHtml(html: string, options: PrintHtmlOptions = {}): P
     fallbackTimer = window.setTimeout(cleanup, options.cleanupTimeoutMs ?? DEFAULT_CLEANUP_MS);
 
     try {
+      if (typeof frameWindow.focus === 'function') frameWindow.focus();
       frameWindow.print();
     } catch (error) {
       cleanup();

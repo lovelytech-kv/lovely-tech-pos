@@ -13,6 +13,7 @@ const NAV_ICON_NAMES: Record<string, IconName> = {
   Items: 'package',
   Customers: 'users',
   Repairs: 'wrench',
+  RepairHistory: 'file-text',
   Warranty: 'shield-check',
   Stock: 'boxes',
   Purchases: 'truck-down',

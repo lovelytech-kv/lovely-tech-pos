@@ -530,9 +530,23 @@ export function HomeDashboard({ user, onNavigate }: HomeDashboardProps) {
             ) : (
               targetRows.map((t: any) => (
                 <div key={t.target_id} className="target-row">
-                  <span>{String(t.target_type).replaceAll('_', ' ')}</span>
-                  <progress max="100" value={Math.min(100, Number(t.percentage) || 0)} />
-                  <b>{Number(t.percentage).toFixed(1)}%</b>
+                  <div className="target-row-head">
+                    <span>{String(t.target_type).replaceAll('_', ' ')}</span>
+                    <small className="muted">
+                      {t.user_name || 'Branch'}{t.period_type ? ` · ${t.period_type}` : ''}
+                    </small>
+                  </div>
+                  <div className="target-row-bar">
+                    <progress max="100" value={Math.min(100, Number(t.percentage) || 0)} />
+                    <b>{Number(t.percentage).toFixed(1)}%</b>
+                  </div>
+                  {t.achieved != null && t.target_value != null && (
+                    <small className="muted">
+                      {String(t.target_type).includes('COUNT')
+                        ? `${Number(t.achieved)} / ${Number(t.target_value)}`
+                        : `Rs. ${money(t.achieved)} / Rs. ${money(t.target_value)}`}
+                    </small>
+                  )}
                 </div>
               ))
             )}

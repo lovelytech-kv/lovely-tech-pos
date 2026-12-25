@@ -7,6 +7,7 @@ import {
 import { apiLocal } from '../../api/client';
 import { getInjectedMachineRole, getMachineRole, isTauriEnvironment, type MachineRole } from '../../services/discovery';
 import { Icon } from '../../components/Icon';
+import { Modal } from '../../ui/Modal';
 import { toast } from '../../ui/toast';
 import type { AutostartStatus } from '../../services/systemStatus';
 
@@ -127,13 +128,6 @@ export function StartupSettings({ isAdmin }: { isAdmin: boolean }) {
         }
       }
       const msg = (e as Error).message || 'Could not change autostart';
-      const sessionGone = /^(session expired or revoked|session locked due to inactivity|authentication required|user inactive|your permissions changed\. please login again\.)$/i.test(msg);
-      if (sessionGone) {
-        localStorage.removeItem('ltpos_token');
-        localStorage.removeItem('ltpos_user');
-        window.dispatchEvent(new CustomEvent('ltpos:session-expired'));
-        return;
-      }
       setSaveError(msg);
     } finally {
       setSaving(false);
@@ -233,15 +227,32 @@ export function StartupSettings({ isAdmin }: { isAdmin: boolean }) {
       )}
 
       {promptOpen && (
-        <div
+        <Modal
           role="dialog"
-          aria-modal="true"
-          aria-label="Confirm Windows autostart change"
-          onKeyDown={(e) => { if (e.key === 'Escape') cancelPrompt(); }}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', display: 'grid', placeItems: 'center', zIndex: 50, padding: '1rem' }}
+          ariaModal
+          ariaLabel="Confirm Windows autostart change"
+          onBackdropClick={cancelPrompt}
+          zIndex={10020}
+          overlayStyle={{ background: 'rgba(0,0,0,0.55)', display: 'grid', placeItems: 'center', padding: '1rem' }}
         >
-          <div className="glass-panel" style={{ width: '100%', maxWidth: 420, padding: '1.25rem', display: 'grid', gap: '0.75rem' }}>
-            <h3 style={{ margin: 0 }}>{pendingEnabled ? 'Enable' : 'Disable'} Windows autostart</h3>
+          <div
+            className="modal-card"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => { if (e.key === 'Escape') cancelPrompt(); }}
+            style={{
+              width: '100%',
+              maxWidth: 420,
+              padding: '1.25rem',
+              display: 'grid',
+              gap: '0.75rem',
+              background: 'var(--surface)',
+              color: 'var(--text)',
+              border: '1px solid var(--line)',
+              borderRadius: 14,
+              boxShadow: 'var(--shadow-lg)',
+            }}
+          >
+            <h3 style={{ margin: 0, color: 'var(--text)' }}>{pendingEnabled ? 'Enable' : 'Disable'} Windows autostart</h3>
             <p className="muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>
               {pendingEnabled
                 ? 'Lovely Tech POS will open automatically after this Windows user signs in.'
@@ -260,13 +271,13 @@ export function StartupSettings({ isAdmin }: { isAdmin: boolean }) {
             />
             {saveError && <p role="alert" style={{ margin: 0, color: 'var(--color-danger)', fontSize: 'var(--text-sm)' }}>{saveError}</p>}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
-              <button type="button" className="btn-ghost btn-md" onClick={cancelPrompt} disabled={saving}>Cancel</button>
-              <button type="button" className="btn-primary" onClick={() => void confirmToggle()} disabled={saving}>
+              <button type="button" className="btn-secondary btn-md" onClick={cancelPrompt} disabled={saving}>Cancel</button>
+              <button type="button" className="btn-primary btn-md" onClick={() => void confirmToggle()} disabled={saving}>
                 {saving ? 'Saving…' : 'Confirm'}
               </button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

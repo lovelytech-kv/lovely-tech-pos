@@ -4,12 +4,12 @@ import { Icon } from '../../components/Icon';
 import { loadPermissions, getDefaultPermissions, type Permission } from '../../config/permissions';
 
 const CURATED_COLORS = [
-  { hex: '#df3b32', name: 'Lovely Red' },
   { hex: '#2563eb', name: 'Blue' },
   { hex: '#16a34a', name: 'Green' },
   { hex: '#9333ea', name: 'Purple' },
   { hex: '#ea580c', name: 'Orange' },
   { hex: '#0891b2', name: 'Cyan' },
+  { hex: '#df3b32', name: 'Lovely Red' },
 ];
 
 export function AccentPicker() {

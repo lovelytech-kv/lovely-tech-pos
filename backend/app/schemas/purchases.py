@@ -68,6 +68,7 @@ class PurchaseSummaryOut(BaseModel):
     pending_cost_lines: int
     created_by: str | None
     item_search: str = ''
+    serial_numbers: list[str] = Field(default_factory=list)
 
 
 class PurchaseDetailLineOut(BaseModel):
@@ -80,6 +81,8 @@ class PurchaseDetailLineOut(BaseModel):
     line_date: date
     line_total: Decimal | None
     version: int
+    tracking_method: str | None = None
+    serial_numbers: list[str] = Field(default_factory=list)
 
 
 class PurchaseDetailOut(BaseModel):
@@ -115,3 +118,5 @@ class PurchaseHistoryLineOut(BaseModel):
     quantity: Decimal
     unit_cost: Decimal | None
     status: str
+    tracking_method: str | None = None
+    serial_numbers: list[str] = Field(default_factory=list)

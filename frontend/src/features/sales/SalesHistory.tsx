@@ -12,6 +12,7 @@ import { useShopProfile } from '../settings/ShopContext';
 import { buildReceiptHTML, loadDefaultTemplate, type PaperSize } from '../receipt/receiptTemplate';
 import { useMyPermissions } from '../../hooks/useMyPermissions';
 import { Modal } from '../../ui/Modal';
+import { formatPhoneDisplay } from '../../utils/phone';
 
 type Props = {
   isAdmin: boolean;
@@ -107,7 +108,7 @@ const LIMIT = 50;
 
 function customerText(name?: string | null, contact?: string | null): string {
   const fullName = (name || '').trim();
-  const phone = (contact || '').trim();
+  const phone = formatPhoneDisplay(contact);
   if (fullName && phone) return `${fullName} · ${phone}`;
   return fullName || phone || '—';
 }
@@ -675,8 +676,8 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
                   onClick={() => pickCustomerFilter(customer)}
                 >
                   <span>
-                    <b>{customer.name || customer.contact_no || 'Unnamed customer'}</b>
-                    <small>{customer.contact_no || 'No phone number'}</small>
+                    <b>{customer.name || formatPhoneDisplay(customer.contact_no) || 'Unnamed customer'}</b>
+                    <small>{formatPhoneDisplay(customer.contact_no) || 'No phone number'}</small>
                   </span>
                   <span><Icon name="chevron-right" size={16} /></span>
                 </button>
@@ -817,13 +818,26 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
                             {(line.serial_number || line.serialized_unit_id) ? (
                               <span className="sales-unit-chip">{line.serial_number || line.serialized_unit_id}</span>
                             ) : '—'}
-                            {(line.warranty_type || line.warranty_duration_value || line.warranty_custom_rule) && (
-                              <small className="muted">
-                                Warranty: {line.warranty_custom_rule || `${line.warranty_duration_value ?? line.warranty_days ?? ''} ${line.warranty_type ?? ''}`}
-                                {line.warranty_expiry_date ? ` · Expires ${line.warranty_expiry_date}` : ''}
-                                {line.warranty_status ? ` · ${line.warranty_status}` : ''}
-                              </small>
-                            )}
+                            {(line.warranty_type || line.warranty_duration_value || line.warranty_custom_rule) && (() => {
+                              const wt = String(line.warranty_type ?? '').trim().toUpperCase();
+                              const ws = String(line.warranty_status ?? '').trim().toUpperCase();
+                              if (wt === 'NONE' || ws === 'NONE') {
+                                return <small className="muted">Warranty: No warranty</small>;
+                              }
+                              if (wt === 'CHECKING ONLY' || ws === 'CHECKING_ONLY') {
+                                return <small className="muted">Warranty: Checking only</small>;
+                              }
+                              const statusText = ws
+                                ? ws.replace(/_/g, ' ')
+                                : '';
+                              return (
+                                <small className="muted">
+                                  Warranty: {line.warranty_custom_rule || `${line.warranty_duration_value ?? line.warranty_days ?? ''} ${line.warranty_type ?? ''}`.trim()}
+                                  {line.warranty_expiry_date ? ` · Expires ${line.warranty_expiry_date}` : ''}
+                                  {statusText ? ` · ${statusText}` : ''}
+                                </small>
+                              );
+                            })()}
                           </td>
                         </tr>
                       ))}

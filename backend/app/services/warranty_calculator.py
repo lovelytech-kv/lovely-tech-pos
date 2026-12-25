@@ -31,7 +31,10 @@ def calculate_expiry(start: date, warranty_type: str, duration_value: int | None
         return calculate_expiry(start, m.group(2), int(m.group(1)))
     raise WarrantyCalculationError('Unsupported warranty type')
 
-def warranty_status(start: date, expiry: date | None, today: date) -> str:
+def warranty_status(start: date, expiry: date | None, today: date, warranty_type: str | None = None) -> str:
+    kind = (warranty_type or '').strip().upper()
+    if kind in {'NONE', 'NO WARRANTY'}:
+        return 'NONE'
     if expiry is None:
         return 'CHECKING_ONLY' if start <= today else 'NOT_STARTED'
     if today < start: return 'NOT_STARTED'

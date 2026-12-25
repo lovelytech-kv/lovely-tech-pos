@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
@@ -11,6 +12,7 @@ from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.phone import normalize_phone
 from app.core.time import today_local
 from app.fifo.engine import FifoEngine
 from app.models.inventory import DamageLossRecord, FifoAllocation, PurchaseLot, SerializedUnit, StockMovement
@@ -51,6 +53,7 @@ class RepairCreateRequest:
     reported_fault: str | None = None
     estimated_amount: Decimal | None = None
     warranty_period: str | None = None
+    repair_invoice_ref: str | None = None
     date_in: datetime | None = None
     idempotency_key: str | None = None
 
@@ -87,22 +90,11 @@ class RepairPaymentInput:
 class RepairService:
     STATUSES = {"RECEIVED","CHECKING","WAITING FOR CUSTOMER","WAITING FOR PART","REPAIRING","READY","DELIVERED","RETURNED TO CUSTOMER","CANCELLED"}
     ALLOWED_TRANSITIONS = {
-        "RECEIVED": {"CHECKING", "CANCELLED"},
-        "CHECKING": {"WAITING FOR CUSTOMER", "WAITING FOR PART", "REPAIRING", "CANCELLED"},
-        "WAITING FOR CUSTOMER": {"REPAIRING", "CANCELLED"},
-        "WAITING FOR PART": {"REPAIRING", "CANCELLED"},
-        "REPAIRING": {"WAITING FOR CUSTOMER", "WAITING FOR PART", "READY", "CANCELLED"},
-        "READY": {"DELIVERED", "CANCELLED"},
-        "DELIVERED": {"RETURNED TO CUSTOMER"},
-        "RETURNED TO CUSTOMER": set(),
-        "CANCELLED": set(),
-    }
-    ALLOWED_TRANSITIONS = {
-        "RECEIVED": {"CHECKING", "CANCELLED"},
-        "CHECKING": {"WAITING FOR CUSTOMER", "WAITING FOR PART", "REPAIRING", "CANCELLED"},
-        "WAITING FOR CUSTOMER": {"CHECKING", "REPAIRING", "CANCELLED"},
-        "WAITING FOR PART": {"REPAIRING", "CANCELLED"},
-        "REPAIRING": {"WAITING FOR CUSTOMER", "WAITING FOR PART", "READY", "CANCELLED"},
+        "RECEIVED": {"CHECKING", "WAITING FOR CUSTOMER", "WAITING FOR PART", "REPAIRING", "READY", "RETURNED TO CUSTOMER", "CANCELLED"},
+        "CHECKING": {"WAITING FOR CUSTOMER", "WAITING FOR PART", "REPAIRING", "READY", "RETURNED TO CUSTOMER", "CANCELLED"},
+        "WAITING FOR CUSTOMER": {"CHECKING", "WAITING FOR PART", "REPAIRING", "READY", "RETURNED TO CUSTOMER", "CANCELLED"},
+        "WAITING FOR PART": {"CHECKING", "WAITING FOR CUSTOMER", "REPAIRING", "READY", "RETURNED TO CUSTOMER", "CANCELLED"},
+        "REPAIRING": {"WAITING FOR CUSTOMER", "WAITING FOR PART", "READY", "RETURNED TO CUSTOMER", "CANCELLED"},
         "READY": {"DELIVERED", "RETURNED TO CUSTOMER", "CANCELLED"},
         "DELIVERED": set(),
         "RETURNED TO CUSTOMER": set(),
@@ -136,6 +128,7 @@ class RepairService:
             "reported_fault": request.reported_fault,
             "estimated_amount": str(request.estimated_amount) if request.estimated_amount is not None else None,
             "warranty_period": request.warranty_period,
+            "repair_invoice_ref": (request.repair_invoice_ref or "").strip() or None,
             "date_in": request.date_in.isoformat() if request.date_in else None,
         }
         raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
@@ -189,11 +182,32 @@ class RepairService:
                 raise RepairValidationError("Idempotency key conflict")
             raise RepairValidationError("Idempotency request has already completed")
 
+    def _clean_invoice_ref(self, value: str | None) -> str | None:
+        cleaned = (value or "").strip()
+        return cleaned or None
+
+    def _check_invoice_ref_unique(self, branch_id: uuid.UUID, repair_invoice_ref: str | None, *, exclude_repair_id: uuid.UUID | None = None) -> str | None:
+        cleaned = self._clean_invoice_ref(repair_invoice_ref)
+        if not cleaned:
+            return None
+        stmt = select(Repair).where(
+            Repair.branch_id == branch_id,
+            Repair.repair_invoice_ref.is_not(None),
+            func.lower(func.btrim(Repair.repair_invoice_ref)) == cleaned.lower(),
+        )
+        if exclude_repair_id is not None:
+            stmt = stmt.where(Repair.id != exclude_repair_id)
+        existing = self.session.scalar(stmt.limit(1))
+        if existing is not None:
+            raise RepairValidationError(f"Manual invoice ref '{cleaned}' is already used by repair {existing.repair_no}")
+        return cleaned
+
     def create(self, req: RepairCreateRequest) -> RepairCreateResult:
         request_hash = self.canonical_request_hash(req)
         replay = self._get_idempotent_replay(req, request_hash)
         if replay is not None:
             return replay
+        cleaned_ref = self._check_invoice_ref_unique(req.branch_id, req.repair_invoice_ref)
         now = req.date_in or datetime.now(timezone.utc)
         repair = Repair(
             branch_id=req.branch_id,
@@ -206,6 +220,7 @@ class RepairService:
             date_in=now, reported_fault=req.reported_fault,
             estimated_amount=self.money(req.estimated_amount) if req.estimated_amount is not None else None,
             warranty_period=req.warranty_period,
+            repair_invoice_ref=cleaned_ref,
         )
         self.session.add(repair); self.session.flush()
         self._audit(req.branch_id, req.actor_user_id, "REPAIR_CREATED", repair, now, {"repair_no": repair.repair_no})
@@ -244,11 +259,16 @@ class RepairService:
         return {
             "repair_id": str(repair.id), "repair_no": repair.repair_no, "status": repair.status, "version": repair.version,
             "device_brand": repair.device_brand, "model": repair.model, "device_imei": repair.device_imei, "given_accessories": repair.given_accessories,
-            "special_note": repair.special_note, "customer_name": repair.customer_name, "contact_no": repair.contact_no,
+            "special_note": repair.special_note,
+            "customer_id": str(repair.customer_id) if repair.customer_id else None,
+            "customer_name": repair.customer_name, "contact_no": repair.contact_no,
+            "contact_no_normalized": normalize_phone(repair.contact_no),
             "date_in": repair.date_in, "hand_over_date": repair.hand_over_date, "reported_fault": repair.reported_fault,
             "estimated_amount": repair.estimated_amount, "final_amount": repair.final_amount, "total_amount": repair.total_amount,
             "labour_amount": repair.labour_amount, "warranty_period": repair.warranty_period,
             "repair_invoice_ref": repair.repair_invoice_ref, "description_amount": repair.description_amount,
+            "customer_notified_at": repair.customer_notified_at,
+            "return_reason": repair.return_reason,
             "outstanding": self.outstanding(repair.id, branch_id),
             "parts": [{"id": str(x.id), "item_id": str(x.item_id), "item_code": part_items[x.item_id].item_code if x.item_id in part_items else None, "description": part_items[x.item_id].description if x.item_id in part_items else None, "quantity": x.quantity, "charge_amount": x.charge_amount, "fifo_cost": x.fifo_cost if include_costs else None, "status": x.status, "notes": x.notes, "serialized_unit_id": str(x.serialized_unit_id) if x.serialized_unit_id else None, "serial_number": part_units[x.serialized_unit_id].serial_number if x.serialized_unit_id and x.serialized_unit_id in part_units else None} for x in parts],
             "consumables": [{"id": str(x.id), "item_id": str(x.item_id), "item_code": part_items[x.item_id].item_code if x.item_id in part_items else None, "description": part_items[x.item_id].description if x.item_id in part_items else None, "quantity": x.quantity, "fifo_cost": x.fifo_cost if include_costs else None, "notes": x.notes, "created_by": str(x.created_by), "created_at": x.created_at} for x in consumables],
@@ -568,30 +588,39 @@ class RepairService:
         if version is not None and repair.version != version: raise RepairValidationError("Repair changed; reload before editing")
         if repair.status not in self.ACTIVE_STATUSES:
             raise RepairValidationError(f"Repair amounts cannot be finalized while repair is {repair.status}")
+        cleaned_ref = self._check_invoice_ref_unique(branch_id, repair_invoice_ref, exclude_repair_id=repair.id) if repair_invoice_ref is not None else repair.repair_invoice_ref
         repair.final_amount = self.money(final_amount); repair.total_amount = self.money(final_amount); repair.labour_amount = self.money(labour_amount)
-        repair.repair_invoice_ref = repair_invoice_ref; repair.description_amount = description_amount; repair.hand_over_date = hand_over_date
-        if repair.warranty_period and (hand_over_date or today_local()):
-            start = hand_over_date or today_local()
-            period = repair.warranty_period.strip()
-            if period.upper() not in {"NONE", "NO WARRANTY", "CHECKING ONLY"}:
-                import re
-                m = re.fullmatch(r"(\d+)\s*(DAY|DAYS|MONTH|MONTHS|YEAR|YEARS)", period, re.I)
-                if not m:
-                    raise RepairValidationError("Unsupported repair warranty period")
-                try:
-                    expiry = calculate_expiry(start, m.group(2), int(m.group(1)))
-                except WarrantyCalculationError as exc:
-                    raise RepairValidationError(str(exc))
-                existing = self.session.scalar(select(RepairWarranty).where(RepairWarranty.repair_id==repair.id).with_for_update())
-                if existing is None:
-                    self.session.add(RepairWarranty(repair_id=repair.id,start_date=start,expiry_date=expiry,warranty_period=period,status="ACTIVE"))
-                else:
-                    existing.start_date=start; existing.expiry_date=expiry; existing.warranty_period=period; existing.status="ACTIVE"
+        repair.repair_invoice_ref = cleaned_ref; repair.description_amount = description_amount; repair.hand_over_date = hand_over_date
+        # Chunk 16l: RepairWarranty creation moved from finalize_amounts to handover (deliver).
         repair.version += 1
         self._audit(branch_id, actor_user_id, "REPAIR_FINALIZED", repair, datetime.now(timezone.utc), {"final_amount": str(repair.final_amount), "labour_amount": str(repair.labour_amount)})
         self.session.flush(); return repair
 
-    def deliver(self, repair_id: uuid.UUID, branch_id: uuid.UUID, actor_user_id: uuid.UUID, *, version: int | None = None, admin_override: bool = False) -> Repair:
+    def _apply_handover_warranty(self, repair: Repair, start: date, warranty_period: str | None) -> None:
+        raw_period = warranty_period if warranty_period is not None else repair.warranty_period
+        period = (raw_period or "").strip()
+        if not period or period.upper() in {"NONE", "NO WARRANTY", "CHECKING ONLY"}:
+            if warranty_period is not None:
+                repair.warranty_period = "NONE" if period.upper() in {"", "NONE", "NO WARRANTY"} else period
+            return
+        m = re.fullmatch(r"(\d+)\s*(DAY|DAYS|MONTH|MONTHS|YEAR|YEARS)", period, re.I)
+        if not m:
+            raise RepairValidationError("Unsupported repair warranty period")
+        try:
+            expiry = calculate_expiry(start, m.group(2), int(m.group(1)))
+        except WarrantyCalculationError as exc:
+            raise RepairValidationError(str(exc))
+        repair.warranty_period = period.upper()
+        existing = self.session.scalar(select(RepairWarranty).where(RepairWarranty.repair_id == repair.id).with_for_update())
+        if existing is None:
+            self.session.add(RepairWarranty(repair_id=repair.id, start_date=start, expiry_date=expiry, warranty_period=repair.warranty_period, status="ACTIVE"))
+        else:
+            existing.start_date = start
+            existing.expiry_date = expiry
+            existing.warranty_period = repair.warranty_period
+            existing.status = "ACTIVE"
+
+    def deliver(self, repair_id: uuid.UUID, branch_id: uuid.UUID, actor_user_id: uuid.UUID, *, version: int | None = None, admin_override: bool = False, hand_over_date: date | None = None, warranty_period: str | None = None) -> Repair:
         repair = self.session.scalar(select(Repair).where(Repair.id == repair_id, Repair.branch_id == branch_id).with_for_update())
         if repair is None:
             raise RepairValidationError("Repair not found")
@@ -604,15 +633,40 @@ class RepairService:
             raise RepairValidationError("Outstanding repair balance requires Admin approval before delivery")
         repair.status = "DELIVERED"
         repair.version += 1
-        repair.hand_over_date = repair.hand_over_date or today_local()
+        repair.hand_over_date = hand_over_date or repair.hand_over_date or today_local()
+        self._apply_handover_warranty(repair, repair.hand_over_date, warranty_period)
         if admin_override:
             repair.authorized_by = actor_user_id
         self._audit(branch_id, actor_user_id, "REPAIR_DELIVERED", repair, datetime.now(timezone.utc), {
             "outstanding": str(outstanding), "admin_override": admin_override,
+            "hand_over_date": repair.hand_over_date.isoformat() if repair.hand_over_date else None,
+            "warranty_period": repair.warranty_period,
         })
         self.session.flush()
         parts = list(self.session.scalars(select(RepairPart).where(RepairPart.repair_id == repair.id)))
         post_ledger_entries(self.session, build_repair_delivered_movements(repair, parts))
+        return repair
+
+    def handover_returned(self, repair_id: uuid.UUID, branch_id: uuid.UUID, actor_user_id: uuid.UUID, *, version: int | None = None, hand_over_date: date | None = None) -> Repair:
+        """Complete handover of a RETURNED TO CUSTOMER (unrepairable) device.
+
+        Records hand_over_date only: NO payment, NO warranty, NO stock movement.
+        """
+        repair = self.session.scalar(select(Repair).where(Repair.id == repair_id, Repair.branch_id == branch_id).with_for_update())
+        if repair is None:
+            raise RepairValidationError("Repair not found")
+        if version is not None and repair.version != version:
+            raise RepairValidationError("Repair changed; reload before editing")
+        if repair.status != "RETURNED TO CUSTOMER":
+            raise RepairValidationError("Only RETURNED TO CUSTOMER repairs can use returned handover")
+        repair.hand_over_date = hand_over_date or repair.hand_over_date or today_local()
+        repair.warranty_period = "NONE"
+        repair.version += 1
+        self._audit(branch_id, actor_user_id, "REPAIR_RETURN_HANDOVER", repair, datetime.now(timezone.utc), {
+            "hand_over_date": repair.hand_over_date.isoformat() if repair.hand_over_date else None,
+            "warranty_period": "NONE",
+        })
+        self.session.flush()
         return repair
 
     def cancel(self, repair_id: uuid.UUID, branch_id: uuid.UUID, actor_user_id: uuid.UUID, *, version: int | None = None, reason: str) -> Repair:
@@ -638,6 +692,117 @@ class RepairService:
         self._audit(branch_id, actor_user_id, "REPAIR_CANCELLED", repair, now, {"reason": reason})
         post_ledger_entries(self.session, cancel_movements)
         self.session.flush(); return repair
+
+    def mark_notified(self, repair_id: uuid.UUID, branch_id: uuid.UUID, actor_user_id: uuid.UUID, *, version: int | None = None) -> Repair:
+        repair = self.session.scalar(select(Repair).where(Repair.id == repair_id, Repair.branch_id == branch_id).with_for_update())
+        if repair is None:
+            raise RepairValidationError("Repair not found")
+        if version is not None and repair.version != version:
+            raise RepairValidationError("Repair changed; reload before editing")
+        now = datetime.now(timezone.utc)
+        repair.customer_notified_at = now
+        repair.version += 1
+        self._audit(branch_id, actor_user_id, "REPAIR_CUSTOMER_NOTIFIED", repair, now, {"customer_notified_at": now.isoformat()})
+        self.session.flush()
+        return repair
+
+    def mark_unrepairable(self, repair_id: uuid.UUID, branch_id: uuid.UUID, actor_user_id: uuid.UUID, *, version: int | None = None, reason: str) -> Repair:
+        cleaned_reason = (reason or "").strip()
+        if not cleaned_reason:
+            raise RepairValidationError("Return reason is required")
+        repair = self.session.scalar(select(Repair).where(Repair.id == repair_id, Repair.branch_id == branch_id).with_for_update())
+        if repair is None:
+            raise RepairValidationError("Repair not found")
+        if version is not None and repair.version != version:
+            raise RepairValidationError("Repair changed; reload before editing")
+        if repair.status in {"DELIVERED", "RETURNED TO CUSTOMER", "CANCELLED"}:
+            raise RepairValidationError(f"Repair cannot be marked unrepairable while status is {repair.status}")
+        now = datetime.now(timezone.utc)
+        parts = list(self.session.scalars(select(RepairPart).where(RepairPart.repair_id == repair.id).with_for_update()))
+        for part in parts:
+            if part.status == "USED":
+                self._restore_part_if_good(part, branch_id, repair.id, now, actor_user_id)
+        repair.status = "RETURNED TO CUSTOMER"
+        repair.return_reason = cleaned_reason
+        repair.hand_over_date = today_local()
+        repair.final_amount = ZERO
+        repair.total_amount = ZERO
+        repair.labour_amount = ZERO
+        repair.version += 1
+        repair.notes = (repair.notes + "\n" if repair.notes else "") + f"Returned (unrepairable): {cleaned_reason}"
+        self._audit(branch_id, actor_user_id, "REPAIR_RETURNED_UNREPAIRABLE", repair, now, {"reason": cleaned_reason})
+        self.session.flush()
+        return repair
+
+    def timeline(self, repair_id: uuid.UUID, branch_id: uuid.UUID) -> list[dict]:
+        repair = self.session.scalar(select(Repair).where(Repair.id == repair_id, Repair.branch_id == branch_id))
+        if repair is None:
+            raise RepairValidationError("Repair not found")
+        events: list[dict] = []
+        if repair.date_in:
+            events.append({
+                "type": "RECEIVED",
+                "timestamp": repair.date_in.isoformat(),
+                "title": "Device received",
+                "detail": repair.reported_fault or "Repair job created",
+            })
+        audit_rows = self.session.scalars(
+            select(AuditLog)
+            .where(AuditLog.entity_type == "REPAIR", AuditLog.entity_id == repair.id)
+            .order_by(AuditLog.timestamp.asc())
+        ).all()
+        for row in audit_rows:
+            after = row.after_json or {}
+            action = row.action_type or "EVENT"
+            if action == "REPAIR_CREATED":
+                continue
+            elif action == "REPAIR_STATUS_CHANGED":
+                title = f"Status → {after.get('status', 'Updated')}"
+                detail = None
+            elif action == "REPAIR_CUSTOMER_NOTIFIED":
+                title = "Customer notified to collect"
+                detail = "Phone call recorded"
+            elif action == "REPAIR_RETURNED_UNREPAIRABLE":
+                title = "Returned — Unrepairable"
+                detail = after.get("reason")
+            elif action == "REPAIR_DELIVERED":
+                title = "Collected & Delivered"
+                detail = "Handed over to customer"
+                if after.get("warranty_period") and str(after.get("warranty_period")).upper() != "NONE":
+                    detail += f" · Warranty: {after.get('warranty_period')}"
+            elif action == "REPAIR_RETURN_HANDOVER":
+                title = "Returned device handed over"
+                detail = f"Hand-over date: {after.get('hand_over_date') or 'recorded'}"
+            elif action == "REPAIR_FINALIZED":
+                title = "Final amounts updated"
+                detail = f"Final: Rs. {after.get('final_amount', '0')} (Labour: Rs. {after.get('labour_amount', '0')})"
+            elif action == "REPAIR_CANCELLED":
+                title = "Repair cancelled"
+                detail = after.get("reason")
+            else:
+                title = action.replace("REPAIR_", "").replace("_", " ").title()
+                detail = row.reason
+            events.append({
+                "type": action,
+                "timestamp": row.timestamp.isoformat(),
+                "title": title,
+                "detail": detail,
+            })
+        payments = self.session.scalars(
+            select(RepairPayment)
+            .where(RepairPayment.repair_id == repair.id)
+            .order_by(RepairPayment.payment_datetime.asc())
+        ).all()
+        for pay in payments:
+            is_rev = pay.payment_type == "REVERSAL"
+            events.append({
+                "type": "PAYMENT_REVERSED" if is_rev else "PAYMENT",
+                "timestamp": pay.payment_datetime.isoformat(),
+                "title": f"Payment {'reversed' if is_rev else 'received'} · {pay.payment_method}",
+                "detail": f"Rs. {self.money(Decimal(pay.amount))}" + (f" · {pay.proof_no}" if pay.proof_no else ""),
+            })
+        events.sort(key=lambda e: e["timestamp"])
+        return events
 
     def _restore_part_if_good(self, part: RepairPart, branch_id: uuid.UUID, repair_id: uuid.UUID, now: datetime, actor_user_id: uuid.UUID) -> None:
         if part.serialized_unit_id:

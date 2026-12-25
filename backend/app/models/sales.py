@@ -1,6 +1,6 @@
 from __future__ import annotations
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -11,9 +11,13 @@ class Customer(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     __tablename__ = "customers"
     name: Mapped[str | None] = mapped_column(String(150))
     contact_no: Mapped[str | None] = mapped_column(String(50))
+    contact_no_normalized: Mapped[str | None] = mapped_column(String(50))
     notes: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    __table_args__ = (Index("ix_customers_contact", "contact_no"),)
+    __table_args__ = (
+        Index("ix_customers_contact", "contact_no"),
+        Index("ix_customers_contact_normalized", "contact_no_normalized"),
+    )
 
 class Sale(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     __tablename__ = "sales"
@@ -124,6 +128,8 @@ class Repair(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     final_amount: Mapped[Decimal | None] = mapped_column(Numeric(18,2))
     warranty_period: Mapped[str | None] = mapped_column(String(100))
     authorized_by: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"))
+    customer_notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    return_reason: Mapped[str | None] = mapped_column(Text)
     notes: Mapped[str | None] = mapped_column(Text)
     __table_args__ = (Index("ix_repairs_branch_status", "branch_id", "status"), Index("ix_repairs_contact", "contact_no"))
 

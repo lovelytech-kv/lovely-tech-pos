@@ -159,13 +159,23 @@ test('browser: create a repair and attach a FIFO part from the Repairs workspace
   await form.getByRole('button', { name: 'Create Repair Job' }).click();
   await expect(form.getByText(/Repair created:/)).toBeVisible();
 
-  await page.locator('.workspace').getByRole('button', { name: 'Refresh' }).click();
-  const card = page.locator('.repair-card-main').filter({ hasText: customerName });
+  // Auto-open drawer displays the newly created repair immediately.
+  const autoDrawer = page.getByRole('dialog', { name: /^Repair REP-/ });
+  await expect(autoDrawer).toBeVisible();
+  await expect(autoDrawer).toContainText(customerName);
+
+  // Close drawer, refresh list, and re-open from the full-width job card.
+  await autoDrawer.getByRole('button', { name: 'Close repair details' }).click();
+  await expect(autoDrawer).toBeHidden();
+  await page.locator('.repairs-workspace-root').getByRole('button', { name: 'Refresh' }).click();
+  const card = page.locator('.rp-card-main').filter({ hasText: customerName });
   await expect(card).toBeVisible();
   await card.click();
-  await expect(page.getByText(/^REPAIR REP-/)).toBeVisible();
+  const drawer = page.getByRole('dialog', { name: /^Repair REP-/ });
+  await expect(drawer).toBeVisible();
+  await expect(drawer.getByText(/^REPAIR REP-/)).toBeVisible();
 
-  const detailCard = page.locator('.detail-card');
+  const detailCard = drawer.locator('.detail-card');
   await detailCard.getByPlaceholder('Search part / barcode / item code').fill(part.item_code);
   await detailCard.getByRole('button', { name: 'Find Part' }).click();
   const partSelect = detailCard.getByLabel('Part item');

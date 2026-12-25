@@ -31,11 +31,11 @@ const STORAGE_KEYS = {
 } as const;
 
 const DEFAULT_THEME: Theme = 'light';
-const DEFAULT_ACCENT = '#df3b32';
+const DEFAULT_ACCENT = '#2563eb';
 const DEFAULT_DENSITY: Density = 'comfortable';
 const DEFAULT_PERFORMANCE = false;
 
-const FALLBACK_ACCENT_RGB = '223, 59, 50';
+const FALLBACK_ACCENT_RGB = '37, 99, 235';
 
 function isTheme(value: string | null): value is Theme {
   return value === 'light' || value === 'dark' || value === 'system';
@@ -200,6 +200,8 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
   useEffect(() => {
     const resolved: 'light' | 'dark' = theme === 'system' ? systemTheme : theme;
     document.documentElement.dataset.theme = resolved;
+    document.documentElement.style.backgroundColor = resolved === 'dark' ? '#0b0d11' : '#f4f5f7';
+    document.documentElement.style.colorScheme = resolved;
   }, [theme, systemTheme]);
 
   useEffect(() => {

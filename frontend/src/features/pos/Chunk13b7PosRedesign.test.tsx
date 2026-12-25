@@ -273,7 +273,7 @@ describe('Chunk 13b-7 — POS Screen Redesign', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Select' }));
 
     expect(screen.queryByRole('dialog', { name: 'Select Customer' })).not.toBeInTheDocument();
-    expect(screen.getByText(/Sunil Perera · 0771234567/)).toBeInTheDocument();
+    expect(screen.getByText(/Sunil Perera · 077 123 4567/)).toBeInTheDocument();
 
     // Reset back to Walk-in via popup
     fireEvent.click(screen.getByRole('button', { name: 'Change Customer' }));
@@ -306,6 +306,6 @@ describe('Chunk 13b-7 — POS Screen Redesign', () => {
       notes: 'VIP buyer',
     });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByText(/Kamal Perera · 0715556666/)).toBeInTheDocument();
+    expect(screen.getByText(/Kamal Perera · 071 555 6666/)).toBeInTheDocument();
   });
 });

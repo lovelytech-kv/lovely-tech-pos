@@ -155,13 +155,15 @@ class RepairCreateIn(BaseModel):
     device_brand: str | None = None; model: str | None = None; given_accessories: str | None = None
     # Chunk 5 — optional repair IMEI/serial (boss decision: type only if needed).
     device_imei: str | None = Field(default=None, max_length=100)
+    # Chunk 16l — optional manual bill / invoice reference captured at intake.
+    repair_invoice_ref: str | None = Field(default=None, max_length=100)
     special_note: str | None = None; customer_id: UUID | None = None; customer_name: str | None = None
     contact_no: str | None = None; reported_fault: str | None = None; estimated_amount: Decimal | None = Field(default=None, ge=0)
     warranty_period: str | None = None
 
-    @field_validator("device_imei")
+    @field_validator("device_imei", "repair_invoice_ref")
     @classmethod
-    def _normalise_device_imei(cls, value: str | None) -> str | None:
+    def _normalise_optional_text(cls, value: str | None) -> str | None:
         if value is None:
             return None
         cleaned = value.strip()
@@ -179,6 +181,30 @@ class RepairFinalizeIn(BaseModel):
     version: int | None = None
     final_amount: Decimal = Field(ge=0); labour_amount: Decimal = Field(ge=0); repair_invoice_ref: str | None = None
     description_amount: str | None = None; hand_over_date: date | None = None
+
+    @field_validator("repair_invoice_ref")
+    @classmethod
+    def _normalise_finalize_invoice_ref(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+class RepairDeliverIn(BaseModel):
+    hand_over_date: date | None = None
+    warranty_period: str | None = Field(default=None, max_length=100)
+
+    @field_validator("warranty_period")
+    @classmethod
+    def _normalise_warranty_period(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+class RepairReturnHandoverIn(BaseModel):
+    version: int | None = None
+    hand_over_date: date | None = None
 
 class RepairCancelIn(BaseModel):
     version: int | None = None
@@ -383,9 +409,24 @@ class OtherIncomeIn(BaseModel):
 class TargetIn(BaseModel):
     target_type: Literal["SALES_AMOUNT","ITEM_SALES_PROFIT","REPAIR_INCOME","REPAIR_PROFIT","BILLS_COUNT","ITEMS_SOLD_COUNT"]
     target_value: Decimal = Field(gt=0)
-    period_type: Literal["DAILY","MONTHLY"]
+    period_type: Literal["DAILY","WEEKLY","MONTHLY","YEARLY"]
     period_start: date
     period_end: date
+    user_id: UUID | None = None
+
+class TargetUpdateIn(BaseModel):
+    target_type: Literal["SALES_AMOUNT","ITEM_SALES_PROFIT","REPAIR_INCOME","REPAIR_PROFIT","BILLS_COUNT","ITEMS_SOLD_COUNT"]
+    target_value: Decimal = Field(gt=0)
+    period_type: Literal["DAILY","WEEKLY","MONTHLY","YEARLY"]
+    period_start: date
+    period_end: date
+    user_id: UUID | None = None
+    version: int | None = None
+
+class TargetProgressQueryIn(BaseModel):
+    start: date
+    end: date
+    user_id: UUID | None = None
 
 class RolePermissionUpdateIn(BaseModel):
     permission_codes: list[str]

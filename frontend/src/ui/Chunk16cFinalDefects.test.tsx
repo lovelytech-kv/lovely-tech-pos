@@ -412,7 +412,8 @@ describe('Chunk 16c — Part G: New Repair Job form layout & fields', () => {
     expect(screen.getByLabelText('Contact No.')).toBeInTheDocument();
     expect(screen.getByLabelText('Given Accessories')).toBeInTheDocument();
     expect(screen.getByLabelText('Estimate (Rs)')).toBeInTheDocument();
-    expect(screen.getByLabelText('Warranty Period')).toBeInTheDocument();
+    expect(screen.getByLabelText('Manual Invoice Ref (optional)')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Warranty Period')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Reported Fault')).toBeInTheDocument();
     expect(screen.getByLabelText('Advance Payment (Rs)')).toBeInTheDocument();
     expect(screen.getByLabelText('Advance Method')).toBeInTheDocument();

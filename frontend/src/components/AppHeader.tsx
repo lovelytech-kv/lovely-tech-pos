@@ -179,7 +179,7 @@ export function AppHeader({ title, user, onLogout, onOpenSettings, hideDateTime 
           {expectedCashLabel !== null && (
             <span
               className="header-cash-pill"
-              title="Expected cash in the open drawer: opening cash + cash sales + cash in + reload − cash refunds"
+              title="Expected cash in the open drawer for the current business day"
               aria-live="polite"
             >
               <Icon name="cash" size={17} className="header-cash-pill-icon" />

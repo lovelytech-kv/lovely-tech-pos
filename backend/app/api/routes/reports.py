@@ -4,7 +4,7 @@ from sqlalchemy import select, func
 from app.api.deps import db_session, require_permission
 from app.core.time import local_date_range_bounds
 from app.models.master import User
-from app.schemas.api import DateRangeIn, ReportOut
+from app.schemas.api import DateRangeIn, ReportOut, TargetProgressQueryIn
 from app.schemas.profit_separation import ProfitSeparationIn, ProfitSeparationOut
 from app.services.reports import ReportService
 
@@ -74,10 +74,36 @@ def sales_report(payload: DateRangeIn, user: User = Depends(require_permission('
     ]
 
 @router.post('/target-progress')
-def target_progress(payload: DateRangeIn, user: User = Depends(require_permission('REPORT_VIEW')), db: Session = Depends(db_session)):
+def target_progress(payload: TargetProgressQueryIn, user: User = Depends(require_permission('REPORT_VIEW')), db: Session = Depends(db_session)):
     if payload.end < payload.start: raise HTTPException(400, 'End date cannot be before start date')
     from app.services.targets import TargetService
-    return [ {'target_id':str(x.target_id),'target_type':x.target_type,'target_value':x.target_value if user.role.code.upper()=='ADMIN' or x.target_type not in {'ITEM_SALES_PROFIT','REPAIR_PROFIT'} else None,'achieved':x.achieved if user.role.code.upper()=='ADMIN' or x.target_type not in {'ITEM_SALES_PROFIT','REPAIR_PROFIT'} else None,'percentage':x.percentage if user.role.code.upper()=='ADMIN' or x.target_type not in {'ITEM_SALES_PROFIT','REPAIR_PROFIT'} else None} for x in TargetService(db).progress(branch_id=user.branch_id,start=payload.start,end=payload.end) ]
+    is_admin = user.role.code.upper() == 'ADMIN'
+    # Cashiers see only their own targets and branch-wide targets; admins see all or filter by user_id.
+    if is_admin:
+        filter_uid = payload.user_id
+        include_branch = payload.user_id is None
+    else:
+        filter_uid = user.id
+        include_branch = True
+    rows = TargetService(db).progress(
+        branch_id=user.branch_id, start=payload.start, end=payload.end,
+        user_id=filter_uid, include_branch_wide=include_branch,
+    )
+    return [
+        {
+            'target_id': str(x.target_id),
+            'user_id': str(x.user_id) if x.user_id else None,
+            'user_name': x.user_name,
+            'period_type': x.period_type,
+            'period_start': x.period_start,
+            'period_end': x.period_end,
+            'target_type': x.target_type,
+            'target_value': x.target_value if is_admin or x.target_type not in {'ITEM_SALES_PROFIT', 'REPAIR_PROFIT'} else None,
+            'achieved': x.achieved if is_admin or x.target_type not in {'ITEM_SALES_PROFIT', 'REPAIR_PROFIT'} else None,
+            'percentage': x.percentage if is_admin or x.target_type not in {'ITEM_SALES_PROFIT', 'REPAIR_PROFIT'} else None,
+        }
+        for x in rows
+    ]
 
 
 @router.post('/target-history')

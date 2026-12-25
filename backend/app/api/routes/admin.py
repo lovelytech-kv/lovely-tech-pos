@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy import select, delete, func, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from app.api.deps import db_session, require_permission, effective_permission_codes
+from app.api.deps import db_session, require_any_permission, require_permission, effective_permission_codes
 from app.models.auth import UserSession
 from app.models.master import User, Role, Permission, RolePermission, Target
 from app.security.session import invalidate_role_sessions, invalidate_user_sessions
@@ -12,7 +12,7 @@ from app.models.sales import Expense, OtherIncome
 from app.models.master import ExpenseCategory
 from app.models.security import AuditLog, IdempotencyKey, LoginEvent
 from app.models.shop_identity import ShopIdentity
-from app.schemas.api import ExpenseIn, OtherIncomeIn, TargetIn, RolePermissionUpdateIn, UserRoleUpdateIn, UserPermissionsUpdateIn, CashierResetIn, UserDiscountLimitIn, ReauthIn
+from app.schemas.api import ExpenseIn, OtherIncomeIn, TargetIn, TargetUpdateIn, RolePermissionUpdateIn, UserRoleUpdateIn, UserPermissionsUpdateIn, CashierResetIn, UserDiscountLimitIn, ReauthIn
 from app.schemas.user_management import (
     UserCreateIn,
     UserManagedListOut,
@@ -335,14 +335,97 @@ def other_income_decision(other_income_id:str,approve:bool,reason:str|None=None,
 @router.post('/targets')
 def target(payload:TargetIn,user:User=Depends(require_permission('TARGET_MANAGE')),db:Session=Depends(db_session)):
     if payload.period_end < payload.period_start: raise HTTPException(400,'Period end cannot be before start')
+    if payload.user_id is not None:
+        target_user = db.scalar(select(User).where(User.id == payload.user_id, User.branch_id == user.branch_id))
+        if not target_user: raise HTTPException(404, 'Target user not found in this branch')
     row=Target(branch_id=user.branch_id,**payload.model_dump()); db.add(row); db.flush()
-    db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='TARGET_CREATED',entity_type='TARGET',entity_id=row.id,timestamp=datetime.now(timezone.utc),after_json={'target_type':row.target_type,'target_value':str(row.target_value),'period_type':row.period_type,'period_start':str(row.period_start),'period_end':str(row.period_end)}))
+    db.add(AuditLog(branch_id=user.branch_id,actor_user_id=user.id,action_type='TARGET_CREATED',entity_type='TARGET',entity_id=row.id,timestamp=datetime.now(timezone.utc),after_json={'user_id':str(row.user_id) if row.user_id else None,'target_type':row.target_type,'target_value':str(row.target_value),'period_type':row.period_type,'period_start':str(row.period_start),'period_end':str(row.period_end)}))
     db.commit(); return {'target_id':str(row.id)}
 
 @router.get('/targets')
-def targets(user:User=Depends(require_permission('TARGET_MANAGE')),db:Session=Depends(db_session)):
-    rows=db.scalars(select(Target).where(Target.branch_id==user.branch_id).order_by(Target.period_start.desc())).all()
-    return [{'target_id':str(x.id),'target_type':x.target_type,'target_value':x.target_value,'period_type':x.period_type,'period_start':x.period_start,'period_end':x.period_end} for x in rows]
+def targets(user_id: uuid.UUID | None = None, user:User=Depends(require_permission('TARGET_MANAGE')),db:Session=Depends(db_session)):
+    stmt = select(Target).where(Target.branch_id == user.branch_id)
+    if user_id is not None:
+        stmt = stmt.where(Target.user_id == user_id)
+    rows = db.scalars(stmt.order_by(Target.period_start.desc())).all()
+    uid_set = {x.user_id for x in rows if x.user_id is not None}
+    name_map = {}
+    if uid_set:
+        for u in db.scalars(select(User).where(User.id.in_(uid_set))).all():
+            name_map[u.id] = u.display_name or u.username
+    return [{
+        'target_id': str(x.id),
+        'user_id': str(x.user_id) if x.user_id else None,
+        'user_name': name_map.get(x.user_id) if x.user_id else None,
+        'target_type': x.target_type,
+        'target_value': x.target_value,
+        'period_type': x.period_type,
+        'period_start': x.period_start,
+        'period_end': x.period_end,
+        'version': x.version,
+    } for x in rows]
+
+@router.put('/targets/{target_id}')
+def update_target(target_id: uuid.UUID, payload: TargetUpdateIn, user: User = Depends(require_permission('TARGET_MANAGE')), db: Session = Depends(db_session)):
+    if payload.period_end < payload.period_start:
+        raise HTTPException(400, 'Period end cannot be before start')
+    row = db.scalar(select(Target).where(Target.id == target_id, Target.branch_id == user.branch_id).with_for_update())
+    if not row:
+        raise HTTPException(404, 'Target not found')
+    if payload.version is not None and row.version != payload.version:
+        raise HTTPException(409, 'Target changed; reload before editing')
+    if payload.user_id is not None:
+        target_user = db.scalar(select(User).where(User.id == payload.user_id, User.branch_id == user.branch_id))
+        if not target_user:
+            raise HTTPException(404, 'Target user not found in this branch')
+    before = {
+        'user_id': str(row.user_id) if row.user_id else None,
+        'target_type': row.target_type,
+        'target_value': str(row.target_value),
+        'period_type': row.period_type,
+        'period_start': str(row.period_start),
+        'period_end': str(row.period_end),
+    }
+    row.user_id = payload.user_id
+    row.target_type = payload.target_type
+    row.target_value = payload.target_value
+    row.period_type = payload.period_type
+    row.period_start = payload.period_start
+    row.period_end = payload.period_end
+    row.version += 1
+    db.add(AuditLog(
+        branch_id=user.branch_id, actor_user_id=user.id, action_type='TARGET_UPDATED',
+        entity_type='TARGET', entity_id=row.id, timestamp=datetime.now(timezone.utc),
+        before_json=before,
+        after_json={
+            'user_id': str(row.user_id) if row.user_id else None,
+            'target_type': row.target_type,
+            'target_value': str(row.target_value),
+            'period_type': row.period_type,
+            'period_start': str(row.period_start),
+            'period_end': str(row.period_end),
+        },
+    ))
+    db.commit()
+    return {'target_id': str(row.id), 'version': row.version}
+
+@router.delete('/targets/{target_id}')
+def delete_target(target_id: uuid.UUID, user: User = Depends(require_permission('TARGET_MANAGE')), db: Session = Depends(db_session)):
+    from app.models.master import TargetProgressSnapshot
+    row = db.scalar(select(Target).where(Target.id == target_id, Target.branch_id == user.branch_id).with_for_update())
+    if not row:
+        raise HTTPException(404, 'Target not found')
+    snap_exists = db.scalar(select(TargetProgressSnapshot.id).where(TargetProgressSnapshot.target_id == row.id).limit(1))
+    if snap_exists is not None:
+        raise HTTPException(409, 'Cannot delete target with saved progress history snapshots')
+    db.add(AuditLog(
+        branch_id=user.branch_id, actor_user_id=user.id, action_type='TARGET_DELETED',
+        entity_type='TARGET', entity_id=row.id, timestamp=datetime.now(timezone.utc),
+        before_json={'target_type': row.target_type, 'target_value': str(row.target_value), 'period_type': row.period_type, 'period_start': str(row.period_start), 'period_end': str(row.period_end)},
+    ))
+    db.delete(row)
+    db.commit()
+    return {'deleted': True, 'target_id': str(target_id)}
 
 
 @router.post('/users/reset-password')
@@ -383,7 +466,7 @@ def create_supplier(payload:dict,user:User=Depends(admin_user),db:Session=Depend
     db.commit(); return {'supplier_id':str(row.id),'name':row.name,'contact_no':row.contact_no,'address':row.address}
 
 @router.get('/suppliers')
-def suppliers(user:User=Depends(admin_user),db:Session=Depends(db_session)):
+def suppliers(user:User=Depends(require_any_permission('ADMIN_PANEL', 'PURCHASE_SUPPLIER_VIEW')),db:Session=Depends(db_session)):
     from app.models.master import Supplier
     rows=db.scalars(select(Supplier).where(Supplier.is_active.is_(True)).order_by(Supplier.name)).all()
     return [{'supplier_id':str(x.id),'name':x.name,'contact_no':x.contact_no,'address':x.address} for x in rows]

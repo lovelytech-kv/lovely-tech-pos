@@ -114,7 +114,7 @@ describe('Chunk 13b-3 — Sales History redesign', () => {
 
     const dialog = await screen.findByRole('dialog', { name: 'Sale details for INV-000123' });
     expect(dialog).toBeInTheDocument();
-    expect((await screen.findAllByText('Alex Customer · 0770000000')).length).toBeGreaterThan(1);
+    expect((await screen.findAllByText('Alex Customer · 077 000 0000')).length).toBeGreaterThan(1);
     expect(screen.getByText('Jamie Cashier')).toBeInTheDocument();
     expect((await screen.findAllByText('Samsung M02 Display Sunlong')).length).toBeGreaterThan(1);
     expect(within(dialog).getByText('DSP-1')).toBeInTheDocument();

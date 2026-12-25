@@ -1,5 +1,6 @@
 import { api } from '../../api/client';
 import { escapeHtml } from '../../utils/escapeHtml';
+import { formatPhoneDisplay } from '../../utils/phone';
 
 export type PaperSize = '80mm' | 'A4' | 'A5' | 'A6';
 
@@ -448,7 +449,7 @@ export async function buildReceiptHTML(
     : '';
 
   const custName = t.show_customer_name ? (sale?.customer_name || '') : '';
-  const custPhone = t.show_customer_phone ? (sale?.customer_contact || '') : '';
+  const custPhone = t.show_customer_phone ? formatPhoneDisplay(sale?.customer_contact) : '';
   const customerLine = (custName || custPhone)
     ? `<div class="meta">Customer: ${custName ? escapeHtml(custName) : ''}${custName && custPhone ? ' · ' : ''}${custPhone ? escapeHtml(custPhone) : ''}</div>`
     : '';

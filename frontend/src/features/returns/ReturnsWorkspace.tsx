@@ -8,6 +8,7 @@ import { moneyInputProps, intInputProps } from '../../utils/numberInput';
 import { useMyPermissions } from '../../hooks/useMyPermissions';
 import { Modal } from '../../ui/Modal';
 import { toast } from '../../ui/toast';
+import { formatPhoneDisplay } from '../../utils/phone';
 
 type Props = { isAdmin: boolean; onError: (message: string) => void };
 
@@ -186,7 +187,7 @@ const EXCHANGE_STEPS = ['Find invoice', 'Return items', 'New items', 'Review'] a
 
 function customerText(name?: string | null, contact?: string | null): string {
   const fullName = (name || '').trim();
-  const phone = (contact || '').trim();
+  const phone = formatPhoneDisplay(contact);
   if (fullName && phone) return `${fullName} · ${phone}`;
   return fullName || phone || 'Walk-in';
 }
@@ -583,7 +584,7 @@ export function ReturnsWorkspace({ isAdmin, onError }: Props) {
 
   if (!canCreateReturn) {
     return (
-      <section className="workspace ret-workspace">
+      <section className="ret-workspace">
         <div className="glass panel ret-empty-gate">
           <div className="ret-page-header">
             <div>
@@ -604,11 +605,11 @@ export function ReturnsWorkspace({ isAdmin, onError }: Props) {
   }
 
   return (
-    <section className="workspace ret-workspace">
+    <section className="ret-workspace">
       {/* Page Header */}
       <div className="glass panel ret-header-card">
         <div className="ret-page-header">
-          <div>
+          <div className="ret-page-title">
             <span className="eyebrow">AFTER-SALES</span>
             <h2>Returns &amp; Exchanges</h2>
             <p className="muted">Track customer returns, record refund payments, and process item exchanges in one place.</p>
@@ -633,28 +634,28 @@ export function ReturnsWorkspace({ isAdmin, onError }: Props) {
 
         {/* KPI Strip */}
         <div className="ret-kpi-grid">
-          <div className="ret-kpi-card">
+          <div className="ret-kpi-card is-neutral">
             <span className="ret-kpi-label">Total records</span>
-            <b className="ret-kpi-value">{summary.total_count}</b>
+            <b className="ret-kpi-value" title={String(summary.total_count)}>{summary.total_count}</b>
             <small className="muted">
               {summary.return_count} returns · {summary.exchange_count} exchanges
             </small>
           </div>
-          <div className="ret-kpi-card">
+          <div className="ret-kpi-card is-success">
             <span className="ret-kpi-label">Total refunded</span>
-            <b className="ret-kpi-value">{formatCurrency(summary.total_refunded)}</b>
+            <b className="ret-kpi-value" title={formatCurrency(summary.total_refunded)}>{formatCurrency(summary.total_refunded)}</b>
             <small className="muted">Filtered return total</small>
           </div>
-          <div className={`ret-kpi-card${Number(summary.pending_refund || 0) > 0 ? ' is-warning' : ''}`}>
+          <div className={`ret-kpi-card${Number(summary.pending_refund || 0) > 0 ? ' is-warning' : ' is-success'}`}>
             <span className="ret-kpi-label">Pending refund</span>
-            <b className="ret-kpi-value">{formatCurrency(summary.pending_refund)}</b>
+            <b className="ret-kpi-value" title={formatCurrency(summary.pending_refund)}>{formatCurrency(summary.pending_refund)}</b>
             <small className="muted">
               {Number(summary.pending_refund || 0) > 0 ? 'Awaiting payout' : 'All settled'}
             </small>
           </div>
-          <div className="ret-kpi-card">
+          <div className="ret-kpi-card is-info">
             <span className="ret-kpi-label">Recent exchanges</span>
-            <b className="ret-kpi-value">{historyRows.length}</b>
+            <b className="ret-kpi-value" title={String(historyRows.length)}>{historyRows.length}</b>
             <small className="muted">Atomic return + replacement</small>
           </div>
         </div>
