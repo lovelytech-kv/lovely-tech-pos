@@ -34,7 +34,7 @@ from sqlalchemy.orm import Session, object_session
 
 from app.core.time import local_date
 from app.models.finance import DaySession, ReloadEntry
-from app.models.inventory import DamageLossRecord, FifoAllocation, Purchase, PurchaseLine, StockMovement
+from app.models.inventory import DamageLossRecord, FifoAllocation, Purchase, PurchaseLine, PurchaseLot, StockMovement
 from app.models.ledger import LedgerEntry
 from app.models.sales import (
     CreditSettlement,
@@ -333,6 +333,22 @@ def _damage_loss_cost(db: Session, record: DamageLossRecord) -> Decimal:
         .order_by(StockMovement.occurred_at.desc(), StockMovement.id.desc())
     )
     if movement is None:
+        if record.source_type == "REPAIR_WARRANTY_CLAIM" and record.source_id is not None:
+            from app.models.sales import RepairWarrantyClaim
+            rw_claim = db.get(RepairWarrantyClaim, record.source_id)
+            if rw_claim is not None and rw_claim.repair_part_id is not None:
+                part = db.get(RepairPart, rw_claim.repair_part_id)
+                if part is not None and money(part.fifo_cost) > ZERO:
+                    return money(part.fifo_cost)
+            latest_lot = db.scalar(
+                select(PurchaseLot)
+                .where(PurchaseLot.branch_id == record.branch_id, PurchaseLot.item_id == record.item_id)
+                .order_by(PurchaseLot.lot_date.desc(), PurchaseLot.created_at.desc())
+                .limit(1)
+            )
+            if latest_lot is not None:
+                return money(Decimal(latest_lot.unit_cost) * Decimal(record.quantity or 0))
+            return ZERO
         if record.source_type == "WARRANTY_CLAIM" and record.source_id is not None:
             # W-03: a customer item held for warranty is not shop sellable
             # stock. Its write-off has no sellable StockMovement/FIFO consume;

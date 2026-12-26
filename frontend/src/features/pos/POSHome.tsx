@@ -2,9 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { api, apiBlob, serverLogout } from '../../api/client';
 import { formatCurrency, formatQty, money, moneyAdd, moneySub, moneyTimesQty, moneyPositive } from '../../services/money';
 import { DashboardLayout } from '../../layouts/DashboardLayout';
-import { RepairForm } from '../repairs/RepairForm';
 import { RepairWorkspace } from '../repairs/RepairWorkspace';
-import { RepairHistory } from '../repairs/RepairHistory';
 import { formatPhoneDisplay } from '../../utils/phone';
 import { Purchases } from '../purchases/Purchases';
 import { DayEnd } from '../finance/DayEnd';
@@ -45,7 +43,7 @@ import { ReloadSimWorkspace } from '../reload_sim/ReloadSimWorkspace';
 import { reloadSimAccess } from '../reload_sim/reloadSimShared';
 import { useMyPermissions } from '../../hooks/useMyPermissions';
 
-type User = { display_name:string; role:string; branch_id:string; username?:string };
+type User = { display_name:string; role:string; branch_id:string; username?:string; discount_limit_percent?:string|number|null };
 type WarrantyDefault = { warranty_type:string; duration_value?:number|null; custom_rule?:string|null };
 type Item = { item_id:string; item_code:string; description:string; sale_price:string|number|null; stock:string|number; brand?:string; model?:string; warranty_default?:WarrantyDefault|null; is_serialized?:boolean; tracking_method?:string|null };
 type CartLine = Item & { line_id:string; serial_number?:string; quantity:string; price:string; discount:string; serialized_unit_id?:string; warranty_override?:WarrantyDefault|null; unit_is_fifo_next?:boolean; unit_override?:boolean; unit_override_reason?:string };
@@ -139,6 +137,9 @@ export function POSHome({user,onLogout}:{user:User,onLogout:()=>void}) {
   const modal=useModal();
   function applyNavigate(key:string,options?:{purchasesStatus?:'PENDING'}){
     setPurchasesNavStatus(key==='Purchases'&&options?.purchasesStatus==='PENDING'?'PENDING':'ALL');
+    if (key !== 'Repairs') {
+      setLastCreatedRepairId('');
+    }
     setTab(key);
     setError('');
   }
@@ -176,7 +177,7 @@ export function POSHome({user,onLogout}:{user:User,onLogout:()=>void}) {
   }
   return <DashboardLayout user={user} activeKey={tab} onNavigate={navigate} onLogout={doLogout} serverPermissions={serverPermissions ?? []} headerActions={tab!=='Sales'&&<button type="button" className="app-header-action" onClick={()=>navigate('Sales')}>+ New Sale</button>}>
     {error&&<div className="error-banner" role="alert"><span>{error}</span><button className="error-dismiss" aria-label="Dismiss error" onClick={()=>setError('')}><Icon name="close-x" size={16} /></button></div>}
-    {tab==='Dashboard'&&<HomeDashboard user={user} onNavigate={navigate}/>} {tab==='Customers'&&<CustomersTab onError={setError}/>} {tab==='Items'&&<ItemsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Sales'&&<SalesTab isAdmin={isAdmin} onError={setError} onNavigate={setTab}/>} {tab==='SalesHistory'&&<SalesHistory isAdmin={isAdmin} onError={setError} onNavigate={setTab} user={user}/>} {tab==='Returns'&&<ReturnsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Repairs'&&<><RepairForm onError={setError} onCreated={(created)=>{setLastCreatedRepairId(created?.repair_id||'');setRepairRefreshKey(k=>k+1);}} /><RepairWorkspace isAdmin={isAdmin} onError={setError} refreshKey={repairRefreshKey} selectedRepairId={lastCreatedRepairId}/></>} {tab==='RepairHistory'&&<RepairHistory onError={setError}/>} {tab==='Warranty'&&<WarrantyWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Stock'&&<StockMovements isAdmin={isAdmin} onError={setError}/>} {tab==='Purchases'&&<Purchases isAdmin={isAdmin} onError={setError} initialStatusFilter={purchasesNavStatus}/>} {tab==='Expenses'&&<ExpensesTab isAdmin={isAdmin} onError={setError}/>} {tab==='Cash/Day'&&<DayEnd isAdmin={isAdmin} onError={setError}/>} {tab==='ReloadSim'&&canViewReloadSim&&<ReloadSimWorkspace isAdmin={isAdmin} canAdd={canViewReloadSim} canEdit={canEditReloadSim} canManageBrands={canManageReloadBrands} onError={setError}/>} {tab==='Reports'&&<ReportsTab isAdmin={isAdmin} onError={setError}/>} {tab==='Documents'&&<DocumentsTab onError={setError}/>} {tab==='Settings'&&<SettingsPanel isAdmin={isAdmin} permissions={serverPermissions ?? []}/>} {tab==='Users'&&isAdmin&&<UserManagement isAdmin={isAdmin} onError={setError}/>} {tab==='Backup'&&isAdmin&&<BackupTab isAdmin={isAdmin} onError={setError} onNavigate={navigate}/>} {tab==='ErrorLogs'&&isAdmin&&<ErrorLogPanel onError={setError}/>}
+    {tab==='Dashboard'&&<HomeDashboard user={user} onNavigate={navigate}/>} {tab==='Customers'&&<CustomersTab onError={setError}/>} {tab==='Items'&&<ItemsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Sales'&&<SalesTab isAdmin={isAdmin} onError={setError} onNavigate={setTab} discountLimitPercent={user.discount_limit_percent}/>} {tab==='SalesHistory'&&<SalesHistory isAdmin={isAdmin} onError={setError} onNavigate={setTab} user={user}/>} {tab==='Returns'&&<ReturnsWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Repairs'&&<RepairWorkspace isAdmin={isAdmin} onError={setError} refreshKey={repairRefreshKey} selectedRepairId={lastCreatedRepairId} onAutoOpenHandled={()=>setLastCreatedRepairId('')} onRepairCreated={(created)=>{setLastCreatedRepairId(created?.repair_id||'');setRepairRefreshKey(k=>k+1);}}/>} {tab==='Warranty'&&<WarrantyWorkspace isAdmin={isAdmin} onError={setError}/>} {tab==='Stock'&&<StockMovements isAdmin={isAdmin} onError={setError}/>} {tab==='Purchases'&&<Purchases isAdmin={isAdmin} onError={setError} initialStatusFilter={purchasesNavStatus}/>} {tab==='Expenses'&&<ExpensesTab isAdmin={isAdmin} onError={setError}/>} {tab==='Cash/Day'&&<DayEnd isAdmin={isAdmin} onError={setError}/>} {tab==='ReloadSim'&&canViewReloadSim&&<ReloadSimWorkspace isAdmin={isAdmin} canAdd={canViewReloadSim} canEdit={canEditReloadSim} canManageBrands={canManageReloadBrands} onError={setError}/>} {tab==='Reports'&&<ReportsTab isAdmin={isAdmin} onError={setError}/>} {tab==='Documents'&&<DocumentsTab onError={setError}/>} {tab==='Settings'&&<SettingsPanel isAdmin={isAdmin} permissions={serverPermissions ?? []}/>} {tab==='Users'&&isAdmin&&<UserManagement isAdmin={isAdmin} onError={setError}/>} {tab==='Backup'&&isAdmin&&<BackupTab isAdmin={isAdmin} onError={setError} onNavigate={navigate}/>} {tab==='ErrorLogs'&&isAdmin&&<ErrorLogPanel onError={setError}/>}
   </DashboardLayout>;
 }
 
@@ -592,7 +593,26 @@ export function CustomersTab({onError}:{onError:(x:string)=>void}){
   </section>
 }
 
-export function SalesTab({isAdmin,onError,onNavigate}:{isAdmin:boolean,onError:(x:string)=>void,onNavigate:(key:string)=>void}){
+export function SalesTab({isAdmin,onError,onNavigate,discountLimitPercent}:{isAdmin:boolean,onError:(x:string)=>void,onNavigate:(key:string)=>void,discountLimitPercent?:string|number|null}){
+  const [liveDiscountLimit,setLiveDiscountLimit]=useState<number|null>(() => {
+    if (isAdmin || discountLimitPercent == null || discountLimitPercent === '') return null;
+    const n = Number(discountLimitPercent);
+    return Number.isFinite(n) ? n : null;
+  });
+  useEffect(() => {
+    if (isAdmin) { setLiveDiscountLimit(null); return; }
+    let alive = true;
+    api<{ discount_limit_percent?: string | number | null }>('/auth/me')
+      .then((me) => {
+        if (!alive) return;
+        if (me && me.discount_limit_percent != null && me.discount_limit_percent !== '') {
+          const n = Number(me.discount_limit_percent);
+          if (Number.isFinite(n)) setLiveDiscountLimit(n);
+        }
+      })
+      .catch(() => { /* keep initial prop value */ });
+    return () => { alive = false; };
+  }, [isAdmin, discountLimitPercent]);
   const [q,setQ]=useState(''),[items,setItems]=useState<Item[]>([]),[cart,setCart]=useState<CartLine[]>([]),[cash,setCash]=useState(''),[card,setCard]=useState(''),[online,setOnline]=useState(''),[credit,setCredit]=useState(false),[customer,setCustomer]=useState(''),[selectedCustomer,setSelectedCustomer]=useState<PickerCustomer|null>(null),[pickerOpen,setPickerOpen]=useState(false),[pickerMode,setPickerMode]=useState<'search'|'new'>('search'),[settleAmount,setSettleAmount]=useState(''),[settleMethod,setSettleMethod]=useState('CASH'),[settlementKey,setSettlementKey]=useState(()=>crypto.randomUUID()),[saleKey,setSaleKey]=useState(()=>crypto.randomUUID()),[approvalId,setApprovalId]=useState(''),[pendingApproval,setPendingApproval]=useState<any|null>(null),[customerHistory,setCustomerHistory]=useState<any|null>(null),[doc,setDoc]=useState<DocType>(() => getDefaultDocType()),[manualRef,setManualRef]=useState(''),[saleDateTime,setSaleDateTime]=useState(''),[busy,setBusy]=useState(false),[last,setLast]=useState<any>();
   const [heldCount,setHeldCount]=useState(0);
   const [heldOpen,setHeldOpen]=useState(false);
@@ -1418,10 +1438,15 @@ useEffect(() => {
       } catch(e) {
         const msg = (e as Error).message;
         if (msg.includes('Admin approval required')) {
-          const approval = await api<any>('/sales/discount-approval', { method: 'POST', body: JSON.stringify(salePayload) });
-          setPendingApproval(approval);
-          setApprovalId(approval.approval_id);
-          onError(`Discount approval requested: ${approval.approval_action_id}. After Admin approves it, retry the sale using the approval ID below.`);
+          try {
+            const approval = await api<any>('/sales/discount-approval', { method: 'POST', body: JSON.stringify(salePayload) });
+            setPendingApproval(approval);
+            setApprovalId(approval.approval_id);
+            onError(`Discount approval requested: ${approval.approval_action_id}. After Admin approves it, retry the sale using the approval ID below.`);
+          } catch (approvalErr) {
+            const approvalMsg = (approvalErr as Error).message || '';
+            onError(approvalMsg ? `${msg} (${approvalMsg})` : msg);
+          }
         } else throw e;
       }
     } catch(e) {
@@ -1478,6 +1503,8 @@ useEffect(() => {
 
   const cartEmpty = cart.length === 0;
   const discountExceedsSubtotal = Number(totalDiscount) > Number(grossSubtotal) + 0.009;
+  const effectiveDiscountPct = Number(grossSubtotal) > 0 ? (Number(totalDiscount) / Number(grossSubtotal)) * 100 : 0;
+  const discountExceedsLimit = !isAdmin && liveDiscountLimit !== null && Number(totalDiscount) > 0 && effectiveDiscountPct > liveDiscountLimit + 0.0001;
   const showCashReceived = splitMode || paymentMethod === 'CASH';
 
   return (
@@ -1923,6 +1950,16 @@ useEffect(() => {
               )}
               {discountExceedsSubtotal && (
                 <small className="field-error">Discount cannot exceed subtotal.</small>
+              )}
+              {!discountExceedsSubtotal && discountExceedsLimit && (
+                <small className="field-error" role="alert">
+                  Exceeds your {liveDiscountLimit}% discount limit — Admin approval required.
+                </small>
+              )}
+              {!isAdmin && liveDiscountLimit !== null && !discountExceedsSubtotal && !discountExceedsLimit && (
+                <small className="muted" style={{ fontSize: 'var(--text-xs)' }}>
+                  Your discount limit: {liveDiscountLimit}%
+                </small>
               )}
             </div>
 

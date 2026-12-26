@@ -177,9 +177,20 @@ export function DayEnd({ isAdmin = false, onError }: Props) {
 
   async function shiftEnd() {
     if (!status?.day_session_id || busy) return;
+    if (!isAdmin && !cashCountStarted) {
+      return onError?.('Enter the physical cash drawer count before Shift End. Zero cash is allowed if intentionally counted.');
+    }
     try {
       setBusy(true);
-      await closeAfterBackup('/day/shift-end', { start: status.business_date, end: status.business_date }, 'Shift End');
+      const body: Record<string, unknown> = {
+        start: status.business_date,
+        end: status.business_date,
+      };
+      if (cashCountStarted) {
+        body.actual_cash = String(counted);
+        body.denominations = Object.fromEntries(DENOMS.map((d) => [String(d), Number(counts[String(d)] || 0)]));
+      }
+      await closeAfterBackup('/day/shift-end', body, 'Shift End');
       notifyCashChanged();
       toast.success('Shift ended.');
       await load();
@@ -227,21 +238,21 @@ export function DayEnd({ isAdmin = false, onError }: Props) {
 
   async function dayEnd() {
     if (!status?.day_session_id || busy) return;
-    if (!reason.trim()) return onError?.('Day End reason is required.');
-    if (!cashCountStarted) return onError?.('Enter the physical cash denominations before Day End. Zero cash is allowed if intentionally counted.');
+    if (!isAdmin && !cashCountStarted) {
+      return onError?.('Enter the physical cash denominations before Day End. Zero cash is allowed if intentionally counted.');
+    }
     try {
       setBusy(true);
-      const done = await closeAfterBackup(
-        `/day/${status.day_session_id}/end`,
-        {
-          actual_cash: String(counted),
-          denominations: Object.fromEntries(DENOMS.map((d) => [String(d), Number(counts[String(d)] || 0)])),
-          reason: reason.trim(),
-          note: note.trim() || null,
-          version: status.version,
-        },
-        'Day End',
-      );
+      const body: Record<string, unknown> = {
+        actual_cash: cashCountStarted ? String(counted) : null,
+        denominations: cashCountStarted
+          ? Object.fromEntries(DENOMS.map((d) => [String(d), Number(counts[String(d)] || 0)]))
+          : null,
+        reason: reason.trim() || null,
+        note: note.trim() || null,
+        version: status.version,
+      };
+      const done = await closeAfterBackup(`/day/${status.day_session_id}/end`, body, 'Day End');
       if (!done) return;
       notifyCashChanged();
       toast.success('Day End completed.');
@@ -516,21 +527,32 @@ export function DayEnd({ isAdmin = false, onError }: Props) {
             </div>
 
             <div className="day-closing-fields">
-              <label className="wide-field">Mandatory Day End Reason
-                <textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Explain any difference or closing note" rows={2} />
+              <label className="wide-field">Day End Reason (optional)
+                <textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Optional note explaining any difference or closing summary" rows={2} />
               </label>
               <label className="wide-field">Optional Note
                 <textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional handover note" rows={2} />
               </label>
             </div>
 
+            {isAdmin && !cashCountStarted && (
+              <p className="muted" style={{ fontSize: 'var(--text-sm)', marginBottom: 'var(--space-2)' }}>
+                Admin can complete Day End without counting cash. Enter denominations only if you want to record variance.
+              </p>
+            )}
+            {!isAdmin && !cashCountStarted && (
+              <p className="muted" style={{ fontSize: 'var(--text-sm)', marginBottom: 'var(--space-2)' }}>
+                Drawer cash count is required for cashier Shift End and Day End.
+              </p>
+            )}
+
             <div className="form-actions day-action-bar">
               {status?.status === 'OPEN' && (
-                <button type="button" className="btn-secondary btn-md" disabled={busy} onClick={() => void shiftEnd()}>
+                <button type="button" className="btn-secondary btn-md" disabled={busy || (!isAdmin && !cashCountStarted)} onClick={() => void shiftEnd()}>
                   Cashier Shift End
                 </button>
               )}
-              <button type="button" className="btn-primary btn-md" disabled={busy || !cashCountStarted || !reason.trim()} onClick={() => void dayEnd()}>
+              <button type="button" className="btn-primary btn-md" disabled={busy || (!isAdmin && !cashCountStarted)} onClick={() => void dayEnd()}>
                 {busy ? 'Closing…' : 'Complete Day End'}
               </button>
             </div>

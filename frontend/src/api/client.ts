@@ -381,6 +381,7 @@ function buildRequestHeaders(fetchOptions: RequestInit): Headers {
 export type LoginResponse = {
   access_token: string; token_type: string; expires_at: string; user_id: string;
   username: string; display_name: string; role: string; branch_id: string; must_change_password: boolean;
+  discount_limit_percent?: string | number | null;
 };
 
 export type ApiOptions = RequestInit & { timeoutMs?: number; skipAuthLogout?: boolean };

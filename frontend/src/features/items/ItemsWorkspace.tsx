@@ -9,6 +9,7 @@ import { Icon } from '../../components/Icon';
 import { CategoryTypeManager } from './CategoryTypeManager';
 import { BrandModelManagerModal } from './BrandModelManagerModal';
 import { ItemCostReviewPanel } from './ItemCostReviewPanel';
+import { ItemUnitsDrawer } from './ItemUnitsDrawer';
 import { useMyPermissions } from '../../hooks/useMyPermissions';
 
 type ItemKind = 'POS' | 'REPAIR' | 'CONSUMABLE';
@@ -151,6 +152,7 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
   const [masterManagerOpen, setMasterManagerOpen] = useState(false);
   const [brandManagerOpen, setBrandManagerOpen] = useState(false);
   const [costReviewOpen, setCostReviewOpen] = useState(false);
+  const [unitsItem, setUnitsItem] = useState<ItemRow | null>(null);
   const [reactivatingId, setReactivatingId] = useState<string | null>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
   const masterManagerTriggerRef = useRef<HTMLElement | null>(null);
@@ -500,7 +502,18 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
           </button>
         </div>
 
-        {isAdmin && (
+        {unitsItem && (
+        <ItemUnitsDrawer
+          itemId={unitsItem.item_id}
+          itemCode={unitsItem.item_code}
+          description={unitsItem.description}
+          isAdmin={isAdmin}
+          onClose={() => setUnitsItem(null)}
+          onError={onError}
+        />
+      )}
+
+      {isAdmin && (
           <button
             type="button"
             className="ghost btn-sm"
@@ -599,6 +612,16 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
                     <span className="inv-card-price">{item.master_sale_price == null ? 'No price' : `Rs. ${money(item.master_sale_price)}`}</span>
                   </div>
                 </button>
+                {(String(item.tracking_method || '').toUpperCase() === 'IMEI' || String(item.tracking_method || '').toUpperCase() === 'INDIVIDUAL_UNIT') && (
+                  <button
+                    type="button"
+                    className="inv-card-edit"
+                    onClick={() => setUnitsItem(item)}
+                    aria-label={`View units for ${item.description}`}
+                  >
+                    <Icon name="package" size={14} /> Units
+                  </button>
+                )}
                 {canEditItem && (
                   item.is_active ? (
                     <button type="button" className="inv-card-edit" onClick={() => openItem(item)} aria-label={`Edit ${item.description}`}>
@@ -645,6 +668,11 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
                 <span className="items-list-category">{categoryNames.get(item.category_id) ?? 'Uncategorized'}</span>
                 <span className={`items-list-stock tone-${tone}`} title={stockTitle}>{stock === null ? '—' : `${formatQty(stock)} in stock`}</span>
                 <span className="items-list-price">{item.master_sale_price == null ? 'No price' : `Rs. ${money(item.master_sale_price)}`}</span>
+                {(String(item.tracking_method || '').toUpperCase() === 'IMEI' || String(item.tracking_method || '').toUpperCase() === 'INDIVIDUAL_UNIT') && (
+                  <button type="button" className="btn-secondary btn-sm" onClick={() => setUnitsItem(item)}>
+                    Units
+                  </button>
+                )}
                 {canEditItem && (
                   item.is_active ? (
                     <button type="button" className="ghost btn-sm" onClick={() => openItem(item)}>Edit</button>
@@ -707,6 +735,17 @@ export function ItemsWorkspace({ isAdmin, onError }: { isAdmin: boolean; onError
         <BrandModelManagerModal
           onClose={() => setBrandManagerOpen(false)}
           onChanged={async () => { await refreshCatalog(); }}
+        />
+      )}
+
+      {unitsItem && (
+        <ItemUnitsDrawer
+          itemId={unitsItem.item_id}
+          itemCode={unitsItem.item_code}
+          description={unitsItem.description}
+          isAdmin={isAdmin}
+          onClose={() => setUnitsItem(null)}
+          onError={onError}
         />
       )}
 
@@ -1166,7 +1205,7 @@ function ItemFormModal({
   function incompatibleKindFields(kind: ItemKind, prev: ItemFormState): string[] {
     const data: string[] = [];
     if (kind !== 'POS') {
-      if (prev.master_sale_price.trim()) data.push('sale price');
+      if (kind === 'CONSUMABLE' && prev.master_sale_price.trim()) data.push('sale price');
       if (prev.brand.trim()) data.push('brand');
       if (prev.model.trim()) data.push('model');
       if (prev.compatible_models.trim()) data.push('compatible models');
@@ -1205,7 +1244,7 @@ function ItemFormModal({
               : prev.tracking_method,
       };
       if (kind !== 'POS') {
-        next.master_sale_price = '';
+        if (kind === 'CONSUMABLE') next.master_sale_price = '';
         next.brand = '';
         next.model = '';
         next.compatible_models = '';
@@ -1272,17 +1311,27 @@ function ItemFormModal({
         ? 'Maximum 255 characters'
         : null,
     category_id: form.category_id ? null : 'Category is required',
-    master_sale_price: form.item_kind !== 'POS'
+    master_sale_price: form.item_kind === 'CONSUMABLE'
       ? null
-      : !priceValue
-        ? 'Sale price is required'
-        : !Number.isFinite(priceNumber)
-          ? 'Enter a valid amount'
-          : priceNumber < 0
-            ? 'Price cannot be negative'
-            : priceNumber > 999999999.99
-              ? 'Amount is too large'
-              : null,
+      : form.item_kind === 'REPAIR'
+        ? (!priceValue
+          ? null
+          : !Number.isFinite(priceNumber)
+            ? 'Enter a valid amount'
+            : priceNumber < 0
+              ? 'Price cannot be negative'
+              : priceNumber > 999999999.99
+                ? 'Amount is too large'
+                : null)
+        : !priceValue
+          ? 'Sale price is required'
+          : !Number.isFinite(priceNumber)
+            ? 'Enter a valid amount'
+            : priceNumber < 0
+              ? 'Price cannot be negative'
+              : priceNumber > 999999999.99
+                ? 'Amount is too large'
+                : null,
     barcode: form.item_kind === 'POS' && form.barcode.trim().length > 100 ? 'Maximum 100 characters' : null,
     low_stock_threshold: form.item_kind !== 'POS'
       ? null
@@ -1480,9 +1529,11 @@ function ItemFormModal({
       model: form.item_kind === 'POS' ? form.model.trim() || null : null,
       compatible_models: form.item_kind === 'POS' ? form.compatible_models.trim() || null : null,
       ...compatibilityPayload,
-      master_sale_price: form.item_kind === 'POS'
-        ? (priceValue.endsWith('.') ? priceValue.slice(0, -1) : priceValue)
-        : null,
+      master_sale_price: form.item_kind === 'CONSUMABLE'
+        ? null
+        : priceValue === ''
+          ? null
+          : (priceValue.endsWith('.') ? priceValue.slice(0, -1) : priceValue),
       low_stock_threshold: Number(form.low_stock_threshold),
       version: item?.version,
     };
@@ -2221,6 +2272,26 @@ function ItemFormModal({
                     )}
                   </div>
                   {showError('warranty') && <span className="item-field-error" id="item-warranty-error">{errors.warranty}</span>}
+                </div>
+              )}
+
+              {form.item_kind === 'REPAIR' && (
+                <div className="item-field">
+                  <label htmlFor="item-repair-price">Sale price (Rs.) <span className="muted">(optional)</span></label>
+                  <div className={`item-input-prefix${showError('master_sale_price') ? ' input-error' : ''}`}>
+                    <span>Rs.</span>
+                    <input
+                      id="item-repair-price"
+                      {...moneyInputProps(form.master_sale_price, (value) => patch('master_sale_price', value))}
+                      onBlur={() => markTouched('master_sale_price')}
+                      disabled={readOnly}
+                      placeholder="Optional — leave blank if not set"
+                      aria-invalid={showError('master_sale_price') || undefined}
+                      aria-describedby={showError('master_sale_price') ? 'item-repair-price-error' : undefined}
+                    />
+                  </div>
+                  <small className="item-hint">Optional default customer charge when this part is used in a repair. Leave empty for no default sale price.</small>
+                  {showError('master_sale_price') && <span className="item-field-error" id="item-repair-price-error">{errors.master_sale_price}</span>}
                 </div>
               )}
             </div>

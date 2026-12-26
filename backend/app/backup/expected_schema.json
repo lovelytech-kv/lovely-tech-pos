@@ -2047,7 +2047,7 @@
         {
           "default": null,
           "name": "actual_cash",
-          "nullable": false,
+          "nullable": true,
           "type": "numeric(18,2)"
         },
         {
@@ -2083,7 +2083,7 @@
         {
           "default": null,
           "name": "difference",
-          "nullable": false,
+          "nullable": true,
           "type": "numeric(18,2)"
         },
         {
@@ -2107,7 +2107,7 @@
         {
           "default": null,
           "name": "reason",
-          "nullable": false,
+          "nullable": true,
           "type": "text"
         },
         {
@@ -8208,6 +8208,113 @@
         }
       ]
     },
+    "repair_services": {
+      "columns": [
+        {
+          "default": null,
+          "name": "branch_id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": "now()",
+          "name": "created_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "default_amount",
+          "nullable": true,
+          "type": "numeric(18,2)"
+        },
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": "true",
+          "name": "is_active",
+          "nullable": false,
+          "type": "boolean"
+        },
+        {
+          "default": null,
+          "name": "name",
+          "nullable": false,
+          "type": "character varying(150)"
+        },
+        {
+          "default": null,
+          "name": "service_type",
+          "nullable": false,
+          "type": "character varying(20)"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": [
+        {
+          "columns": [
+            "service_type"
+          ],
+          "definition": "CHECK (((service_type)::text = ANY ((ARRAY['SOFTWARE'::character varying, 'HARDWARE'::character varying])::text[])))",
+          "name": "ck_repair_services_type",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "branch_id"
+          ],
+          "definition": "FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE RESTRICT",
+          "name": "repair_services_branch_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "branches",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "definition": "PRIMARY KEY (id)",
+          "name": "repair_services_pkey",
+          "type": "primary_key"
+        }
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "id"
+          ],
+          "method": "btree",
+          "name": "repair_services_pkey",
+          "primary": true,
+          "unique": true,
+          "where": null
+        },
+        {
+          "columns": [
+            "branch_id",
+            "lower(name::text)"
+          ],
+          "method": "btree",
+          "name": "uq_repair_services_branch_lower_name",
+          "primary": false,
+          "unique": true,
+          "where": null
+        }
+      ]
+    },
     "repair_warranties": {
       "columns": [
         {
@@ -8312,6 +8419,511 @@
         }
       ]
     },
+    "repair_warranty_claims": {
+      "columns": [
+        {
+          "default": null,
+          "name": "branch_id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "claim_no",
+          "nullable": false,
+          "type": "character varying(40)"
+        },
+        {
+          "default": "now()",
+          "name": "created_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "created_by",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "damage_loss_record_id",
+          "nullable": true,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "decided_at",
+          "nullable": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "decided_by",
+          "nullable": true,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "defective_item_id",
+          "nullable": true,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "rejection_reason",
+          "nullable": true,
+          "type": "text"
+        },
+        {
+          "default": null,
+          "name": "repair_id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "repair_part_id",
+          "nullable": true,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "repair_warranty_id",
+          "nullable": false,
+          "type": "uuid"
+        },
+        {
+          "default": "0",
+          "name": "replacement_charge",
+          "nullable": false,
+          "type": "numeric(18,2)"
+        },
+        {
+          "default": null,
+          "name": "replacement_item_id",
+          "nullable": true,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "replacement_payment_id",
+          "nullable": true,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "replacement_quantity",
+          "nullable": true,
+          "type": "numeric(18,3)"
+        },
+        {
+          "default": null,
+          "name": "replacement_serialized_unit_id",
+          "nullable": true,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "replacement_stock_movement_id",
+          "nullable": true,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "reported_issue",
+          "nullable": false,
+          "type": "text"
+        },
+        {
+          "default": null,
+          "name": "resolution_notes",
+          "nullable": true,
+          "type": "text"
+        },
+        {
+          "default": null,
+          "name": "resolution_type",
+          "nullable": true,
+          "type": "character varying(30)"
+        },
+        {
+          "default": null,
+          "name": "resolved_at",
+          "nullable": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": null,
+          "name": "resolved_by",
+          "nullable": true,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "sent_to_supplier_at",
+          "nullable": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": "'PENDING'::character varying",
+          "name": "status",
+          "nullable": false,
+          "type": "character varying(30)"
+        },
+        {
+          "default": null,
+          "name": "supplier_name",
+          "nullable": true,
+          "type": "character varying(150)"
+        },
+        {
+          "default": null,
+          "name": "supplier_ref",
+          "nullable": true,
+          "type": "character varying(120)"
+        },
+        {
+          "default": null,
+          "name": "supplier_return_movement_id",
+          "nullable": true,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "supplier_return_quantity",
+          "nullable": true,
+          "type": "numeric(18,3)"
+        },
+        {
+          "default": null,
+          "name": "supplier_return_serialized_unit_id",
+          "nullable": true,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "supplier_returned_at",
+          "nullable": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "nullable": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": "1",
+          "name": "version",
+          "nullable": false,
+          "type": "integer"
+        }
+      ],
+      "constraints": [
+        {
+          "columns": [
+            "resolution_type"
+          ],
+          "definition": "CHECK (((resolution_type IS NULL) OR ((resolution_type)::text = ANY ((ARRAY['REPLACE_FROM_STOCK'::character varying, 'DAMAGED_SHOP_LOSS'::character varying, 'RETURN_TO_SUPPLIER'::character varying])::text[]))))",
+          "name": "ck_repair_warranty_claims_resolution",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "status"
+          ],
+          "definition": "CHECK (((status)::text = ANY ((ARRAY['PENDING'::character varying, 'SENT_TO_SUPPLIER'::character varying, 'RESOLVED'::character varying, 'REJECTED'::character varying])::text[])))",
+          "name": "ck_repair_warranty_claims_status",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "branch_id"
+          ],
+          "definition": "FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE RESTRICT",
+          "name": "repair_warranty_claims_branch_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "branches",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "claim_no"
+          ],
+          "definition": "UNIQUE (claim_no)",
+          "name": "repair_warranty_claims_claim_no_key",
+          "type": "unique"
+        },
+        {
+          "columns": [
+            "created_by"
+          ],
+          "definition": "FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT",
+          "name": "repair_warranty_claims_created_by_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "users",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "damage_loss_record_id"
+          ],
+          "definition": "FOREIGN KEY (damage_loss_record_id) REFERENCES damage_loss_records(id) ON DELETE RESTRICT",
+          "name": "repair_warranty_claims_damage_loss_record_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "damage_loss_records",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "decided_by"
+          ],
+          "definition": "FOREIGN KEY (decided_by) REFERENCES users(id) ON DELETE RESTRICT",
+          "name": "repair_warranty_claims_decided_by_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "users",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "defective_item_id"
+          ],
+          "definition": "FOREIGN KEY (defective_item_id) REFERENCES items(id) ON DELETE RESTRICT",
+          "name": "repair_warranty_claims_defective_item_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "items",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "definition": "PRIMARY KEY (id)",
+          "name": "repair_warranty_claims_pkey",
+          "type": "primary_key"
+        },
+        {
+          "columns": [
+            "repair_id"
+          ],
+          "definition": "FOREIGN KEY (repair_id) REFERENCES repairs(id) ON DELETE RESTRICT",
+          "name": "repair_warranty_claims_repair_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "repairs",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "repair_part_id"
+          ],
+          "definition": "FOREIGN KEY (repair_part_id) REFERENCES repair_parts(id) ON DELETE RESTRICT",
+          "name": "repair_warranty_claims_repair_part_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "repair_parts",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "repair_warranty_id"
+          ],
+          "definition": "FOREIGN KEY (repair_warranty_id) REFERENCES repair_warranties(id) ON DELETE RESTRICT",
+          "name": "repair_warranty_claims_repair_warranty_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "repair_warranties",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "replacement_item_id"
+          ],
+          "definition": "FOREIGN KEY (replacement_item_id) REFERENCES items(id) ON DELETE RESTRICT",
+          "name": "repair_warranty_claims_replacement_item_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "items",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "replacement_payment_id"
+          ],
+          "definition": "FOREIGN KEY (replacement_payment_id) REFERENCES repair_payments(id) ON DELETE RESTRICT",
+          "name": "repair_warranty_claims_replacement_payment_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "repair_payments",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "replacement_serialized_unit_id"
+          ],
+          "definition": "FOREIGN KEY (replacement_serialized_unit_id) REFERENCES serialized_units(id) ON DELETE RESTRICT",
+          "name": "repair_warranty_claims_replacement_serialized_unit_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "serialized_units",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "replacement_stock_movement_id"
+          ],
+          "definition": "FOREIGN KEY (replacement_stock_movement_id) REFERENCES stock_movements(id) ON DELETE RESTRICT",
+          "name": "repair_warranty_claims_replacement_stock_movement_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "stock_movements",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "resolved_by"
+          ],
+          "definition": "FOREIGN KEY (resolved_by) REFERENCES users(id) ON DELETE RESTRICT",
+          "name": "repair_warranty_claims_resolved_by_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "users",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "supplier_return_movement_id"
+          ],
+          "definition": "FOREIGN KEY (supplier_return_movement_id) REFERENCES stock_movements(id) ON DELETE RESTRICT",
+          "name": "repair_warranty_claims_supplier_return_movement_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "stock_movements",
+          "type": "foreign_key"
+        },
+        {
+          "columns": [
+            "supplier_return_serialized_unit_id"
+          ],
+          "definition": "FOREIGN KEY (supplier_return_serialized_unit_id) REFERENCES serialized_units(id) ON DELETE RESTRICT",
+          "name": "repair_warranty_claims_supplier_return_serialized_unit_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "serialized_units",
+          "type": "foreign_key"
+        }
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "branch_id",
+            "status"
+          ],
+          "method": "btree",
+          "name": "ix_repair_warranty_claims_branch_status",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "repair_id"
+          ],
+          "method": "btree",
+          "name": "ix_repair_warranty_claims_repair",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "repair_warranty_id"
+          ],
+          "method": "btree",
+          "name": "ix_repair_warranty_claims_warranty",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "claim_no"
+          ],
+          "method": "btree",
+          "name": "repair_warranty_claims_claim_no_key",
+          "primary": false,
+          "unique": true,
+          "where": null
+        },
+        {
+          "columns": [
+            "id"
+          ],
+          "method": "btree",
+          "name": "repair_warranty_claims_pkey",
+          "primary": true,
+          "unique": true,
+          "where": null
+        }
+      ]
+    },
     "repairs": {
       "columns": [
         {
@@ -8387,6 +8999,12 @@
           "type": "character varying(100)"
         },
         {
+          "default": "0",
+          "name": "discount_amount",
+          "nullable": false,
+          "type": "numeric(18,2)"
+        },
+        {
           "default": null,
           "name": "estimated_amount",
           "nullable": true,
@@ -8417,6 +9035,12 @@
           "type": "uuid"
         },
         {
+          "default": "false",
+          "name": "is_quick_repair",
+          "nullable": false,
+          "type": "boolean"
+        },
+        {
           "default": "'0'::numeric",
           "name": "labour_amount",
           "nullable": false,
@@ -8433,6 +9057,24 @@
           "name": "notes",
           "nullable": true,
           "type": "text"
+        },
+        {
+          "default": null,
+          "name": "quick_service_id",
+          "nullable": true,
+          "type": "uuid"
+        },
+        {
+          "default": null,
+          "name": "quick_service_name",
+          "nullable": true,
+          "type": "character varying(150)"
+        },
+        {
+          "default": null,
+          "name": "quick_service_type",
+          "nullable": true,
+          "type": "character varying(20)"
         },
         {
           "default": null,
@@ -8498,6 +9140,22 @@
       "constraints": [
         {
           "columns": [
+            "discount_amount"
+          ],
+          "definition": "CHECK ((discount_amount >= (0)::numeric))",
+          "name": "ck_repairs_discount_nonnegative",
+          "type": "check"
+        },
+        {
+          "columns": [
+            "quick_service_type"
+          ],
+          "definition": "CHECK (((quick_service_type IS NULL) OR ((quick_service_type)::text = ANY ((ARRAY['SOFTWARE'::character varying, 'HARDWARE'::character varying])::text[]))))",
+          "name": "ck_repairs_quick_service_type",
+          "type": "check"
+        },
+        {
+          "columns": [
             "authorized_by"
           ],
           "definition": "FOREIGN KEY (authorized_by) REFERENCES users(id) ON DELETE RESTRICT",
@@ -8545,6 +9203,20 @@
           "definition": "PRIMARY KEY (id)",
           "name": "repairs_pkey",
           "type": "primary_key"
+        },
+        {
+          "columns": [
+            "quick_service_id"
+          ],
+          "definition": "FOREIGN KEY (quick_service_id) REFERENCES repair_services(id) ON DELETE RESTRICT",
+          "name": "repairs_quick_service_id_fkey",
+          "on_delete": "RESTRICT",
+          "on_update": "NO ACTION",
+          "ref_columns": [
+            "id"
+          ],
+          "ref_table": "repair_services",
+          "type": "foreign_key"
         },
         {
           "columns": [
@@ -8604,6 +9276,17 @@
           ],
           "method": "btree",
           "name": "ix_repairs_customer_id",
+          "primary": false,
+          "unique": false,
+          "where": null
+        },
+        {
+          "columns": [
+            "branch_id",
+            "is_quick_repair"
+          ],
+          "method": "btree",
+          "name": "ix_repairs_is_quick_repair",
           "primary": false,
           "unique": false,
           "where": null

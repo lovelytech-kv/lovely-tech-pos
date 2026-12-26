@@ -344,7 +344,12 @@ function warrantyLineHtml(line: any): string {
   const status = String(line?.warranty_status ?? '').trim().toUpperCase();
   if (['VOID', 'VOIDED', 'CANCELLED', 'CANCELED', 'INACTIVE'].includes(status)) return '';
   const type = String(line?.warranty_type ?? '').trim().toUpperCase();
-  if (type === 'NONE' || type === 'CHECKING ONLY') return '';
+  if (type === 'NONE') return '';
+  if (type === 'CHECKING ONLY' || type === 'CHECKING') {
+    const expiry = formatWarrantyDate(line?.warranty_expiry_date);
+    const value = expiry ? `Checking only (${expiry})` : 'Checking only (7 days)';
+    return `<div class="ln-warranty">Warranty: ${escapeHtml(value)}</div>`;
+  }
 
   const duration = warrantyDurationLabel(line);
   const expiry = formatWarrantyDate(line?.warranty_expiry_date);

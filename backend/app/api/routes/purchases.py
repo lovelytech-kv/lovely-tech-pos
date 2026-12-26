@@ -311,14 +311,18 @@ def list_purchases(q: str = '', user: User = Depends(require_permission('PURCHAS
         for pid, line_count, total_quantity, total_cost, pending in agg_rows:
             aggregates[pid] = (int(line_count), total_quantity, total_cost, int(pending))
     item_text: dict = {}
+    first_item_map: dict = {}
     if purchase_ids:
         item_rows = db.execute(
             select(PurchaseLine.purchase_id, Item.item_code, Item.description)
             .join(Item, Item.id == PurchaseLine.item_id)
             .where(PurchaseLine.purchase_id.in_(purchase_ids))
+            .order_by(PurchaseLine.created_at.asc(), PurchaseLine.id.asc())
         ).all()
         for pid, code, description in item_rows:
             item_text.setdefault(pid, []).append(f'{code} {description}')
+            if pid not in first_item_map:
+                first_item_map[pid] = (code, description)
     serials_map = _serials_by_purchase(db, purchase_ids)
     creators = _created_by_map(db, purchase_ids)
     out = []
@@ -328,6 +332,15 @@ def list_purchases(q: str = '', user: User = Depends(require_permission('PURCHAS
         search_parts = list(item_text.get(purchase.id, []))
         if purchase_serials:
             search_parts.extend(purchase_serials)
+        first_code, first_desc = first_item_map.get(purchase.id, (None, None))
+        if first_desc or first_code:
+            base_label = (first_desc or first_code or '').strip()
+            if len(base_label) > 48:
+                base_label = base_label[:45].rstrip() + '...'
+            extra = max(0, line_count - 1)
+            items_summary = f'{base_label} +{extra} more' if extra > 0 else base_label
+        else:
+            items_summary = ''
         out.append(PurchaseSummaryOut(
             purchase_id=purchase.id, purchase_date=purchase.purchase_date, reference_no=purchase.reference_no,
             supplier_id=purchase.supplier_id if can_view_supplier else None,
@@ -335,6 +348,7 @@ def list_purchases(q: str = '', user: User = Depends(require_permission('PURCHAS
             status=purchase.status, line_count=line_count, total_quantity=total_quantity,
             total_cost=Decimal(total_cost) if is_admin else None, pending_cost_lines=pending,
             created_by=creators.get(purchase.id), item_search=' '.join(search_parts),
+            items_summary=items_summary, first_item_code=first_code,
             serial_numbers=purchase_serials,
         ))
     return out

@@ -51,6 +51,7 @@ from app.models.sales import (  # noqa: E402
     RepairConsumable,
     RepairPart,
     RepairPayment,
+    RepairWarrantyClaim,
     Return,
     ReturnLine,
     ReturnPayment,
@@ -188,8 +189,13 @@ def expected_counts(db) -> dict[str, int]:
 
     repair_sources = 0
     for repair in db.scalars(select(Repair)):
+        was_delivered_audit = audit_timestamp(db, "REPAIR_DELIVERED", repair.id) or (
+            audit_timestamp(db, "REPAIR_QUICK_CREATED", repair.id)
+            if getattr(repair, "is_quick_repair", False)
+            else None
+        )
         should_post = repair.status in ledger.REPAIR_POSTING_STATUSES or (
-            repair.status == "CANCELLED" and audit_timestamp(db, "REPAIR_DELIVERED", repair.id)
+            repair.status == "CANCELLED" and was_delivered_audit
         )
         if not should_post:
             continue
@@ -235,6 +241,28 @@ def expected_counts(db) -> dict[str, int]:
         if money(row.fifo_cost) > ZERO:
             consumable_ids.add(str(row.id))
     counts["REPAIR_CONSUMABLE"] = len(consumable_ids)
+
+    # Chunk 16o Fix 4 — REPLACE_FROM_STOCK repair warranty claims post LOSS (FIFO
+    # cost of existing stock consumed) and optional REVENUE (replacement_charge).
+    # DAMAGED_SHOP_LOSS posts through DAMAGE_LOSS, and RETURN_TO_SUPPLIER /
+    # SUPPLIER_WARRANTY_RETURN post no ledger entries.
+    rw_claim_sources = 0
+    for claim in db.scalars(
+        select(RepairWarrantyClaim).where(RepairWarrantyClaim.resolution_type == "REPLACE_FROM_STOCK")
+    ):
+        claim_cost = ZERO
+        if claim.replacement_stock_movement_id is not None:
+            claim_cost = money(db.scalar(
+                select(func.coalesce(func.sum(
+                    FifoAllocation.allocated_quantity * FifoAllocation.allocated_unit_cost
+                ), 0)).where(
+                    FifoAllocation.stock_movement_id == claim.replacement_stock_movement_id,
+                    FifoAllocation.allocated_unit_cost.is_not(None),
+                )
+            ))
+        if claim_cost > ZERO or money(claim.replacement_charge) > ZERO:
+            rw_claim_sources += 1
+    counts["REPAIR_WARRANTY_CLAIM"] = rw_claim_sources
     return counts
 
 
@@ -252,6 +280,8 @@ def expected_totals(db, start: date, end: date) -> dict[str, Decimal]:
     damage_loss = ZERO
     damage_reversal = ZERO
     repair_consumable_loss = ZERO
+    repair_warranty_claim_loss = ZERO
+    repair_warranty_claim_revenue = ZERO
     sale_cash_all = ZERO
     sale_cash_drawer = ZERO
     repair_cash_all = ZERO
@@ -334,8 +364,12 @@ def expected_totals(db, start: date, end: date) -> dict[str, Decimal]:
             delivered_at = repair.hand_over_date or on_date(repair.date_in)
             force = False
         elif repair.status == "CANCELLED":
-            delivered_at = on_date(audit_timestamp(db, "REPAIR_DELIVERED", repair.id))
-            cancelled_at = on_date(audit_timestamp(db, "REPAIR_CANCELLED", repair.id))
+            if getattr(repair, "is_quick_repair", False):
+                delivered_at = on_date(audit_timestamp(db, "REPAIR_QUICK_CREATED", repair.id))
+                cancelled_at = on_date(audit_timestamp(db, "REPAIR_QUICK_VOIDED", repair.id))
+            else:
+                delivered_at = on_date(audit_timestamp(db, "REPAIR_DELIVERED", repair.id))
+                cancelled_at = on_date(audit_timestamp(db, "REPAIR_CANCELLED", repair.id))
             force = delivered_at is not None
         if delivered_at is None:
             continue
@@ -438,6 +472,26 @@ def expected_totals(db, start: date, end: date) -> dict[str, Decimal]:
         else:
             repair_consumable_loss -= cost
 
+    # Chunk 16o Fix 4 — repair warranty claims resolved with REPLACE_FROM_STOCK.
+    # Optional customer charge cash/non-cash receipt is already counted via RepairPayment.
+    for claim in db.scalars(
+        select(RepairWarrantyClaim).where(RepairWarrantyClaim.resolution_type == "REPLACE_FROM_STOCK")
+    ):
+        when = claim.resolved_at or claim.decided_at or claim.updated_at
+        if not in_range(when, start, end):
+            continue
+        if claim.replacement_stock_movement_id is not None:
+            claim_cost = money(db.scalar(
+                select(func.coalesce(func.sum(
+                    FifoAllocation.allocated_quantity * FifoAllocation.allocated_unit_cost
+                ), 0)).where(
+                    FifoAllocation.stock_movement_id == claim.replacement_stock_movement_id,
+                    FifoAllocation.allocated_unit_cost.is_not(None),
+                )
+            ))
+            repair_warranty_claim_loss += claim_cost
+        repair_warranty_claim_revenue += money(claim.replacement_charge)
+
     profit = (
         sales_revenue - sales_cost
         - return_revenue + return_cost_restored - return_damaged_loss
@@ -445,6 +499,7 @@ def expected_totals(db, start: date, end: date) -> dict[str, Decimal]:
         + other_income + return_charge
         - expenses - damage_loss + damage_reversal
         - repair_consumable_loss
+        + repair_warranty_claim_revenue - repair_warranty_claim_loss
     )
     cash_in_hands = (
         sale_cash_all + repair_cash_all + settlement_all

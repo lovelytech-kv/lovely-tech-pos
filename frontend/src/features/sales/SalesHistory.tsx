@@ -824,8 +824,10 @@ export function SalesHistory({ isAdmin, onError, onNavigate, user }: Props) {
                               if (wt === 'NONE' || ws === 'NONE') {
                                 return <small className="muted">Warranty: No warranty</small>;
                               }
-                              if (wt === 'CHECKING ONLY' || ws === 'CHECKING_ONLY') {
-                                return <small className="muted">Warranty: Checking only</small>;
+                              if (wt === 'CHECKING ONLY' || wt === 'CHECKING' || ws === 'CHECKING_ONLY') {
+                                const expiryText = line.warranty_expiry_date ? ` · Expires ${line.warranty_expiry_date}` : '';
+                                const checkStatus = ws && ws !== 'CHECKING_ONLY' ? ` · ${ws.replace(/_/g, ' ')}` : '';
+                                return <small className="muted">Warranty: Checking only{expiryText}{checkStatus}</small>;
                               }
                               const statusText = ws
                                 ? ws.replace(/_/g, ' ')

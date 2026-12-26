@@ -22,6 +22,8 @@ type Item = {
   item_id: string;
   item_code: string;
   description: string;
+  category_name?: string | null;
+  sale_price?: string | number | null;
   brand?: string | null;
   model?: string | null;
   brand_name?: string | null;
@@ -79,6 +81,8 @@ type PurchaseSummary = {
   pending_cost_lines: number;
   created_by: string | null;
   item_search?: string;
+  items_summary?: string;
+  first_item_code?: string | null;
   serial_numbers?: string[];
 };
 
@@ -1077,23 +1081,42 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                                     </button>
                                   </div>
                                   {line.results.length > 0 && (
-                                    <div className="purchase-line-results" role="listbox">
+                                    <div className="purchase-line-results" role="listbox" aria-label="Matching items">
                                       {line.results.slice(0, 8).map((item, idx) => {
                                         const compat = formatItemCompatSummary(item);
                                         const active = (lineHighlight[line.key] ?? -1) === idx;
+                                        const stockNum = Number(item.stock ?? 0);
+                                        const stockTone = stockNum <= 0 ? 'status-danger' : stockNum <= 3 ? 'status-warning' : 'status-success';
                                         return (
                                           <button
                                             key={item.item_id}
                                             type="button"
-                                            className={active ? 'active' : undefined}
+                                            className={`purchase-line-result-item${active ? ' active glass-selected' : ''}`}
+                                            onMouseEnter={() => setLineHighlight((prev) => ({ ...prev, [line.key]: idx }))}
                                             onMouseDown={(event) => event.preventDefault()}
                                             onClick={() => void pickLineItem(line.key, item)}
                                           >
-                                            <span>
-                                              <b>{item.item_code}</b> · {item.description}
-                                              {compat && <small className="purchase-line-compat"> ({compat})</small>}
+                                            <span className="purchase-result-main">
+                                              <span className="purchase-result-title">
+                                                <b>{item.description}</b>
+                                                <span className="purchase-result-code">{item.item_code}</span>
+                                              </span>
+                                              <span className="purchase-result-sub">
+                                                {item.category_name && <span>{item.category_name}</span>}
+                                                {item.category_name && compat && <span aria-hidden="true">·</span>}
+                                                {compat && <span className="purchase-line-compat">{compat}</span>}
+                                              </span>
                                             </span>
-                                            <small>stock {formatQty(item.stock)}</small>
+                                            <span className="purchase-result-meta">
+                                              <span className={`status-badge ${stockTone}`}>
+                                                stock {formatQty(item.stock)}
+                                              </span>
+                                              <span className="purchase-result-price">
+                                                {item.sale_price != null && item.sale_price !== ''
+                                                  ? `Rs. ${money(item.sale_price)}`
+                                                  : 'No price'}
+                                              </span>
+                                            </span>
                                           </button>
                                         );
                                       })}
@@ -1259,14 +1282,20 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                   <tr>
                     <th>Date</th>
                     {canViewSupplier && <th>Supplier</th>}
-                    <th>Invoice ref</th>
+                    <th>Items</th>
                     <th className="num">Lines</th>
                     {isAdmin && <th className="num">Total</th>}
                     <th>Status</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredHistory.map(row => (
+                  {filteredHistory.map(row => {
+                    const rawSummary = (row.items_summary || '').trim();
+                    const summaryFallback = (row.item_search || '').trim();
+                    const moreMatch = rawSummary.match(/^(.*?)\s+(\+\d+\s+more)$/);
+                    const primaryText = moreMatch ? moreMatch[1] : (rawSummary || summaryFallback || `${row.line_count} item${row.line_count === 1 ? '' : 's'}`);
+                    const moreLabel = moreMatch ? moreMatch[2] : (row.line_count > 1 && !rawSummary ? `+${row.line_count - 1} more` : '');
+                    return (
                     <tr
                       key={row.purchase_id}
                       tabIndex={0}
@@ -1276,7 +1305,11 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                       <td>{row.purchase_date}</td>
                       {canViewSupplier && <td>{row.supplier_name || '—'}</td>}
                       <td>
-                        <div>{row.reference_no || '—'}</div>
+                        <div className="purchase-items-cell">
+                          <b className="purchase-items-primary">{primaryText}</b>
+                          {row.first_item_code && <span className="purchase-result-code">{row.first_item_code}</span>}
+                          {moreLabel && <span className="purchase-items-more">{moreLabel}</span>}
+                        </div>
                         {row.serial_numbers && row.serial_numbers.length > 0 && (
                           <div className="purchase-serial-list" title={row.serial_numbers.join(', ')}>
                             {row.serial_numbers.slice(0, 3).map(serial => (
@@ -1292,7 +1325,8 @@ export function Purchases({ isAdmin, onError, initialStatusFilter = 'ALL' }: { i
                       {isAdmin && <td className="num">{row.total_cost == null ? '—' : `Rs. ${money(row.total_cost)}`}</td>}
                       <td>{statusBadge(row)}</td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

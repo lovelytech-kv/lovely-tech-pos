@@ -73,26 +73,32 @@ def _warranty_fields(warranty: ProductWarranty | None) -> dict:
             "warranty_custom_rule": None,
             "warranty_status": None,
         }
-    from app.services.warranty_calculator import warranty_status as calc_warranty_status
+    from app.services.warranty_calculator import warranty_status as calc_warranty_status, CHECKING_ONLY_DAYS
     from app.core.time import today_local
+    eff_expiry = warranty.expiry_date
+    wt_upper = (warranty.warranty_type or "").strip().upper()
+    if eff_expiry is None and wt_upper in {"CHECKING ONLY", "CHECKING"} and warranty.start_date:
+        eff_expiry = warranty.start_date + timedelta(days=CHECKING_ONLY_DAYS)
     duration_days: int | None = None
     if warranty.warranty_type == "DAYS" and warranty.duration_value is not None:
         duration_days = warranty.duration_value
-    elif warranty.start_date and warranty.expiry_date:
-        duration_days = (warranty.expiry_date - warranty.start_date).days
+    elif wt_upper in {"CHECKING ONLY", "CHECKING"}:
+        duration_days = CHECKING_ONLY_DAYS
+    elif warranty.start_date and eff_expiry:
+        duration_days = (eff_expiry - warranty.start_date).days
     stored = (warranty.status or "").upper()
     if stored in {"VOID", "VOIDED", "CANCELLED", "CANCELED", "INACTIVE", "CLAIMED"}:
         display_status = stored
     else:
         display_status = calc_warranty_status(
-            warranty.start_date, warranty.expiry_date, today_local(), warranty_type=warranty.warranty_type
+            warranty.start_date, eff_expiry, today_local(), warranty_type=warranty.warranty_type
         )
     return {
         "warranty_no": warranty.warranty_no,
         "warranty_type": warranty.warranty_type,
         "warranty_duration_value": warranty.duration_value,
         "warranty_days": duration_days,
-        "warranty_expiry_date": warranty.expiry_date,
+        "warranty_expiry_date": eff_expiry,
         "warranty_custom_rule": warranty.custom_rule,
         "warranty_status": display_status,
     }

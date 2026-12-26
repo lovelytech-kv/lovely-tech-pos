@@ -19,6 +19,7 @@ class LoginOut(BaseModel):
     role: str
     branch_id: UUID
     must_change_password: bool
+    discount_limit_percent: Decimal | None = None
 
 class SaleLineIn(BaseModel):
     item_id: UUID
@@ -179,7 +180,9 @@ class RepairPaymentIn(BaseModel):
 
 class RepairFinalizeIn(BaseModel):
     version: int | None = None
-    final_amount: Decimal = Field(ge=0); labour_amount: Decimal = Field(ge=0); repair_invoice_ref: str | None = None
+    final_amount: Decimal = Field(ge=0); labour_amount: Decimal = Field(ge=0)
+    discount_amount: Decimal = Field(default=Decimal("0"), ge=0)
+    repair_invoice_ref: str | None = None
     description_amount: str | None = None; hand_over_date: date | None = None
 
     @field_validator("repair_invoice_ref")
@@ -205,6 +208,58 @@ class RepairDeliverIn(BaseModel):
 class RepairReturnHandoverIn(BaseModel):
     version: int | None = None
     hand_over_date: date | None = None
+    refund_amount: Decimal | None = Field(default=None, ge=0)
+    refund_method: Literal["CASH", "CARD", "ONLINE"] | None = None
+    refund_reference: str | None = Field(default=None, max_length=150)
+
+class QuickRepairServiceIn(BaseModel):
+    name: str = Field(min_length=1, max_length=150)
+    service_type: Literal["SOFTWARE", "HARDWARE"]
+    default_amount: Decimal | None = Field(default=None, ge=0)
+
+class QuickRepairIn(BaseModel):
+    service_date: date | None = None
+    device: str | None = Field(default=None, max_length=200)
+    service_id: UUID | None = None
+    service_name: str | None = Field(default=None, max_length=150)
+    service_type: Literal["SOFTWARE", "HARDWARE"]
+    amount: Decimal = Field(gt=0)
+    payment_method: Literal["CASH", "CARD", "ONLINE"] = "CASH"
+    notes: str | None = Field(default=None, max_length=500)
+    idempotency_key: str | None = Field(default=None, min_length=8, max_length=200)
+
+class RepairWarrantyClaimCreateIn(BaseModel):
+    reported_issue: str = Field(min_length=2, max_length=1000)
+    repair_part_id: UUID | None = None
+    defective_item_id: UUID | None = None
+
+class RepairWarrantyClaimResolveIn(BaseModel):
+    version: int | None = None
+    resolution_type: Literal["REPLACE_FROM_STOCK", "DAMAGED_SHOP_LOSS", "RETURN_TO_SUPPLIER"]
+    notes: str | None = Field(default=None, max_length=1000)
+    # Option 1: REPLACE_FROM_STOCK
+    replacement_item_id: UUID | None = None
+    replacement_quantity: Decimal | None = Field(default=Decimal("1"), gt=0)
+    replacement_serialized_unit_id: UUID | None = None
+    replacement_charge: Decimal = Field(default=Decimal("0"), ge=0)
+    payment_method: Literal["CASH", "CARD", "ONLINE"] | None = "CASH"
+    # Option 2: DAMAGED_SHOP_LOSS
+    defective_item_id: UUID | None = None
+    quantity: Decimal | None = Field(default=None, gt=0)
+    # Option 3: RETURN_TO_SUPPLIER
+    supplier_name: str | None = Field(default=None, max_length=150)
+    supplier_ref: str | None = Field(default=None, max_length=120)
+
+class RepairWarrantyClaimSupplierReturnIn(BaseModel):
+    version: int | None = None
+    item_id: UUID | None = None
+    quantity: Decimal | None = Field(default=None, gt=0)
+    serial_number: str | None = Field(default=None, max_length=100)
+    notes: str | None = Field(default=None, max_length=1000)
+
+class RepairWarrantyClaimRejectIn(BaseModel):
+    version: int | None = None
+    reason: str = Field(min_length=2, max_length=500)
 
 class RepairCancelIn(BaseModel):
     version: int | None = None
@@ -233,11 +288,17 @@ class DayOpeningCorrectionIn(BaseModel):
     reason: str = Field(min_length=3)
     version: int | None = None
 
+class ShiftEndIn(BaseModel):
+    start: date
+    end: date
+    actual_cash: Decimal | None = Field(default=None, ge=0)
+    denominations: dict[str, int] | None = None
+
 class DayEndIn(BaseModel):
     version: int | None = None
-    actual_cash: Decimal = Field(ge=0)
-    denominations: dict[str, int] = Field(default_factory=dict)
-    reason: str
+    actual_cash: Decimal | None = Field(default=None, ge=0)
+    denominations: dict[str, int] | None = None
+    reason: str | None = None
     note: str | None = None
 class CashInIn(BaseModel):
     amount: Decimal = Field(gt=0); note: str | None = None

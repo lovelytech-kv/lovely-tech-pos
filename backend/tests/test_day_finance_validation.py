@@ -58,18 +58,19 @@ def test_day_end_captures_mismatch():
     content = service_code.read_text()
     
     # Check difference calculation
-    assert "diff=self.money(actual-expected)" in content
+    assert "diff = self.money(actual - expected)" in content or "diff=self.money(actual-expected)" in content
     assert "difference=diff" in content
 
 
-def test_day_end_requires_reason():
-    """Day end should require a reason for mismatch."""
+def test_day_end_reason_is_optional_and_cashier_requires_count():
+    """Chunk 16o Fix 7: reason is optional; admin can close uncounted; cashier must count."""
     from pathlib import Path
     service_code = Path(__file__).parents[1] / "app" / "services" / "day_finance.py"
     content = service_code.read_text()
-    
-    assert "if not str(reason or '').strip():" in content
-    assert "raise DayFinanceError('Day End reason is required')" in content
+
+    assert "clean_reason = (str(reason).strip() if reason is not None else '') or None" in content
+    assert "Drawer cash count is required for Day End" in content
+    assert "Drawer cash count is required for Shift End" in content
 
 
 def test_shift_end_vs_day_end_distinction():

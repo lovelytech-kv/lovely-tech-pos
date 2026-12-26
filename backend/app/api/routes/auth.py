@@ -50,7 +50,7 @@ def login(payload: LoginIn, db: Session = Depends(db_session)):
     token, expires = issue_session(db, user)
     db.add(LoginEvent(username_attempted=payload.username, user_id=user.id, event_type="LOGIN_SUCCESS", occurred_at=now))
     db.commit()
-    return LoginOut(access_token=token, expires_at=expires, user_id=user.id, username=user.username, display_name=user.display_name, role=user.role.code, branch_id=user.branch_id, must_change_password=user.must_change_password)
+    return LoginOut(access_token=token, expires_at=expires, user_id=user.id, username=user.username, display_name=user.display_name, role=user.role.code, branch_id=user.branch_id, must_change_password=user.must_change_password, discount_limit_percent=user.discount_limit_percent)
 
 
 @router.post("/logout")
@@ -68,7 +68,7 @@ def logout(credentials=Depends(bearer), user=Depends(current_user), db: Session 
 
 @router.get("/me", response_model=LoginOut)
 def me(user=Depends(current_user)):
-    return LoginOut(access_token="", expires_at=datetime.now(timezone.utc), user_id=user.id, username=user.username, display_name=user.display_name, role=user.role.code, branch_id=user.branch_id, must_change_password=user.must_change_password)
+    return LoginOut(access_token="", expires_at=datetime.now(timezone.utc), user_id=user.id, username=user.username, display_name=user.display_name, role=user.role.code, branch_id=user.branch_id, must_change_password=user.must_change_password, discount_limit_percent=user.discount_limit_percent)
 
 
 @router.post('/admin/recovery-code')
